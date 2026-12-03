@@ -1,0 +1,337 @@
+import {MatchMode} from './types';
+
+export type KeybindAction =
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'light'
+  | 'heavy'
+  | 'kick'
+  | 'grapple'
+  | 'surge'
+  | 'throw'
+  | 'skill';
+
+export type KeybindProfileId = 'single' | 'p1' | 'p2';
+
+export type KeybindMap = Record<KeybindAction, string>;
+
+export interface KeybindConfig {
+  single: KeybindMap;
+  p1: KeybindMap;
+  p2: KeybindMap;
+}
+
+export interface KeybindActionMeta {
+  action: KeybindAction;
+  label: string;
+  hint: string;
+}
+
+export const KEYBIND_ACTION_LIST: KeybindActionMeta[] = [
+  {action: 'left', label: 'Move Left', hint: 'Hold away to Block · 2× Shadow-Step'},
+  {action: 'right', label: 'Move Right', hint: 'Hold away to Block · 2× Shadow-Step'},
+  {action: 'up', label: 'Jump', hint: 'Up+Light/Heavy Anti-Air · Aerial attacks'},
+  {action: 'down', label: 'Crouch', hint: 'Lowers head hurtbox · Down+Light/Heavy/Kick'},
+  {action: 'light', label: 'Light Attack', hint: 'Neutral ×3 Combo · Forward/Up/Down/Air variants'},
+  {action: 'heavy', label: 'Heavy Attack', hint: 'Crit & Disarm · Forward/Up/Down/Air Dive'},
+  {action: 'kick', label: 'Kick Attack', hint: 'Neutral / Crouch Sweep / Air Dive'},
+  {action: 'grapple', label: 'Throw / Grapple', hint: 'Close-range Guard Break (Forward/Back) · or Light+Kick'},
+  {action: 'surge', label: 'Elemental Surge', hint: 'Unleash at 100% Surge energy'},
+  {action: 'throw', label: 'Throwing Weapon', hint: 'Ranged projectile (6s cooldown)'},
+  {action: 'skill', label: 'Signature Skill', hint: 'Unique fighter ability (8s cooldown)'},
+];
+
+export const DEFAULT_KEYBINDS: KeybindConfig = {
+  single: {
+    left: 'KeyA',
+    right: 'KeyD',
+    up: 'KeyW',
+    down: 'KeyS',
+    light: 'KeyJ',
+    heavy: 'KeyK',
+    kick: 'KeyU',
+    grapple: 'KeyY',
+    surge: 'KeyL',
+    throw: 'KeyI',
+    skill: 'KeyO',
+  },
+  p1: {
+    left: 'KeyA',
+    right: 'KeyD',
+    up: 'KeyW',
+    down: 'KeyS',
+    light: 'KeyF',
+    heavy: 'KeyG',
+    kick: 'KeyR',
+    grapple: 'KeyT',
+    surge: 'KeyH',
+    throw: 'KeyE',
+    skill: 'KeyQ',
+  },
+  p2: {
+    left: 'ArrowLeft',
+    right: 'ArrowRight',
+    up: 'ArrowUp',
+    down: 'ArrowDown',
+    light: 'KeyJ',
+    heavy: 'KeyK',
+    kick: 'KeyU',
+    grapple: 'KeyM',
+    surge: 'KeyL',
+    throw: 'KeyI',
+    skill: 'KeyO',
+  },
+};
+
+// Convenience fallback keys honored ONLY while an action remains on its factory default
+// AND the fallback code has not been explicitly bound to any action in that profile.
+export const SINGLE_LEGACY_FALLBACKS: Partial<Record<KeybindAction, string>> = {
+  left: 'ArrowLeft',
+  right: 'ArrowRight',
+  up: 'ArrowUp',
+  down: 'ArrowDown',
+  light: 'KeyZ',
+  heavy: 'KeyX',
+  kick: 'KeyV',
+  surge: 'KeyC',
+  throw: 'KeyB',
+  skill: 'KeyN',
+};
+
+export const P2_LEGACY_FALLBACKS: Partial<Record<KeybindAction, string>> = {
+  light: 'Numpad1',
+  heavy: 'Numpad2',
+  kick: 'Numpad4',
+  grapple: 'Numpad7',
+  surge: 'Numpad3',
+  throw: 'Numpad5',
+  skill: 'Numpad6',
+};
+
+const STORAGE_KEY = 'shadow_elements_keybinds_v1';
+
+function cloneDefaults(): KeybindConfig {
+  return {
+    single: {...DEFAULT_KEYBINDS.single},
+    p1: {...DEFAULT_KEYBINDS.p1},
+    p2: {...DEFAULT_KEYBINDS.p2},
+  };
+}
+
+function sanitizeProfile(
+  raw: unknown,
+  fallback: KeybindMap,
+): KeybindMap {
+  const result: KeybindMap = {...fallback};
+  if (!raw || typeof raw !== 'object') return result;
+  const obj = raw as Record<string, unknown>;
+  for (const {action} of KEYBIND_ACTION_LIST) {
+    const val = obj[action];
+    if (
+      typeof val === 'string' &&
+      val.length > 0 &&
+      val !== 'Escape' &&
+      val !== 'MetaLeft' &&
+      val !== 'MetaRight'
+    ) {
+      result[action] = val;
+    }
+  }
+  return result;
+}
+
+export function loadKeybinds(): KeybindConfig {
+  const defaults = cloneDefaults();
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      single: sanitizeProfile(parsed.single, defaults.single),
+      p1: sanitizeProfile(parsed.p1, defaults.p1),
+      p2: sanitizeProfile(parsed.p2, defaults.p2),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveKeybinds(config: KeybindConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function resetProfileKeybinds(
+  config: KeybindConfig,
+  profile: KeybindProfileId,
+): KeybindConfig {
+  const next: KeybindConfig = {
+    single: {...config.single},
+    p1: {...config.p1},
+    p2: {...config.p2},
+  };
+  next[profile] = {...DEFAULT_KEYBINDS[profile]};
+  saveKeybinds(next);
+  return next;
+}
+
+const SPECIAL_CODE_LABELS: Record<string, string> = {
+  ArrowLeft: 'LEFT',
+  ArrowRight: 'RIGHT',
+  ArrowUp: 'UP',
+  ArrowDown: 'DOWN',
+  Space: 'SPACE',
+  Enter: 'ENTER',
+  NumpadEnter: 'NUM ENTER',
+  NumpadAdd: 'NUM +',
+  NumpadSubtract: 'NUM -',
+  NumpadMultiply: 'NUM *',
+  NumpadDivide: 'NUM /',
+  NumpadDecimal: 'NUM .',
+  ShiftLeft: 'L SHIFT',
+  ShiftRight: 'R SHIFT',
+  ControlLeft: 'L CTRL',
+  ControlRight: 'R CTRL',
+  AltLeft: 'L ALT',
+  AltRight: 'R ALT',
+  Tab: 'TAB',
+  Backspace: 'BACKSPACE',
+  CapsLock: 'CAPS',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Semicolon: ';',
+  Quote: "'",
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Minus: '-',
+  Equal: '=',
+  Backquote: '`',
+};
+
+export function formatKeyCode(code: string): string {
+  if (!code) return '—';
+  if (SPECIAL_CODE_LABELS[code]) return SPECIAL_CODE_LABELS[code];
+  if (code.startsWith('Key') && code.length === 4) {
+    return code.slice(3).toUpperCase();
+  }
+  if (code.startsWith('Digit') && code.length === 6) {
+    return code.slice(5);
+  }
+  if (code.startsWith('Numpad') && code.length === 7) {
+    return `NUM ${code.slice(6)}`;
+  }
+  return code.toUpperCase();
+}
+
+export function getProfileConflicts(
+  config: KeybindConfig,
+  profile: KeybindProfileId,
+): Set<KeybindAction> {
+  const conflicts = new Set<KeybindAction>();
+  const target = config[profile];
+  const entries = KEYBIND_ACTION_LIST.map((m) => ({
+    action: m.action,
+    code: target[m.action],
+  }));
+
+  // 1. Intra-profile duplicates
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      if (entries[i].code === entries[j].code) {
+        conflicts.add(entries[i].action);
+        conflicts.add(entries[j].action);
+      }
+    }
+  }
+
+  // 2. Cross-player collisions in Local 2-Player mode (P1 vs P2)
+  if (profile === 'p1' || profile === 'p2') {
+    const other = config[profile === 'p1' ? 'p2' : 'p1'];
+    const otherCodes = new Set(Object.values(other));
+    for (const item of entries) {
+      if (otherCodes.has(item.code)) {
+        conflicts.add(item.action);
+      }
+    }
+  }
+
+  return conflicts;
+}
+
+export function hasModeKeybindConflicts(
+  config: KeybindConfig,
+  mode: MatchMode,
+): boolean {
+  if (mode === 'local_pvp') {
+    return (
+      getProfileConflicts(config, 'p1').size > 0 ||
+      getProfileConflicts(config, 'p2').size > 0
+    );
+  }
+  return getProfileConflicts(config, 'single').size > 0;
+}
+
+export function isActionCodeMatch(
+  code: string,
+  action: KeybindAction,
+  map: KeybindMap,
+  defaultMap: KeybindMap,
+  legacyFallbacks?: Partial<Record<KeybindAction, string>>,
+): boolean {
+  if (code === map[action]) return true;
+  if (!legacyFallbacks) return false;
+  const alt = legacyFallbacks[action];
+  if (!alt || code !== alt) return false;
+  // Only allow the legacy alias if this action is still on its factory default
+  // and no action in this profile has explicitly bound the legacy code.
+  if (map[action] !== defaultMap[action]) return false;
+  return !Object.values(map).includes(alt);
+}
+
+export function isActionHeld(
+  held: Set<string>,
+  action: KeybindAction,
+  map: KeybindMap,
+  defaultMap: KeybindMap,
+  legacyFallbacks?: Partial<Record<KeybindAction, string>>,
+): boolean {
+  if (held.has(map[action])) return true;
+  if (!legacyFallbacks) return false;
+  const alt = legacyFallbacks[action];
+  if (!alt || !held.has(alt)) return false;
+  if (map[action] !== defaultMap[action]) return false;
+  return !Object.values(map).includes(alt);
+}
+
+export function getBoundKeySetForMode(
+  config: KeybindConfig,
+  mode: MatchMode,
+): Set<string> {
+  const set = new Set<string>();
+  if (mode === 'local_pvp') {
+    for (const code of Object.values(config.p1)) set.add(code);
+    for (const code of Object.values(config.p2)) set.add(code);
+    for (const [action, alt] of Object.entries(P2_LEGACY_FALLBACKS)) {
+      if (alt && config.p2[action as KeybindAction] === DEFAULT_KEYBINDS.p2[action as KeybindAction]) {
+        set.add(alt);
+      }
+    }
+  } else {
+    for (const code of Object.values(config.single)) set.add(code);
+    for (const [action, alt] of Object.entries(SINGLE_LEGACY_FALLBACKS)) {
+      if (alt && config.single[action as KeybindAction] === DEFAULT_KEYBINDS.single[action as KeybindAction]) {
+        set.add(alt);
+      }
+    }
+  }
+  return set;
+}

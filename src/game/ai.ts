@@ -1,0 +1,704 @@
+import {FIGHTER_SPECS, FLOOR_Y, GRAPPLE_SPECS} from './constants';
+import {AIState, Fighter, GameState, InputState} from './types';
+
+export function createInitialAIState(): AIState {
+  return {
+    decisionTimer: 0.2,
+    desiredRange: 120,
+    moveDir: 0,
+    wantsBlock: false,
+    blockTimer: 0,
+    wantsJump: false,
+    wantsCrouch: false,
+    reactionCooldown: 0,
+    comboRemaining: 0,
+    dummyBlockHoldTimer: 0,
+    dummyWasInHitstun: false,
+    dummyJumpCooldown: 0.1,
+  };
+}
+
+export function computeAIInput(
+  state: GameState,
+  aiFighter: Fighter,
+  player: Fighter,
+  dt: number,
+): InputState {
+  const ai = state.ai;
+  const input: InputState = {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    lightPressed: false,
+    heavyPressed: false,
+    kickPressed: false,
+    surgePressed: false,
+    throwPressed: false,
+    grapplePressed: false,
+    skillPressed: false,
+    dodgeDir: 0,
+  };
+
+  if (state.phase !== 'FIGHTING') {
+    return input;
+  }
+
+  const dx = player.x - aiFighter.x;
+  const absDx = Math.abs(dx);
+  const towardPlayer: -1 | 1 = dx >= 0 ? 1 : -1;
+  const awayFromPlayer: -1 | 1 = -towardPlayer as -1 | 1;
+
+  const setMoveDir = (dir: -1 | 0 | 1) => {
+    if (dir === -1) {
+      input.left = true;
+      input.right = false;
+    } else if (dir === 1) {
+      input.right = true;
+      input.left = false;
+    }
+  };
+
+  // Handle Dojo Training Mode dummy behaviors (unless set to Active Sparring AI)
+  if (state.mode === 'training' && state.training.dummyBehavior !== 'sparring') {
+    const behavior = state.training.dummyBehavior;
+
+    if (behavior === 'stand') {
+      ai.dummyWasInHitstun = false;
+      ai.dummyBlockHoldTimer = 0;
+      return input;
+    }
+
+    if (behavior === 'block_always') {
+      if (awayFromPlayer === -1) input.left = true;
+      else input.right = true;
+      return input;
+    }
+
+    if (behavior === 'block_after_first') {
+      const inHitstun =
+        aiFighter.action === 'hitstun' || aiFighter.action === 'stunned';
+      const playerAttacking =
+        player.action === 'attack_light' ||
+        player.action === 'attack_heavy' ||
+        player.action === 'kick_stand' ||
+        player.action === 'kick_sweep' ||
+        player.action === 'kick_jump' ||
+        player.action === 'surge';
+
+      if (inHitstun) {
+        ai.dummyWasInHitstun = true;
+        ai.dummyBlockHoldTimer = 1.25;
+      } else if (ai.dummyWasInHitstun) {
+        ai.dummyBlockHoldTimer = Math.max(0, ai.dummyBlockHoldTimer - dt);
+        if (playerAttacking && absDx < 240 && ai.dummyBlockHoldTimer > 0) {
+          ai.dummyBlockHoldTimer = Math.max(ai.dummyBlockHoldTimer, 0.5);
+        }
+        if (ai.dummyBlockHoldTimer > 0) {
+          if (awayFromPlayer === -1) input.left = true;
+          else input.right = true;
+        } else {
+          ai.dummyWasInHitstun = false;
+        }
+      }
+      return input;
+    }
+
+    if (behavior === 'jump_loop') {
+      if (aiFighter.grounded) {
+        ai.dummyJumpCooldown -= dt;
+        if (ai.dummyJumpCooldown <= 0) {
+          input.up = true;
+          ai.dummyJumpCooldown = 0.14;
+        }
+      }
+      return input;
+    }
+  }
+
+  ai.decisionTimer -= dt;
+  ai.blockTimer -= dt;
+  ai.reactionCooldown -= dt;
+
+  const level =
+    state.mode === 'training' ? 'master' : state.aiDifficultyLevel;
+  const isNovice = level === 'novice';
+  const isGrandmaster = level === 'grandmaster';
+
+  const diff = Math.max(1, Math.min(5, state.aiDifficulty));
+  const isBoss = aiFighter.style === 'void' || diff >= 5;
+  const diffScale = (diff - 1) / 4; // 0.0 (Stage 1) -> 1.0 (Stage 5 Boss)
+
+  const reactionBase = isNovice
+    ? 0.78 - diffScale * 0.14
+    : isGrandmaster
+      ? 0.15 - diffScale * 0.05
+      : 0.38 - diffScale * 0.15;
+
+  const decisionBase = isNovice
+    ? 0.36
+    : isGrandmaster
+      ? 0.075
+      : aiFighter.style === 'wind' || isBoss
+        ? 0.11
+        : 0.17;
+
+  const decisionVariance = isNovice
+    ? 0.34 - diffScale * 0.06
+    : isGrandmaster
+      ? 0.09 - diffScale * 0.03
+      : 0.22 - diffScale * 0.08;
+
+  const spec = FIGHTER_SPECS[aiFighter.style];
+  const isDisarmed = aiFighter.disarmTimer > 0;
+  const waterExtend =
+    !isDisarmed && aiFighter.style === 'void' && aiFighter.voidStance === 'water'
+      ? 1.25
+      : 1;
+
+  const idealRange = isDisarmed
+    ? 74
+    : aiFighter.style === 'void'
+      ? Math.round(118 * waterExtend)
+      : aiFighter.style === 'fire'
+        ? 105
+        : aiFighter.style === 'earth'
+          ? 132
+          : aiFighter.style === 'water'
+            ? 158
+            : 78;
+
+  const comboReach = isDisarmed ? 84 : spec.light2.reach * waterExtend;
+  const heavyReach = isDisarmed ? 96 : spec.heavy.reach;
+
+  const wantsLifestealFinisher =
+    isGrandmaster &&
+    aiFighter.enchantment === 'lifesteal' &&
+    aiFighter.hp < aiFighter.maxHp * 0.88;
+
+  const pickComboCount = (): number => {
+    if (isNovice) {
+      return Math.random() < 0.15 ? 1 : 0; // Rarely chains past 1 hit
+    }
+    if (isGrandmaster || wantsLifestealFinisher) {
+      return Math.random() < 0.9 ? 2 : 1; // Almost always full 3-hit combos
+    }
+    return Math.random() < 0.58 + diffScale * 0.16 ? 2 : 1;
+  };
+
+  // Throw Tech reaction during the 0.20s clinch hold window
+  if (
+    aiFighter.action === 'thrown' &&
+    aiFighter.grapplePhase === 'hold' &&
+    aiFighter.actionTime < GRAPPLE_SPECS.techWindow &&
+    ai.reactionCooldown <= 0
+  ) {
+    ai.reactionCooldown = 0.28;
+    const techProb = isNovice ? 0 : isGrandmaster ? 0.34 : 0.12;
+    if (Math.random() < techProb) {
+      input.grapplePressed = true;
+      return input;
+    }
+  }
+
+  // Continue 3-hit light combo chain if queued
+  if (
+    ai.comboRemaining > 0 &&
+    aiFighter.action === 'attack_light' &&
+    !aiFighter.comboQueued &&
+    aiFighter.actionTime > 0.075 &&
+    absDx < comboReach + 38
+  ) {
+    ai.comboRemaining -= 1;
+    input.lightPressed = true;
+    return input;
+  }
+
+  // Aerial offense when already airborne: mix Jump Kick, Air Light, and Air Dive Heavy
+  if (
+    !aiFighter.grounded &&
+    aiFighter.action === 'jump' &&
+    aiFighter.vy > -140 &&
+    absDx < 138 &&
+    ai.reactionCooldown <= 0
+  ) {
+    ai.reactionCooldown = isNovice ? 0.45 : isGrandmaster ? 0.12 : isBoss ? 0.16 : 0.25;
+    const airStrikeProb = isNovice
+      ? 0.22
+      : isGrandmaster
+        ? 0.8
+        : 0.42 + diffScale * 0.3;
+    if (Math.random() < airStrikeProb) {
+      if (!isNovice && absDx < 96 && aiFighter.y < FLOOR_Y - 62 && Math.random() < (isGrandmaster ? 0.42 : 0.28)) {
+        input.heavyPressed = true;
+      } else if (!isNovice && Math.random() < 0.42) {
+        input.lightPressed = true;
+      } else {
+        input.kickPressed = true;
+      }
+      return input;
+    }
+  }
+
+  // Anti-air reaction against jumping players (Up + Light / Up + Heavy)
+  if (
+    !isNovice &&
+    !player.grounded &&
+    player.y < FLOOR_Y - 28 &&
+    aiFighter.grounded &&
+    absDx <= 142 &&
+    ai.reactionCooldown <= 0
+  ) {
+    const antiAirProb = isGrandmaster ? 0.72 : 0.42 + diffScale * 0.16;
+    if (Math.random() < antiAirProb) {
+      ai.reactionCooldown = reactionBase;
+      input.up = true;
+      if (isGrandmaster && Math.random() < 0.36) {
+        input.heavyPressed = true;
+      } else {
+        input.lightPressed = true;
+      }
+      return input;
+    }
+  }
+
+  // React to incoming floor shockwaves or water whip by jumping or Shadow-Step dodging
+  const incomingWave = state.shockwaves.find(
+    (sw) =>
+      sw.ownerId !== aiFighter.id &&
+      sw.kind !== 'gale_tornado' &&
+      Math.abs(sw.x - aiFighter.x) < (isGrandmaster ? 225 : 195) &&
+      Math.sign(sw.vx) === Math.sign(aiFighter.x - sw.x),
+  );
+  if (incomingWave && aiFighter.grounded && ai.reactionCooldown <= 0) {
+    ai.reactionCooldown = reactionBase;
+    const dodgeWaveProb = isNovice
+      ? 0.04
+      : isGrandmaster
+        ? 0.68
+        : 0.25 + diffScale * 0.35;
+    if (aiFighter.dodgeCooldown <= 0 && Math.random() < dodgeWaveProb) {
+      input.dodgeDir = towardPlayer;
+      return input;
+    }
+    const jumpWaveProb = isNovice ? 0.28 : isGrandmaster ? 0.85 : 0.55 + diffScale * 0.3;
+    if (Math.random() < jumpWaveProb) {
+      input.up = true;
+      return input;
+    }
+  }
+
+  // Grandmaster immediate whiff-punish on player recovery frames
+  if (
+    isGrandmaster &&
+    aiFighter.grounded &&
+    (player.action === 'attack_heavy' ||
+      player.action === 'surge' ||
+      player.action === 'kick_sweep' ||
+      (player.action === 'attack_grapple' && player.grapplePhase === 'whiff')) &&
+    (player.attackPhase === 'recovery' || player.grapplePhase === 'whiff') &&
+    ai.reactionCooldown <= 0 &&
+    absDx <= heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 68 : 24)
+  ) {
+    ai.reactionCooldown = reactionBase;
+    if (Math.random() < 0.92) {
+      if (wantsLifestealFinisher || Math.random() < 0.65) {
+        if (absDx > heavyReach - 18) setMoveDir(towardPlayer);
+        input.heavyPressed = true;
+      } else {
+        input.lightPressed = true;
+        ai.comboRemaining = 2;
+      }
+      return input;
+    }
+  }
+
+  // React to player windups with blocking, crouch-block vs lows/sweeps, Iron Will trades, or dodges
+  const playerAttacking =
+    player.action === 'attack_light' ||
+    player.action === 'attack_heavy' ||
+    player.action === 'kick_stand' ||
+    player.action === 'kick_sweep' ||
+    player.action === 'kick_jump' ||
+    player.action === 'attack_grapple' ||
+    player.action === 'surge';
+  if (
+    playerAttacking &&
+    absDx < 225 &&
+    ai.reactionCooldown <= 0 &&
+    ai.blockTimer <= 0
+  ) {
+    ai.reactionCooldown = reactionBase;
+
+    // Master / Grandmaster / Boss tactical Signature Skill activation
+    if (
+      !isNovice &&
+      aiFighter.skillCooldown <= 0 &&
+      aiFighter.grounded
+    ) {
+      const skillProb = isGrandmaster ? 0.62 : isBoss ? 0.52 : 0.34;
+      if (
+        aiFighter.style === 'fire' &&
+        (player.attackPhase === 'windup' || player.action === 'attack_heavy') &&
+        absDx < 175 &&
+        Math.random() < skillProb
+      ) {
+        input.skillPressed = true;
+        return input;
+      }
+      if (
+        aiFighter.style === 'earth' &&
+        absDx < 190 &&
+        Math.random() < skillProb * 0.85
+      ) {
+        input.skillPressed = true;
+        return input;
+      }
+      if (
+        aiFighter.style === 'void' &&
+        (player.action === 'attack_heavy' || player.action === 'surge') &&
+        absDx < 195 &&
+        Math.random() < skillProb
+      ) {
+        input.skillPressed = true;
+        return input;
+      }
+    }
+
+    // Grandmaster Iron Will poise trade: armor through Light/Kick windup with Heavy Attack
+    if (
+      isGrandmaster &&
+      aiFighter.enchantment === 'iron_will' &&
+      aiFighter.ironWillCooldown <= 0 &&
+      aiFighter.grounded &&
+      (player.action === 'attack_light' ||
+        player.action === 'kick_stand' ||
+        player.action === 'kick_jump') &&
+      player.attackPhase === 'windup' &&
+      absDx <= heavyReach + 12 &&
+      Math.random() < 0.72
+    ) {
+      input.heavyPressed = true;
+      return input;
+    }
+
+    const interruptProb = isNovice
+      ? 0.05
+      : isGrandmaster
+        ? 0.62
+        : 0.25 + diffScale * 0.32;
+    if (
+      player.action === 'attack_heavy' &&
+      player.attackPhase === 'windup' &&
+      aiFighter.grounded &&
+      absDx <= 92 &&
+      Math.random() < interruptProb
+    ) {
+      input.kickPressed = true;
+      return input;
+    }
+
+    const dodgeAttackProb = isNovice
+      ? 0.03
+      : isGrandmaster
+        ? 0.56
+        : 0.14 + diffScale * 0.34;
+    if (
+      (player.action === 'attack_heavy' || player.action === 'surge') &&
+      aiFighter.dodgeCooldown <= 0 &&
+      Math.random() < dodgeAttackProb
+    ) {
+      input.dodgeDir =
+        isGrandmaster && player.action === 'attack_heavy' && absDx < 150
+          ? towardPlayer
+          : awayFromPlayer;
+      return input;
+    }
+
+    const baseBlock =
+      aiFighter.style === 'wind'
+        ? 0.28
+        : player.action === 'attack_heavy'
+          ? 0.48
+          : 0.34;
+    const rawBlock = isNovice
+      ? baseBlock * 0.42
+      : isGrandmaster
+        ? baseBlock * 1.45 + 0.12
+        : baseBlock + diffScale * 0.26;
+    const blockChance = Math.min(isNovice ? 0.24 : 0.88, rawBlock);
+
+    const duckProb = isNovice
+      ? 0.04
+      : isGrandmaster
+        ? 0.32
+        : 0.16 + diffScale * 0.16;
+    const playerLowAttack =
+      player.action === 'kick_sweep' ||
+      ((player.action === 'attack_light' || player.action === 'attack_heavy') &&
+        player.attackVariant === 'down');
+    if (
+      player.action === 'attack_light' &&
+      player.attackVariant === 'neutral' &&
+      player.comboStep <= 2 &&
+      aiFighter.grounded &&
+      Math.random() < duckProb
+    ) {
+      // Tactical duck under high horizontal light swing
+      ai.wantsBlock = false;
+      ai.wantsCrouch = true;
+      ai.blockTimer = 0.24;
+      ai.moveDir = 0;
+    } else if (Math.random() < blockChance) {
+      ai.wantsBlock = true;
+      ai.wantsCrouch =
+        playerLowAttack && (isNovice ? Math.random() < 0.2 : true);
+      ai.blockTimer = (isNovice ? 0.2 : 0.28) + Math.random() * 0.18;
+    }
+  }
+
+  // Trigger Elemental Surge when meter is 100%
+  const surgeMaxRange =
+    aiFighter.style === 'void'
+      ? 680
+      : aiFighter.style === 'fire'
+        ? 380
+        : aiFighter.style === 'earth'
+          ? 480
+          : aiFighter.style === 'water'
+            ? 560
+            : 460;
+  const surgeMinRange = aiFighter.style === 'water' ? 95 : 40;
+  const surgeProb = isNovice
+    ? 0.42
+    : isGrandmaster
+      ? aiFighter.enchantment === 'overcharge'
+        ? 0.98
+        : 0.94
+      : isBoss
+        ? 0.88
+        : 0.65 + diffScale * 0.2;
+
+  if (
+    aiFighter.energy >= aiFighter.maxEnergy &&
+    aiFighter.grounded &&
+    absDx <= surgeMaxRange &&
+    absDx >= surgeMinRange &&
+    ai.decisionTimer <= 0 &&
+    Math.random() < surgeProb
+  ) {
+    input.surgePressed = true;
+    ai.decisionTimer = isNovice ? 0.65 : 0.42;
+    return input;
+  }
+
+  // Periodic spacing, directional strikes & close-range throws
+  if (ai.decisionTimer <= 0) {
+    ai.decisionTimer = decisionBase + Math.random() * decisionVariance;
+    ai.wantsJump = false;
+    ai.wantsCrouch = false;
+
+    if (ai.blockTimer <= 0) {
+      ai.wantsBlock = false;
+    }
+
+    const longWeaponStyle =
+      !isDisarmed && (aiFighter.style === 'earth' || aiFighter.style === 'water');
+    const crowdedRange = longWeaponStyle ? 98 : 68;
+
+    // Close-range Martial Arts Throw against blocking or grounded close players
+    if (
+      aiFighter.grounded &&
+      player.grounded &&
+      absDx <= GRAPPLE_SPECS.range - 6 &&
+      player.invulnTimer <= 0 &&
+      player.stoneArmorTimer <= 0
+    ) {
+      const playerBlocking = player.action === 'block';
+      const throwChance = playerBlocking
+        ? isNovice
+          ? 0.08
+          : isGrandmaster
+            ? 0.62
+            : 0.34
+        : isNovice
+          ? 0.02
+          : isGrandmaster
+            ? 0.22
+            : 0.12;
+      if (Math.random() < throwChance) {
+        const backNearCorner =
+          (aiFighter.facing === 1 && aiFighter.x < 260) ||
+          (aiFighter.facing === -1 && aiFighter.x > 1020);
+        if (backNearCorner || (!isNovice && Math.random() < 0.38)) {
+          setMoveDir(awayFromPlayer);
+        } else {
+          setMoveDir(towardPlayer);
+        }
+        input.grapplePressed = true;
+        return input;
+      }
+    }
+
+    if (absDx > idealRange + 42) {
+      if (
+        aiFighter.throwCooldown <= 0 &&
+        absDx > 240 &&
+        Math.random() < (isNovice ? 0.16 : isGrandmaster ? 0.42 : 0.28)
+      ) {
+        input.throwPressed = true;
+        ai.moveDir = 0;
+      } else if (
+        !isDisarmed &&
+        absDx <= heavyReach + 48 &&
+        Math.random() < (isNovice ? 0.14 : isGrandmaster ? 0.44 : 0.28)
+      ) {
+        // Advancing Forward + Light or Forward + Heavy gap-closer
+        setMoveDir(towardPlayer);
+        ai.moveDir = towardPlayer;
+        if (Math.random() < 0.55) {
+          input.lightPressed = true;
+        } else {
+          input.heavyPressed = true;
+        }
+        return input;
+      } else {
+        ai.moveDir = towardPlayer;
+        const jumpProb = isNovice ? 0.06 : aiFighter.style === 'wind' ? 0.22 : 0.12;
+        if (absDx > 240 && Math.random() < jumpProb) {
+          ai.wantsJump = true;
+        }
+      }
+    } else if (absDx <= crowdedRange) {
+      // Player is crowding close range: mix Standing/Low Kicks, Low Lights/Heavies, and Lights
+      const kickChance = isNovice ? 0.18 : longWeaponStyle ? 0.56 : 0.34;
+      const roll = Math.random();
+      if (roll < kickChance) {
+        input.kickPressed = true;
+        ai.wantsCrouch = Math.random() < (isNovice ? 0.2 : 0.48);
+        ai.moveDir = 0;
+      } else if (!isNovice && roll < kickChance + 0.2) {
+        // Low Light or Low Heavy mix-up
+        ai.wantsCrouch = true;
+        input.down = true;
+        if (Math.random() < 0.65) {
+          input.lightPressed = true;
+        } else {
+          input.heavyPressed = true;
+        }
+        ai.moveDir = 0;
+        return input;
+      } else if (roll < kickChance + (isNovice ? 0.18 : 0.34)) {
+        input.lightPressed = true;
+        ai.comboRemaining = pickComboCount();
+      } else {
+        ai.moveDir = awayFromPlayer;
+      }
+    } else if (absDx < idealRange - 44) {
+      if (!isDisarmed && aiFighter.style === 'water') {
+        if (Math.random() < (isNovice ? 0.24 : 0.45)) {
+          input.lightPressed = true;
+          ai.comboRemaining = pickComboCount();
+        } else {
+          ai.moveDir = awayFromPlayer;
+        }
+      } else {
+        if (!isNovice && Math.random() < 0.26) {
+          ai.wantsCrouch = true;
+          input.down = true;
+          input.lightPressed = true;
+          return input;
+        }
+        if (Math.random() < (isNovice ? 0.35 : 0.65)) {
+          input.lightPressed = true;
+          ai.comboRemaining = pickComboCount();
+        } else {
+          ai.moveDir = awayFromPlayer;
+        }
+      }
+    } else {
+      const roll = Math.random();
+      const heavyBias = wantsLifestealFinisher ? 0.2 : 0;
+      if (roll < 0.36 - heavyBias * 0.5) {
+        if (!isNovice && Math.random() < 0.34) {
+          if (Math.random() < 0.55) {
+            setMoveDir(towardPlayer);
+            input.lightPressed = true;
+            return input;
+          }
+          input.down = true;
+          input.lightPressed = true;
+          return input;
+        }
+        input.lightPressed = true;
+        ai.comboRemaining = pickComboCount();
+        ai.moveDir = aiFighter.style === 'wind' || isDisarmed ? towardPlayer : 0;
+      } else if (roll < 0.6 + heavyBias * 0.5) {
+        if (absDx <= heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 60 : 12)) {
+          if (!isNovice && Math.random() < 0.36) {
+            if (Math.random() < 0.55) {
+              setMoveDir(towardPlayer);
+            } else {
+              input.down = true;
+            }
+          }
+          input.heavyPressed = true;
+          return input;
+        } else {
+          ai.moveDir = towardPlayer;
+        }
+      } else if (roll < 0.72 && absDx <= 98 && !isNovice) {
+        input.kickPressed = true;
+        ai.wantsCrouch = Math.random() < 0.5;
+      } else if (
+        !isNovice &&
+        aiFighter.skillCooldown <= 0 &&
+        ((aiFighter.style === 'water' && absDx < 220) ||
+          (aiFighter.style === 'wind' && absDx < 120) ||
+          (aiFighter.style === 'earth' && absDx < 155)) &&
+        Math.random() < (isGrandmaster ? 0.36 : 0.22)
+      ) {
+        input.skillPressed = true;
+      } else if (roll < 0.84) {
+        ai.moveDir = !isDisarmed && aiFighter.style === 'water' ? awayFromPlayer : towardPlayer;
+      } else if (roll < 0.92) {
+        ai.moveDir = awayFromPlayer;
+      } else {
+        ai.wantsBlock = !isNovice;
+        ai.blockTimer = 0.28;
+      }
+    }
+
+    const punishChance = isNovice ? 0.18 : isGrandmaster ? 0.9 : 0.65;
+    if (
+      (player.action === 'attack_heavy' || player.action === 'surge') &&
+      player.attackPhase === 'recovery' &&
+      absDx < heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 65 : 20) &&
+      Math.random() < punishChance
+    ) {
+      input.heavyPressed = Math.random() < (wantsLifestealFinisher ? 0.8 : 0.65);
+      if (!input.heavyPressed) {
+        input.lightPressed = true;
+        ai.comboRemaining = pickComboCount();
+      }
+    }
+  }
+
+  if (ai.wantsBlock && ai.blockTimer > 0) {
+    if (awayFromPlayer === -1) input.left = true;
+    else input.right = true;
+  } else {
+    if (ai.moveDir === -1) input.left = true;
+    if (ai.moveDir === 1) input.right = true;
+  }
+
+  if (ai.wantsJump) {
+    input.up = true;
+    ai.wantsJump = false;
+  }
+  if (ai.wantsCrouch) {
+    input.down = true;
+  }
+
+  return input;
+}

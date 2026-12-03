@@ -1,0 +1,6 @@
+{
+  "name": "Shadow Elements",
+  "description": "A 2D side-view elemental martial arts silhouette fighting game inspired by classic dojo duels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
