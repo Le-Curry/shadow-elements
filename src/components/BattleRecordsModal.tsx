@@ -65,7 +65,7 @@ export function BattleRecordsModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-amber-100/75 bg-black/50 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/75 bg-black/50 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             aria-label="Close battle records"
           >
             <X className="w-4 h-4" />
@@ -166,12 +166,12 @@ export function BattleRecordsModal({
               {stats.arcadeClears.length}
               <span className="text-sm font-medium text-amber-200/55">
                 {' '}
-                / 4
+                / {PLAYABLE_STYLES.length}
               </span>
             </div>
             <div className="mt-0.5 text-[11px] text-amber-100/50">
               {stats.grandmasterArcadeClears.length > 0
-                ? `${stats.grandmasterArcadeClears.length}/4 Grandmaster Crowns`
+                ? `${stats.grandmasterArcadeClears.length}/${PLAYABLE_STYLES.length} Grandmaster Crowns`
                 : 'Masters crowned'}
             </div>
           </div>

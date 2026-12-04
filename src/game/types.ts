@@ -1,8 +1,17 @@
-export type PlayableElementStyle = 'fire' | 'earth' | 'water' | 'wind';
+export type ElementalMasterStyle =
+  | 'fire'
+  | 'earth'
+  | 'water'
+  | 'wind'
+  | 'lightning'
+  | 'ice'
+  | 'light';
 
-export type ElementStyle = PlayableElementStyle | 'void';
+export type PlayableElementStyle = ElementalMasterStyle | 'void';
 
-export type VoidStance = PlayableElementStyle;
+export type ElementStyle = PlayableElementStyle;
+
+export type VoidStance = 'fire' | 'earth' | 'water' | 'wind';
 
 export type WeaponEnchantment = 'lifesteal' | 'overcharge' | 'iron_will';
 
@@ -20,6 +29,10 @@ export type GrappleDir = 'forward' | 'back';
 
 export type GrapplePhase = 'none' | 'hold' | 'toss' | 'whiff';
 
+export type KnockdownPhase = 'none' | 'trip' | 'down' | 'getup';
+
+export type WakeupOption = 'none' | 'roll_left' | 'roll_right' | 'kick';
+
 export type FighterAction =
   | 'idle'
   | 'walk'
@@ -36,6 +49,9 @@ export type FighterAction =
   | 'kick_stand'
   | 'kick_sweep'
   | 'kick_jump'
+  | 'knockdown'
+  | 'wakeup_roll'
+  | 'wakeup_kick'
   | 'surge_freeze'
   | 'surge'
   | 'hitstun'
@@ -171,6 +187,12 @@ export interface Fighter {
   grappleStartX: number;
   grappleTargetX: number;
 
+  // Sweep knockdown & wakeup recovery state
+  knockdownPhase: KnockdownPhase;
+  knockdownSlammed: boolean;
+  knockdownWakeupChoice: WakeupOption;
+  knockdownRollDir: -1 | 1;
+
   // Shadow-step dodge & tactical throw cooldown
   dodgeCooldown: number;
   throwCooldown: number;
@@ -194,6 +216,11 @@ export interface Fighter {
   mistSlowTimer: number;
   voidPhaseTimer: number;
   voidPhaseBurstDone: boolean;
+  glacialMirrorTimer: number;
+  glacialMirrorFlashTimer: number;
+  chillTimer: number;
+  voltDashDone: boolean;
+  solarFlareFlashTimer: number;
   canExtraAirJump: boolean;
   wasUpHeld: boolean;
   wasHoldingAway: boolean;
@@ -215,6 +242,9 @@ export type ShockwaveKind =
   | 'seismic'
   | 'tidal_whip'
   | 'gale_tornado'
+  | 'lightning_pillar'
+  | 'ice_wave'
+  | 'solar_beam'
   | 'void_rift'
   | 'throw_projectile';
 
@@ -251,7 +281,7 @@ export interface Particle {
   life: number;
   maxLife: number;
   gravity: number;
-  kind: 'spark' | 'ember' | 'rock' | 'ring' | 'droplet' | 'wind';
+  kind: 'spark' | 'ember' | 'rock' | 'ring' | 'droplet' | 'wind' | 'dust';
 }
 
 export interface FloatingText {
@@ -346,15 +376,36 @@ export interface TrainingOptions {
   showHitboxes: boolean;
   forceCritDisarm: boolean;
   instantSkillCooldown: boolean;
+  damageScalingEnabled: boolean;
+}
+
+export type ComboHudMode = 'full' | 'compact' | 'off';
+export type ComboStarterKind = 'fast' | 'standard' | 'heavy_counter';
+export type ComboRankLabel = 'SWIFT' | 'FIERCE' | 'RELENTLESS' | 'MYTHIC';
+export type ComboMoveTag = 'CRIT' | 'HEAD' | 'COUNTER' | 'SURGE';
+
+export interface ComboMoveEntry {
+  id: number;
+  label: string;
+  tags: ComboMoveTag[];
+  damage: number;
 }
 
 export interface ComboTracker {
+  attackerId: 'p1' | 'p2';
   hits: number;
   totalDamage: number;
   lastHitDamage: number;
+  scalingPct: number;
+  starterKind: ComboStarterKind;
+  linkTimer: number;
+  linkMaxDuration: number;
   isActive: boolean;
+  holdTimer: number;
   fadeTimer: number;
   hitPulseId: number;
+  moves: ComboMoveEntry[];
+  isNewRecord: boolean;
 }
 
 export type AnnouncerKind =
@@ -433,8 +484,11 @@ export interface HUDStateSnapshot {
   disarmBannerTimer: number;
   isSuperFreeze: boolean;
   winnerId: 'p1' | 'p2' | 'draw' | null;
+  winnerX: number | null;
   training: TrainingOptions;
   combo: ComboTracker;
+  p1Combo: ComboTracker;
+  p2Combo: ComboTracker;
   combatStats: {
     p1: FighterCombatStats;
     p2: FighterCombatStats;
@@ -460,6 +514,8 @@ export interface HUDStateSnapshot {
     counterStanceTimer: number;
     stoneArmorTimer: number;
     mistSlowTimer: number;
+    glacialMirrorTimer: number;
+    chillTimer: number;
     secondWindUsed: boolean;
   };
   p2: {
@@ -485,6 +541,8 @@ export interface HUDStateSnapshot {
     counterStanceTimer: number;
     stoneArmorTimer: number;
     mistSlowTimer: number;
+    glacialMirrorTimer: number;
+    chillTimer: number;
     secondWindUsed: boolean;
   };
 }
@@ -546,10 +604,15 @@ export interface GameState {
   disarmBannerText: string;
   disarmBannerTimer: number;
   winnerId: 'p1' | 'p2' | 'draw' | null;
+  victoryPosePlayedSfx: boolean;
+  victoryParticleTimer: number;
 
   training: TrainingOptions;
   trainingRefillTimer: number;
+  comboRecordBaseline: number;
   combo: ComboTracker;
+  p1Combo: ComboTracker;
+  p2Combo: ComboTracker;
 
   p1: Fighter;
   p2: Fighter;

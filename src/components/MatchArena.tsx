@@ -6,8 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Gamepad2,
-  Keyboard,
   LogOut,
   Pause,
   Play,
@@ -22,7 +20,7 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DUMMY_BEHAVIOR_OPTIONS,
-  PLAYABLE_STYLES,
+  ELEMENTAL_MASTER_STYLES,
 } from '../game/constants';
 import {
   createMatchState,
@@ -47,6 +45,7 @@ import {
   AIDifficultyLevel,
   AnnouncerKind,
   ArenaStageId,
+  ComboHudMode,
   DummyBehavior,
   ElementStyle,
   GameState,
@@ -58,9 +57,9 @@ import {
   WeaponEnchantment,
 } from '../game/types';
 import {MovelistTabId} from '../game/movelist';
-import {KeybindModal} from './KeybindModal';
 import {MatchHUD} from './MatchHUD';
 import {MovelistModal} from './MovelistModal';
+import {SettingsModal} from './SettingsModal';
 import {
   TouchControls,
   TouchInputState,
@@ -77,6 +76,7 @@ interface MatchArenaProps {
   p1Perks?: [MartialPerkId, MartialPerkId];
   p2Perks?: [MartialPerkId, MartialPerkId];
   arcadeStage?: number;
+  isBoss?: boolean;
   aiDifficulty?: number;
   aiDifficultyLevel?: AIDifficultyLevel;
   roundsToWin?: number;
@@ -91,6 +91,11 @@ interface MatchArenaProps {
   onChangeMusicVolume: (nextVolume: number) => void;
   muted: boolean;
   onToggleMute: () => void;
+  touchUiMode: TouchUiPreference;
+  onChangeTouchUiMode: (next: TouchUiPreference) => void;
+  comboHudMode: ComboHudMode;
+  onChangeComboHudMode: (next: ComboHudMode) => void;
+  highestComboRecord: number;
   keybinds: KeybindConfig;
   onUpdateKeybinds: (next: KeybindConfig) => void;
   onExitToSelect: () => void;
@@ -131,19 +136,6 @@ const ANNOUNCER_STYLES: Record<
 
 const DOUBLE_TAP_MS = 260;
 
-const TOUCH_UI_STORAGE_KEY = 'shadow_elements_touch_ui_pref';
-
-function loadTouchUiPreference(): TouchUiPreference {
-  if (typeof window === 'undefined') return 'auto';
-  try {
-    const val = window.localStorage.getItem(TOUCH_UI_STORAGE_KEY);
-    if (val === 'auto' || val === 'on' || val === 'off') return val;
-  } catch {
-    // Ignore storage access errors
-  }
-  return 'auto';
-}
-
 export function MatchArena({
   mode,
   arena,
@@ -154,6 +146,7 @@ export function MatchArena({
   p1Perks,
   p2Perks,
   arcadeStage,
+  isBoss,
   aiDifficulty,
   aiDifficultyLevel = 'master',
   roundsToWin,
@@ -168,6 +161,11 @@ export function MatchArena({
   onChangeMusicVolume,
   muted,
   onToggleMute,
+  touchUiMode,
+  onChangeTouchUiMode,
+  comboHudMode,
+  onChangeComboHudMode,
+  highestComboRecord,
   keybinds,
   onUpdateKeybinds,
   onExitToSelect,
@@ -176,12 +174,14 @@ export function MatchArena({
   const gameRef = useRef<GameState>(
     createMatchState(p1Style, p2Style, p1Enchantment, p2Enchantment, mode, {
       arcadeStage,
+      isBoss,
       aiDifficulty,
       aiDifficultyLevel,
       roundsToWin,
       arena,
       p1Perks,
       p2Perks,
+      initialHighestCombo: highestComboRecord,
     }),
   );
   const [paused, setPaused] = useState(false);
@@ -192,9 +192,6 @@ export function MatchArena({
     () =>
       typeof window !== 'undefined' &&
       ('ontouchstart' in window || navigator.maxTouchPoints > 0),
-  );
-  const [touchUiMode, setTouchUiMode] = useState<TouchUiPreference>(() =>
-    loadTouchUiPreference(),
   );
   const [isNarrowPortrait, setIsNarrowPortrait] = useState(() =>
     typeof window !== 'undefined'
@@ -287,21 +284,6 @@ export function MatchArena({
     left: 0,
     right: 0,
   });
-
-  const cycleTouchUiMode = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.blur();
-    sound.unlock();
-    setTouchUiMode((prev) => {
-      const next: TouchUiPreference =
-        prev === 'auto' ? 'on' : prev === 'on' ? 'off' : 'auto';
-      try {
-        window.localStorage.setItem(TOUCH_UI_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage write errors
-      }
-      return next;
-    });
-  };
 
   useEffect(() => {
     const checkViewport = () => {
@@ -420,7 +402,7 @@ export function MatchArena({
     let nextP2Style = p2Style;
     let nextP2Enchantment = p2Enchantment;
     if (mode === 'survival') {
-      const others = PLAYABLE_STYLES.filter((s) => s !== p1Style);
+      const others = ELEMENTAL_MASTER_STYLES.filter((s) => s !== p1Style);
       nextP2Style =
         others[Math.floor(Math.random() * others.length)] ?? p2Style;
       const enchList: WeaponEnchantment[] = [
@@ -439,12 +421,14 @@ export function MatchArena({
       mode,
       {
         arcadeStage,
+        isBoss,
         aiDifficulty,
         aiDifficultyLevel,
         roundsToWin,
         arena,
         p1Perks,
         p2Perks,
+        initialHighestCombo: highestComboRecord,
       },
     );
     applyPausedState(false);
@@ -502,6 +486,13 @@ export function MatchArena({
       state.p1.skillCooldown = 0;
       state.p2.skillCooldown = 0;
     }
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const toggleDamageScaling = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    state.training.damageScalingEnabled = !state.training.damageScalingEnabled;
     setHud(extractHUDSnapshot(state));
   };
 
@@ -1104,17 +1095,10 @@ export function MatchArena({
       (opt) => opt.id === hud.training.dummyBehavior,
     )?.label ?? 'Stand Still';
 
-  const initialMovelistTab: MovelistTabId =
-    p1Style === 'void' ? 'fire' : p1Style;
+  const initialMovelistTab: MovelistTabId = p1Style;
 
   const showTouchControls =
     touchUiMode === 'on' || (touchUiMode === 'auto' && hasTouchDevice);
-  const touchUiLabel =
-    touchUiMode === 'auto'
-      ? 'Touch UI: Auto'
-      : touchUiMode === 'on'
-        ? 'Touch UI: ON'
-        : 'Touch UI: OFF';
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#09070a] flex items-center justify-center overflow-hidden touch-none select-none">
@@ -1230,7 +1214,12 @@ export function MatchArena({
       </div>
 
       {/* Symmetrical Top HUD (Viewport-Anchored so Portrait Phones Never Crush Arena Fighters) */}
-      <MatchHUD hud={hud} keybinds={keybinds} />
+      <MatchHUD
+        hud={hud}
+        keybinds={keybinds}
+        comboHudMode={comboHudMode}
+        touchControlsVisible={showTouchControls}
+      />
 
       {/* Dismissible Mobile Portrait Landscape Recommendation Banner */}
       {isNarrowPortrait && !landscapeHintDismissed && (
@@ -1253,21 +1242,8 @@ export function MatchArena({
         </div>
       )}
 
-      {/* Top-Right Corner Touch UI, Audio, Pause & Training Exit Controls */}
+      {/* Top-Right Corner Audio, Pause & Training Exit Controls */}
       <div className="absolute top-2 right-2.5 sm:top-3.5 sm:right-4 z-20 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={cycleTouchUiMode}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold border rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            showTouchControls
-              ? 'text-amber-200 bg-amber-950/60 border-amber-300/40 hover:bg-amber-950/80'
-              : 'text-amber-100/80 bg-black/60 border-amber-100/20 hover:text-amber-50 hover:bg-black/80'
-          }`}
-          title="Toggle virtual touch controls (Auto / ON / OFF)"
-        >
-          <Gamepad2 className="w-3.5 h-3.5" />
-          <span>{touchUiLabel}</span>
-        </button>
 
         <button
           type="button"
@@ -1459,6 +1435,23 @@ export function MatchArena({
                     }`}
                   >
                     {hud.training.instantSkillCooldown ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleDamageScaling}
+                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
+                >
+                  <span>Damage Scaling</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                      hud.training.damageScalingEnabled
+                        ? 'bg-amber-500/25 border-amber-400/55 text-amber-200'
+                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    }`}
+                  >
+                    {hud.training.damageScalingEnabled ? 'ON' : 'OFF'}
                   </span>
                 </button>
 
@@ -1702,8 +1695,8 @@ export function MatchArena({
                 onClick={openKeybinds}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-200/25 rounded-lg hover:bg-white/10 hover:text-amber-50 transition-colors cursor-pointer"
               >
-                <Keyboard className="w-4 h-4 text-amber-300" />
-                <span>Controls &amp; Keybinds</span>
+                <SlidersHorizontal className="w-4 h-4 text-amber-300" />
+                <span>Settings &amp; Controls</span>
                 {hasModeKeybindConflicts(keybinds, mode) && (
                   <AlertTriangle
                     className="w-4 h-4 text-amber-400 shrink-0"
@@ -1724,7 +1717,7 @@ export function MatchArena({
                 onClick={onExitToSelect}
                 className="w-full py-2 px-4 text-sm font-medium text-amber-100/75 hover:text-amber-50 transition-colors cursor-pointer"
               >
-                Quit to Main Menu
+                Exit to Fighter Select
               </button>
             </div>
           </div>
@@ -1734,8 +1727,16 @@ export function MatchArena({
       {/* Versus AI, Local 2-Player & Endless Survival Victory / Defeat Screen */}
       {(mode === 'versus' || mode === 'local_pvp' || mode === 'survival') &&
         hud.phase === 'MATCH_END' && (
-          <div className="absolute inset-0 z-30 bg-black/74 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="w-full max-w-lg bg-[#140c10]/96 border border-amber-200/25 rounded-xl p-5 sm:p-7 text-center shadow-2xl max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-y-contain">
+          <div
+            className={`absolute inset-0 z-30 bg-black/22 flex items-center p-4 ${
+              hud.winnerX === null
+                ? 'justify-center'
+                : hud.winnerX >= ARENA_WIDTH * 0.5
+                  ? 'justify-center sm:justify-start sm:pl-6 md:pl-10'
+                  : 'justify-center sm:justify-end sm:pr-6 md:pr-10'
+            }`}
+          >
+            <div className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/90 backdrop-blur-md border border-amber-200/25 rounded-xl p-5 sm:p-6 text-center shadow-2xl max-h-[90dvh] overflow-y-auto touch-pan-y overscroll-y-contain">
               <div
                 className={`text-xs font-bold tracking-[0.25em] uppercase ${
                   mode === 'survival'
@@ -1925,8 +1926,16 @@ export function MatchArena({
       {mode === 'arcade' &&
         hud.phase === 'MATCH_END' &&
         !(hud.isBossMatch && hud.winnerId === 'p1') && (
-          <div className="absolute inset-0 z-30 bg-black/74 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="w-full max-w-lg bg-[#140c10]/95 border border-amber-200/25 rounded-xl p-6 sm:p-7 text-center shadow-2xl max-h-[90dvh] overflow-y-auto">
+          <div
+            className={`absolute inset-0 z-30 bg-black/22 flex items-center p-4 ${
+              hud.winnerX === null
+                ? 'justify-center'
+                : hud.winnerX >= ARENA_WIDTH * 0.5
+                  ? 'justify-center sm:justify-start sm:pl-6 md:pl-10'
+                  : 'justify-center sm:justify-end sm:pr-6 md:pr-10'
+            }`}
+          >
+            <div className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/90 backdrop-blur-md border border-amber-200/25 rounded-xl p-5 sm:p-6 text-center shadow-2xl max-h-[90dvh] overflow-y-auto">
               {hud.winnerId === 'p1' ? (
                 <>
                   <div className="text-xs font-bold tracking-[0.25em] uppercase text-emerald-300/90">
@@ -2067,10 +2076,20 @@ export function MatchArena({
       )}
 
       {keybindsOpen && (
-        <KeybindModal
+        <SettingsModal
           keybinds={keybinds}
-          mode={mode}
           onUpdateKeybinds={onUpdateKeybinds}
+          sfxVolume={sfxVolume}
+          onChangeSfxVolume={onChangeSfxVolume}
+          musicVolume={musicVolume}
+          onChangeMusicVolume={onChangeMusicVolume}
+          muted={muted}
+          onToggleMute={onToggleMute}
+          touchUiMode={touchUiMode}
+          onChangeTouchUiMode={onChangeTouchUiMode}
+          comboHudMode={comboHudMode}
+          onChangeComboHudMode={onChangeComboHudMode}
+          initialTab="general"
           onClose={closeKeybinds}
         />
       )}

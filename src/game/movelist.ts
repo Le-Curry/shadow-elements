@@ -37,6 +37,7 @@ export type MovePreviewId =
   | 'grapple_forward'
   | 'grapple_back'
   | 'block'
+  | 'wakeup'
   | 'dodge'
   | 'crouch'
   | 'clash'
@@ -113,6 +114,26 @@ export function getFighterMovesForKeybinds(
       `2. Off-Hand Reverse Whip (${spec.light2.damage} dmg)`,
       `3. Twin-Dagger Cross Slash (${spec.light3.damage} dmg · Fast burst knockback)`,
     ],
+    lightning: [
+      `1. Long Bo Staff Thrust (${spec.light.damage} dmg)`,
+      `2. Overhead Twirling Staff Strike (${spec.light2.damage} dmg)`,
+      `3. Spinning Tempest Sweep (${spec.light3.damage} dmg · Wide electric arc & knockback)`,
+    ],
+    ice: [
+      `1. Quick Lead Sai Thrust (${spec.light.damage} dmg)`,
+      `2. Off-Hand Crossed Hook (${spec.light2.damage} dmg)`,
+      `3. Twin-Sai Frost Scissor (${spec.light3.damage} dmg · Crisp launch knockback)`,
+    ],
+    light: [
+      `1. Whipping Nunchaku Snap (${spec.light.damage} dmg)`,
+      `2. Reverse Chain Figure-Eight (${spec.light2.damage} dmg)`,
+      `3. Radiant Solar Whirl Finisher (${spec.light3.damage} dmg · High Surge flow & launch)`,
+    ],
+    void: [
+      `1. Eclipse Blade Slash (${spec.light.damage} dmg)`,
+      `2. Reverse Shadow Cut (${spec.light2.damage} dmg)`,
+      `3. Void Crescent Finisher (${spec.light3.damage} dmg · High knockback & Head Hit threat)`,
+    ],
   };
 
   const surgeEffects: Record<PlayableElementStyle, string> = {
@@ -120,6 +141,10 @@ export function getFighterMovesForKeybinds(
     earth: `${spec.surgeSummary} Travels across the floor and pierces standard guards.`,
     water: `${spec.surgeSummary} Long-range lash that pierces standard guards.`,
     wind: `${spec.surgeSummary} Multi-hit cyclone that pierces standard guards.`,
+    lightning: `${spec.surgeSummary} Pierces standard guards and delivers heavy electric stun.`,
+    ice: `${spec.surgeSummary} Pierces standard guards and chills rivals for 2.5s.`,
+    light: `${spec.surgeSummary} Wide solar beam that pierces standard guards.`,
+    void: `${spec.surgeSummary} Dual-sided rift shockwaves pierce standard guards.`,
   };
 
   const throwSpec = THROW_SPECS[style];
@@ -194,7 +219,7 @@ export function getFighterMovesForKeybinds(
       comboSteps: [
         `Forward + ${heavyKey}: Power Cleave (${dirHeavies.forward.damage} DMG) / Spinning Elbow Strike unarmed`,
         `Up + ${heavyKey}: Overhead Head-Hunter Launcher (${dirHeavies.up.damage} DMG) / Dragon Uppercut unarmed`,
-        `Down + ${heavyKey}: Heavy Low Sweep (${dirHeavies.down.damage} DMG · Forces low block) / Floor Palm Sweep unarmed`,
+        `Down + ${heavyKey}: Heavy Low Sweep (${dirHeavies.down.damage} DMG · Sweep Knockdown; crouch-block ↓+Away)`,
         `Air + ${heavyKey}: Diving Floor Slam (${dirHeavies.air.damage} DMG · Emits elemental shock burst on landing)`,
       ],
     },
@@ -260,6 +285,26 @@ export const FIGHTER_MOVELIST: Record<
     stats: {speed: 5, reach: 2, power: 3},
     moves: getFighterMovesForKeybinds('wind'),
   },
+  lightning: {
+    style: 'lightning',
+    stats: {speed: 4, reach: 4, power: 3},
+    moves: getFighterMovesForKeybinds('lightning'),
+  },
+  ice: {
+    style: 'ice',
+    stats: {speed: 4, reach: 3, power: 3},
+    moves: getFighterMovesForKeybinds('ice'),
+  },
+  light: {
+    style: 'light',
+    stats: {speed: 4, reach: 3, power: 3},
+    moves: getFighterMovesForKeybinds('light'),
+  },
+  void: {
+    style: 'void',
+    stats: {speed: 4, reach: 4, power: 4},
+    moves: getFighterMovesForKeybinds('void'),
+  },
 };
 
 export function getUniversalKickMovesForKeybinds(
@@ -284,13 +329,13 @@ export function getUniversalKickMovesForKeybinds(
     {
       id: 'kick_sweep',
       name: 'Low Sweep Kick',
-      category: 'Crouching Kick',
+      category: 'Crouching Sweep Knockdown',
       keys: [`${downKey} + ${kickKey}`],
       touchHint: 'Touch: ↓ + KICK',
-      damageLabel: `${KICK_SPECS.kick_sweep.damage} DMG · Low Knockback`,
+      damageLabel: `${KICK_SPECS.kick_sweep.damage} DMG · Hard Knockdown`,
       timingLabel: `Windup ${ms(KICK_SPECS.kick_sweep.windup)} · Hits Low`,
       description:
-        'Spinning floor sweep performed while crouching. Catches standing opponents off guard and blasts them backward.',
+        'Spinning floor sweep performed while crouching. Trips grounded rivals off their feet unless crouch-blocked (↓ + Away) or absorbed by poise armor.',
     },
     {
       id: 'kick_jump',
@@ -342,14 +387,25 @@ export function getUniversalCombatMechanicsForKeybinds(
     },
     {
       id: 'block',
-      name: 'Directional Guard',
+      name: 'Directional & Crouch Guard',
       category: 'Defense',
-      keys: [`Hold Away (${leftKey} / ${rightKey})`],
-      touchHint: 'Touch: Pad Away',
+      keys: [`Away (${leftKey} / ${rightKey})`, `${downKey} + Away`],
+      touchHint: 'Touch: Away / ↓+Away',
       damageLabel: 'Blocks 80% DMG',
-      timingLabel: 'Instant · Vulnerable to Surges',
+      timingLabel: 'Standing vs High · Crouch vs Sweeps',
       description:
-        'Hold Left or Right away from the opponent to raise your guard, reducing incoming attack damage by 80% and building Surge energy.',
+        'Hold Away to block standing and jumping strikes by 80%. Hold Down + Away to crouch-block Low Sweeps and crouching attacks.',
+    },
+    {
+      id: 'wakeup',
+      name: 'Knockdown & Wakeup Options',
+      category: 'Ground Recovery',
+      keys: ['Neutral', `${leftKey} / ${rightKey}`, kickKey],
+      touchHint: 'Idle / ←→ Roll / KICK',
+      damageLabel: '0.65s Ground i-Frames · 10 DMG Kick',
+      timingLabel: 'Stand / Tech Roll / Wakeup Kick',
+      description:
+        'Swept fighters gain 0.65s of floor and get-up invulnerability. Leave inputs neutral to stand, hold Left/Right to Tech Roll past corner pressure, or press Kick for a rising Wakeup Kick.',
     },
     {
       id: 'dodge',

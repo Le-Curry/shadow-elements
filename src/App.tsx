@@ -8,18 +8,31 @@ import {ArcadeChampion} from './components/ArcadeChampion';
 import {FighterSelect, OpponentChoice} from './components/FighterSelect';
 import {GauntletLadder} from './components/GauntletLadder';
 import {MatchArena} from './components/MatchArena';
+import {TitleScreen} from './components/TitleScreen';
+import {
+  loadTouchUiPreference,
+  saveTouchUiPreference,
+  TouchUiPreference,
+} from './components/TouchControls';
 import {
   ARCADE_CONTINUES,
   BASE_ARENA_IDS,
   DEFAULT_DUMMY_PERKS,
   DEFAULT_P1_PERKS,
   DEFAULT_P2_PERKS,
+  ELEMENTAL_MASTER_STYLES,
   MARTIAL_PERK_LIST,
   PLAYABLE_STYLES,
   ROUND_FORMAT_OPTIONS,
 } from './game/constants';
 import {sound} from './game/sound';
-import {KeybindConfig, loadKeybinds, saveKeybinds} from './game/keybinds';
+import {
+  KeybindConfig,
+  loadComboHudMode,
+  loadKeybinds,
+  saveComboHudMode,
+  saveKeybinds,
+} from './game/keybinds';
 import {
   applyMatchStatDeltas,
   loadStats,
@@ -32,6 +45,7 @@ import {
   ArcadeStage,
   ArenaSelection,
   ArenaStageId,
+  ComboHudMode,
   MartialPerkId,
   MatchMode,
   PendingStatDeltas,
@@ -47,8 +61,11 @@ const ALL_ENCHANTMENTS: WeaponEnchantment[] = [
   'iron_will',
 ];
 
-function pickRandomStyle(): PlayableElementStyle {
-  return PLAYABLE_STYLES[Math.floor(Math.random() * PLAYABLE_STYLES.length)];
+function pickRandomStyle(includeVoid = false): PlayableElementStyle {
+  const pool: PlayableElementStyle[] = includeVoid
+    ? PLAYABLE_STYLES
+    : ELEMENTAL_MASTER_STYLES;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 function pickRandomEnchantment(): WeaponEnchantment {
@@ -72,12 +89,12 @@ function pickRandomArena(voidUnlocked: boolean): ArenaStageId {
 }
 
 function buildArcadeStages(playerStyle: PlayableElementStyle): ArcadeStage[] {
-  const others = PLAYABLE_STYLES.filter((s) => s !== playerStyle);
-  for (let i = others.length - 1; i > 0; i--) {
+  const masters = ELEMENTAL_MASTER_STYLES.filter((s) => s !== playerStyle);
+  for (let i = masters.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [others[i], others[j]] = [others[j], others[i]];
+    [masters[i], masters[j]] = [masters[j], masters[i]];
   }
-  const ladderPlayables: PlayableElementStyle[] = [...others, playerStyle];
+  const ladderPlayables: PlayableElementStyle[] = masters.slice(0, 4);
 
   return [
     ...ladderPlayables.map((style, idx) => ({
@@ -100,7 +117,7 @@ function buildArcadeStages(playerStyle: PlayableElementStyle): ArcadeStage[] {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<'select' | 'match'>('select');
+  const [screen, setScreen] = useState<'title' | 'select' | 'match'>('title');
   const [matchMode, setMatchMode] = useState<MatchMode>('versus');
   const [playerStyle, setPlayerStyle] = useState<PlayableElementStyle>('fire');
   const [playerEnchantment, setPlayerEnchantment] =
@@ -140,11 +157,41 @@ export default function App() {
     sound.getMusicVolume(),
   );
   const [muted, setMuted] = useState<boolean>(() => sound.isMuted());
+  const [touchUiMode, setTouchUiMode] = useState<TouchUiPreference>(() =>
+    loadTouchUiPreference(),
+  );
+  const [comboHudMode, setComboHudMode] = useState<ComboHudMode>(() =>
+    loadComboHudMode(),
+  );
 
   const handleUpdateKeybinds = useCallback((next: KeybindConfig) => {
     saveKeybinds(next);
     setKeybinds(next);
   }, []);
+
+  const handleChangeTouchUiMode = useCallback((next: TouchUiPreference) => {
+    saveTouchUiPreference(next);
+    setTouchUiMode(next);
+  }, []);
+
+  const handleChangeComboHudMode = useCallback((next: ComboHudMode) => {
+    saveComboHudMode(next);
+    setComboHudMode(next);
+  }, []);
+
+  const handleSelectModeFromTitle = useCallback(
+    (mode: MatchMode) => {
+      sound.unlock();
+      if (mode !== 'training' && stats.arcadeClears.length === 0) {
+        setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
+        setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
+        setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
+      }
+      setMatchMode(mode);
+      setScreen('select');
+    },
+    [stats.arcadeClears.length],
+  );
 
   const handleRecordMatchStats = useCallback((deltas: PendingStatDeltas) => {
     setStats((prev) => applyMatchStatDeltas(prev, deltas));
@@ -223,10 +270,19 @@ export default function App() {
 
   const handleStartMatch = () => {
     sound.unlock();
+    const voidUnlocked = stats.arcadeClears.length > 0;
+    const resolvedPlayerStyle: PlayableElementStyle =
+      matchMode !== 'training' && playerStyle === 'void' && !voidUnlocked
+        ? 'fire'
+        : playerStyle;
+    if (resolvedPlayerStyle !== playerStyle) {
+      setPlayerStyle(resolvedPlayerStyle);
+    }
+
     if (matchMode === 'arcade') {
       setArcadeRun(
         createNewArcadeRun(
-          playerStyle,
+          resolvedPlayerStyle,
           playerEnchantment,
           p1Perks,
           aiDifficultyLevel,
@@ -235,7 +291,6 @@ export default function App() {
       setScreen('match');
       return;
     }
-    const voidUnlocked = stats.arcadeClears.length > 0;
     const resolvedArena =
       arenaSelection === 'random'
         ? pickRandomArena(voidUnlocked)
@@ -244,14 +299,24 @@ export default function App() {
           : arenaSelection;
     setActiveArena(resolvedArena);
 
-    if (matchMode === 'training' || matchMode === 'local_pvp') {
+    if (matchMode === 'training') {
+      setScreen('match');
+      return;
+    }
+    if (matchMode === 'local_pvp') {
+      if (p2Style === 'void' && !voidUnlocked) {
+        setP2Style('wind');
+      }
       setScreen('match');
       return;
     }
     if (matchMode === 'survival') {
-      const others = PLAYABLE_STYLES.filter((s) => s !== playerStyle);
+      const others = ELEMENTAL_MASTER_STYLES.filter(
+        (s) => s !== resolvedPlayerStyle,
+      );
       const firstOpponent =
-        others[Math.floor(Math.random() * others.length)] ?? pickRandomStyle();
+        others[Math.floor(Math.random() * others.length)] ??
+        pickRandomStyle(false);
       setActiveOpponentStyle(firstOpponent);
       setAiEnchantment(pickRandomEnchantment());
       setAiPerks(pickRandomPerks());
@@ -259,7 +324,11 @@ export default function App() {
       return;
     }
     const resolved =
-      opponentChoice === 'random' ? pickRandomStyle() : opponentChoice;
+      opponentChoice === 'random'
+        ? pickRandomStyle(voidUnlocked)
+        : opponentChoice === 'void' && !voidUnlocked
+          ? 'water'
+          : opponentChoice;
     setActiveOpponentStyle(resolved);
     setScreen('match');
   };
@@ -379,6 +448,7 @@ export default function App() {
         p1Perks={arcadeRun.playerPerks}
         p2Perks={activeStage.perks}
         arcadeStage={activeStage.stageNumber}
+        isBoss={activeStage.isBoss}
         aiDifficulty={activeStage.difficulty}
         aiDifficultyLevel={arcadeRun.aiDifficultyLevel}
         roundsToWin={2}
@@ -393,6 +463,11 @@ export default function App() {
         onChangeMusicVolume={handleChangeMusicVolume}
         muted={muted}
         onToggleMute={toggleMute}
+        touchUiMode={touchUiMode}
+        onChangeTouchUiMode={handleChangeTouchUiMode}
+        comboHudMode={comboHudMode}
+        onChangeComboHudMode={handleChangeComboHudMode}
+        highestComboRecord={stats.highestCombo}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
@@ -448,6 +523,11 @@ export default function App() {
         onChangeMusicVolume={handleChangeMusicVolume}
         muted={muted}
         onToggleMute={toggleMute}
+        touchUiMode={touchUiMode}
+        onChangeTouchUiMode={handleChangeTouchUiMode}
+        comboHudMode={comboHudMode}
+        onChangeComboHudMode={handleChangeComboHudMode}
+        highestComboRecord={stats.highestCombo}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
@@ -455,10 +535,35 @@ export default function App() {
     );
   }
 
+  if (screen === 'title') {
+    return (
+      <TitleScreen
+        onSelectMode={handleSelectModeFromTitle}
+        arenaSelection={arenaSelection}
+        selectedStyle={playerStyle}
+        p2Style={p2Style}
+        stats={stats}
+        onResetStats={handleResetStats}
+        keybinds={keybinds}
+        onUpdateKeybinds={handleUpdateKeybinds}
+        sfxVolume={sfxVolume}
+        onChangeSfxVolume={handleChangeSfxVolume}
+        musicVolume={musicVolume}
+        onChangeMusicVolume={handleChangeMusicVolume}
+        muted={muted}
+        onToggleMute={toggleMute}
+        touchUiMode={touchUiMode}
+        onChangeTouchUiMode={handleChangeTouchUiMode}
+        comboHudMode={comboHudMode}
+        onChangeComboHudMode={handleChangeComboHudMode}
+      />
+    );
+  }
+
   return (
     <FighterSelect
       mode={matchMode}
-      onSelectMode={setMatchMode}
+      onBackToTitle={() => setScreen('title')}
       selectedStyle={playerStyle}
       onSelectStyle={setPlayerStyle}
       selectedEnchantment={playerEnchantment}
@@ -488,12 +593,19 @@ export default function App() {
       aiDifficultyLevel={aiDifficultyLevel}
       onSelectAiDifficultyLevel={setAiDifficultyLevel}
       stats={stats}
-      onResetStats={handleResetStats}
       keybinds={keybinds}
       onUpdateKeybinds={handleUpdateKeybinds}
-      onStartMatch={handleStartMatch}
+      sfxVolume={sfxVolume}
+      onChangeSfxVolume={handleChangeSfxVolume}
+      musicVolume={musicVolume}
+      onChangeMusicVolume={handleChangeMusicVolume}
       muted={muted}
       onToggleMute={toggleMute}
+      touchUiMode={touchUiMode}
+      onChangeTouchUiMode={handleChangeTouchUiMode}
+      comboHudMode={comboHudMode}
+      onChangeComboHudMode={handleChangeComboHudMode}
+      onStartMatch={handleStartMatch}
     />
   );
 }

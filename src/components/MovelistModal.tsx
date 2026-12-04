@@ -4,14 +4,18 @@ import {
   Columns2,
   Flame,
   Footprints,
+  Moon,
   Mountain,
   Play,
   Shield,
+  Snowflake,
   Sparkles,
+  Sun,
   Swords,
   Waves,
   Wind,
   X,
+  Zap,
 } from 'lucide-react';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
@@ -61,7 +65,7 @@ function toPlayableStyle(
   style?: ElementStyle | MovelistTabId,
   fallback: PlayableElementStyle = 'fire',
 ): PlayableElementStyle {
-  if (!style || style === 'void' || style === 'universal') return fallback;
+  if (!style || style === 'universal') return fallback;
   return style;
 }
 
@@ -104,6 +108,37 @@ const TAB_ACCENTS: Record<
     signatureCard:
       'bg-gradient-to-br from-emerald-950/60 via-[#0a1612]/95 to-teal-950/40 border-emerald-400/50',
   },
+  lightning: {
+    text: 'text-indigo-300',
+    activeTab:
+      'bg-indigo-500/22 border-indigo-400/65 text-indigo-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-indigo-500 to-violet-300',
+    signatureCard:
+      'bg-gradient-to-br from-indigo-950/60 via-[#0c0d1b]/95 to-violet-950/40 border-indigo-400/50',
+  },
+  ice: {
+    text: 'text-sky-300',
+    activeTab: 'bg-sky-500/22 border-sky-300/65 text-sky-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-sky-400 to-cyan-200',
+    signatureCard:
+      'bg-gradient-to-br from-sky-950/60 via-[#09121a]/95 to-cyan-950/40 border-sky-300/50',
+  },
+  light: {
+    text: 'text-yellow-300',
+    activeTab:
+      'bg-yellow-500/22 border-yellow-300/65 text-yellow-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-yellow-400 to-amber-200',
+    signatureCard:
+      'bg-gradient-to-br from-yellow-950/55 via-[#181409]/95 to-amber-950/40 border-yellow-300/50',
+  },
+  void: {
+    text: 'text-fuchsia-300',
+    activeTab:
+      'bg-fuchsia-500/22 border-fuchsia-400/65 text-fuchsia-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-fuchsia-500 to-purple-300',
+    signatureCard:
+      'bg-gradient-to-br from-fuchsia-950/60 via-[#150819]/95 to-purple-950/45 border-fuchsia-400/55',
+  },
 };
 
 function StyleIcon({
@@ -116,7 +151,11 @@ function StyleIcon({
   if (style === 'fire') return <Flame className={className} />;
   if (style === 'earth') return <Mountain className={className} />;
   if (style === 'water') return <Waves className={className} />;
-  return <Wind className={className} />;
+  if (style === 'wind') return <Wind className={className} />;
+  if (style === 'lightning') return <Zap className={className} />;
+  if (style === 'ice') return <Snowflake className={className} />;
+  if (style === 'light') return <Sun className={className} />;
+  return <Moon className={className} />;
 }
 
 function StatBar({
@@ -387,7 +426,11 @@ function PlayerMovelistPane({
 
       {/* Fighter & Universal Tabs */}
       <div
-        className="flex items-center gap-1.5 overflow-x-auto touch-pan-x pb-0.5"
+        className={
+          compactSplit
+            ? 'flex items-center gap-1.5 overflow-x-auto touch-pan-x pb-0.5'
+            : 'flex flex-wrap items-center gap-1.5'
+        }
         role="tablist"
         aria-label={`${playerLabel} Fighter Movelist Tabs`}
       >
@@ -522,7 +565,7 @@ function PlayerMovelistPane({
               <p className="mt-1 text-xs text-amber-100/70 leading-relaxed">
                 Every elemental master shares directional kicks, Shadow-Step evasion, weapon clashes, and bare-handed survival when disarmed.
               </p>
-              <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto">
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-amber-100/55 shrink-0 mr-1">
                   Preview Fighter:
                 </span>
@@ -847,7 +890,7 @@ export function MovelistModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
               aria-label="Close movelist"
             >
               <X className="w-4 h-4" />

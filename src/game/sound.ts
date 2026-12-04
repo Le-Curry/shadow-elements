@@ -263,7 +263,7 @@ class SoundEngine {
     const out = this.getOutputNode(ctx);
     const isFinisher = comboStep === 3 || heavy;
     const duration =
-      style === 'wind'
+      style === 'wind' || style === 'ice'
         ? isFinisher
           ? 0.16
           : 0.085
@@ -271,9 +271,13 @@ class SoundEngine {
           ? isFinisher
             ? 0.26
             : 0.16
-          : isFinisher
-            ? 0.22
-            : 0.12;
+          : style === 'light'
+            ? isFinisher
+              ? 0.18
+              : 0.095
+            : isFinisher
+              ? 0.22
+              : 0.12;
 
     const noise = ctx.createBufferSource();
     noise.buffer = this.getNoiseBuffer(ctx);
@@ -284,26 +288,43 @@ class SoundEngine {
     const baseStart =
       style === 'wind'
         ? 2300
-        : style === 'fire'
-          ? 1600
-          : style === 'water'
-            ? 1300
-            : 620;
+        : style === 'lightning'
+          ? 2050
+          : style === 'ice'
+            ? 2450
+            : style === 'light'
+              ? 1850
+              : style === 'fire'
+                ? 1600
+                : style === 'water'
+                  ? 1300
+                  : 620;
     const baseEnd =
       style === 'wind'
         ? 750
-        : style === 'fire'
-          ? 360
-          : style === 'water'
-            ? 290
-            : 130;
+        : style === 'lightning'
+          ? 540
+          : style === 'ice'
+            ? 880
+            : style === 'light'
+              ? 620
+              : style === 'fire'
+                ? 360
+                : style === 'water'
+                  ? 290
+                  : 130;
 
     filter.frequency.setValueAtTime(baseStart * stepShift, now);
     filter.frequency.exponentialRampToValueAtTime(
       Math.max(80, baseEnd * (heavy ? 0.8 : 1)),
       now + duration,
     );
-    filter.Q.value = style === 'wind' ? 3.4 : style === 'fire' ? 2.2 : 1.5;
+    filter.Q.value =
+      style === 'wind' || style === 'ice'
+        ? 3.4
+        : style === 'fire' || style === 'lightning' || style === 'light'
+          ? 2.4
+          : 1.5;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
@@ -340,7 +361,7 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + (heavy ? 0.25 : 0.14));
 
-    // 2. Subtle elemental texture layer (crackle / splash / rumble / slice)
+    // 2. Subtle elemental texture layer (crackle / splash / rumble / slice / zap / crystal / chime)
     const texNoise = ctx.createBufferSource();
     texNoise.buffer = this.getNoiseBuffer(ctx);
     const texFilter = ctx.createBiquadFilter();
@@ -363,6 +384,24 @@ class SoundEngine {
       texFilter.frequency.setValueAtTime(340, now);
       texGain.gain.setValueAtTime(heavy ? 0.28 : 0.16, now);
       texGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    } else if (style === 'lightning') {
+      texFilter.type = 'bandpass';
+      texFilter.frequency.setValueAtTime(3100, now);
+      texFilter.frequency.exponentialRampToValueAtTime(900, now + 0.14);
+      texFilter.Q.value = 3.8;
+      texGain.gain.setValueAtTime(heavy ? 0.21 : 0.13, now);
+      texGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    } else if (style === 'ice') {
+      texFilter.type = 'highpass';
+      texFilter.frequency.setValueAtTime(3400, now);
+      texGain.gain.setValueAtTime(heavy ? 0.2 : 0.12, now);
+      texGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    } else if (style === 'light') {
+      texFilter.type = 'bandpass';
+      texFilter.frequency.setValueAtTime(2150, now);
+      texFilter.Q.value = 2.6;
+      texGain.gain.setValueAtTime(heavy ? 0.19 : 0.12, now);
+      texGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     } else if (style === 'void') {
       texFilter.type = 'bandpass';
       texFilter.frequency.setValueAtTime(1450, now);
@@ -516,9 +555,15 @@ class SoundEngine {
           ? 523.25
           : style === 'wind'
             ? 659.25
-            : style === 'void'
-              ? 349.23
-              : 440;
+            : style === 'lightning'
+              ? 698.46
+              : style === 'ice'
+                ? 783.99
+                : style === 'light'
+                  ? 587.33
+                  : style === 'void'
+                    ? 349.23
+                    : 440;
 
     [base, base * 1.5].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -537,6 +582,62 @@ class SoundEngine {
       osc.start(now + idx * 0.05);
       osc.stop(now + idx * 0.05 + 0.3);
     });
+  }
+
+  public playKatanaSheathe(delaySec = 0.28) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const slideTime = now + Math.max(0.02, delaySec * 0.35);
+    const lockTime = now + Math.max(0.08, delaySec + 0.14);
+
+    // Metallic blade slide along scabbard mouth
+    const slideNoise = ctx.createBufferSource();
+    slideNoise.buffer = this.getNoiseBuffer(ctx);
+    const slideFilter = ctx.createBiquadFilter();
+    slideFilter.type = 'bandpass';
+    slideFilter.frequency.setValueAtTime(4200, slideTime);
+    slideFilter.frequency.exponentialRampToValueAtTime(2150, slideTime + 0.14);
+    slideFilter.Q.value = 5.5;
+    const slideGain = ctx.createGain();
+    slideGain.gain.setValueAtTime(0.001, slideTime);
+    slideGain.gain.linearRampToValueAtTime(0.11, slideTime + 0.025);
+    slideGain.gain.exponentialRampToValueAtTime(0.001, slideTime + 0.15);
+    slideNoise.connect(slideFilter);
+    slideFilter.connect(slideGain);
+    slideGain.connect(out);
+    slideNoise.start(slideTime);
+    slideNoise.stop(slideTime + 0.17);
+
+    // Crisp metallic "shing" + tsuba lock click
+    [2240, 3360].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, lockTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, lockTime + 0.22);
+      gain.gain.setValueAtTime(0.001, lockTime);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.08, lockTime + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.24);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(lockTime);
+      osc.stop(lockTime + 0.26);
+    });
+
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(620, lockTime);
+    clickOsc.frequency.exponentialRampToValueAtTime(190, lockTime + 0.045);
+    clickGain.gain.setValueAtTime(0.16, lockTime);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.05);
+    clickOsc.connect(clickGain);
+    clickGain.connect(out);
+    clickOsc.start(lockTime);
+    clickOsc.stop(lockTime + 0.06);
   }
 
   public playKickWhoosh(variant: 'stand' | 'sweep' | 'jump') {
@@ -764,6 +865,25 @@ class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(160, now + 0.32);
       gain.gain.setValueAtTime(0.22, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    } else if (style === 'lightning') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.34);
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    } else if (style === 'ice') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1180, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.42);
+      gain.gain.setValueAtTime(0.21, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    } else if (style === 'light') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.18);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.45);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     } else if (style === 'void') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(420, now);
@@ -885,7 +1005,13 @@ class SoundEngine {
             ? [329.63, 493.88, 659.25, 987.77]
             : style === 'wind'
               ? [392, 587.33, 783.99, 1174.66]
-              : [130.81, 185.0, 277.18, 523.25];
+              : style === 'lightning'
+                ? [293.66, 440, 587.33, 880]
+                : style === 'ice'
+                  ? [440, 659.25, 880, 1318.5]
+                  : style === 'light'
+                    ? [261.63, 392, 523.25, 783.99]
+                    : [130.81, 185.0, 277.18, 523.25];
 
     chord.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -1003,7 +1129,12 @@ class SoundEngine {
     noise.buffer = this.getNoiseBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    const startFreq = style === 'wind' ? 3200 : style === 'water' ? 2600 : 1950;
+    const startFreq =
+      style === 'wind' || style === 'lightning'
+        ? 3200
+        : style === 'water' || style === 'ice'
+          ? 2600
+          : 1950;
     filter.frequency.setValueAtTime(startFreq, now);
     filter.frequency.exponentialRampToValueAtTime(620, now + 0.11);
     filter.Q.value = 3.2;
@@ -1172,6 +1303,63 @@ class SoundEngine {
       gain.connect(out);
       osc.start(now);
       osc.stop(now + 0.22);
+    } else if (style === 'lightning') {
+      // Volt Step electric zip + static snap
+      const bolt = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bolt.type = 'sawtooth';
+      bolt.frequency.setValueAtTime(1450, now);
+      bolt.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+      bGain.gain.setValueAtTime(0.18, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      bolt.connect(bGain);
+      bGain.connect(out);
+      bolt.start(now);
+      bolt.stop(now + 0.2);
+
+      const crack = ctx.createBufferSource();
+      crack.buffer = this.getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(3400, now);
+      hp.Q.value = 3.2;
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.18, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      crack.connect(hp);
+      hp.connect(cGain);
+      cGain.connect(out);
+      crack.start(now);
+      crack.stop(now + 0.18);
+    } else if (style === 'ice') {
+      // Glacial Mirror crystalline shield chime
+      [1046.5, 1567.98, 2093].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.02);
+        gain.gain.setValueAtTime(0.12 / (idx + 1), now + idx * 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now + idx * 0.02);
+        osc.stop(now + 0.3);
+      });
+    } else if (style === 'light') {
+      // Solar Flare radiant chime burst
+      [587.33, 880, 1174.66].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.2);
+        gain.gain.setValueAtTime(0.14 / (idx + 1), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.26);
+      });
     } else {
       // Void phase shimmer
       const osc = ctx.createOscillator();
@@ -1190,6 +1378,26 @@ class SoundEngine {
       osc.start(now);
       osc.stop(now + 0.32);
     }
+  }
+
+  public playGlacialShatter() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    [1318.5, 1975.5, 2637, 3520].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.012);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.24);
+      gain.gain.setValueAtTime(0.15 / (idx + 1), now + idx * 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + idx * 0.012);
+      osc.stop(now + 0.28);
+    });
   }
 
   public playEmberCounterTrigger() {
@@ -1390,6 +1598,85 @@ class SoundEngine {
     cGain.connect(out);
     crack.start(now);
     crack.stop(now + 0.22);
+  }
+
+  public playSweepThud(style: ElementStyle) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // 1. Heavy low-end body-slam impact thud
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(style === 'earth' ? 115 : 138, now);
+    subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.26);
+    subGain.gain.setValueAtTime(0.42, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    subOsc.connect(subGain);
+    subGain.connect(out);
+    subOsc.start(now);
+    subOsc.stop(now + 0.3);
+
+    // 2. Wooden dojo mat resonance
+    const plankOsc = ctx.createOscillator();
+    const plankGain = ctx.createGain();
+    plankOsc.type = 'triangle';
+    plankOsc.frequency.setValueAtTime(92, now);
+    plankOsc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+    plankGain.gain.setValueAtTime(0.24, now);
+    plankGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    plankOsc.connect(plankGain);
+    plankGain.connect(out);
+    plankOsc.start(now);
+    plankOsc.stop(now + 0.2);
+
+    // 3. Dojo dust & mat scuff burst
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(480, now);
+    bp.frequency.exponentialRampToValueAtTime(135, now + 0.2);
+    bp.Q.value = 1.2;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.22, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.24);
+  }
+
+  public playWakeupRoll() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(720, now);
+    bp.frequency.exponentialRampToValueAtTime(1350, now + 0.08);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.22);
+    bp.Q.value = 1.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.25);
   }
 
   public updateMusicState(opts: {

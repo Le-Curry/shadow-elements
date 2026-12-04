@@ -3,6 +3,7 @@ import {solveWorldPose} from './animations';
 import {
   ARENA_WIDTH,
   AttackSpec,
+  CHILL_DURATION,
   CLASH_ENERGY_BONUS,
   COMBO_LINK_WINDOW,
   CRIT_CHANCE_HEAVY,
@@ -21,9 +22,11 @@ import {
   DODGE_DURATION,
   DODGE_INVULN_DURATION,
   DODGE_SPEED,
+  ELEMENTAL_MASTER_STYLES,
   EMBER_COUNTER_DURATION,
   FIGHTER_SPECS,
   FLOOR_Y,
+  GLACIAL_MIRROR_DURATION,
   GRAVITY,
   GRAPPLE_SPECS,
   HEAD_HIT_MULTIPLIER,
@@ -34,7 +37,6 @@ import {
   MARTIAL_PERK_LIST,
   MIST_ZONE_DURATION,
   PERFECT_PARRY_WINDOW,
-  PLAYABLE_STYLES,
   ROUND_TIME_SECONDS,
   ROUNDS_TO_WIN,
   SKILL_COOLDOWN,
@@ -44,6 +46,7 @@ import {
   STAGE_RIGHT,
   STONE_SKIN_DURATION,
   SUPER_FREEZE_DURATION,
+  SWEEP_KNOCKDOWN_SPECS,
   TRAINING_RESET_DELAY,
   THROW_COOLDOWN,
   THROW_SPECS,
@@ -51,6 +54,7 @@ import {
   VOID_PHASE_DURATION,
   VOID_STANCE_CYCLE,
   VOID_STANCE_DURATION,
+  getComboDamageScale,
 } from './constants';
 import {sound} from './sound';
 import {
@@ -60,6 +64,9 @@ import {
   AttackPhase,
   AttackVariant,
   BufferedCommand,
+  ComboMoveTag,
+  ComboStarterKind,
+  ComboTracker,
   ElementStyle,
   Fighter,
   FighterAction,
@@ -80,6 +87,309 @@ import {
   WeaponEnchantment,
 } from './types';
 
+const COMBO_HOLD_DURATION = 0.85;
+const COMBO_FADE_DURATION = 0.35;
+
+function createEmptyComboTracker(attackerId: 'p1' | 'p2'): ComboTracker {
+  return {
+    attackerId,
+    hits: 0,
+    totalDamage: 0,
+    lastHitDamage: 0,
+    scalingPct: 100,
+    starterKind: 'standard',
+    linkTimer: 0,
+    linkMaxDuration: 0.4,
+    isActive: false,
+    holdTimer: 0,
+    fadeTimer: 0,
+    hitPulseId: 0,
+    moves: [],
+    isNewRecord: false,
+  };
+}
+
+function resetComboTracker(tracker: ComboTracker) {
+  tracker.hits = 0;
+  tracker.totalDamage = 0;
+  tracker.lastHitDamage = 0;
+  tracker.scalingPct = 100;
+  tracker.linkTimer = 0;
+  tracker.holdTimer = 0;
+  tracker.fadeTimer = 0;
+  tracker.moves = [];
+  tracker.isNewRecord = false;
+}
+
+function finalizeComboTracker(state: GameState, tracker: ComboTracker) {
+  if (!tracker.isActive) return;
+  tracker.isActive = false;
+  tracker.linkTimer = 0;
+  if (tracker.hits >= 2) {
+    tracker.holdTimer = COMBO_HOLD_DURATION;
+    tracker.fadeTimer = COMBO_FADE_DURATION;
+    if (
+      state.mode !== 'training' &&
+      tracker.attackerId === 'p1' &&
+      tracker.hits > state.comboRecordBaseline
+    ) {
+      tracker.isNewRecord = true;
+      state.comboRecordBaseline = tracker.hits;
+    }
+  } else {
+    resetComboTracker(tracker);
+  }
+}
+
+function cloneComboTracker(tracker: ComboTracker): ComboTracker {
+  return {
+    ...tracker,
+    moves: tracker.moves.map((m) => ({...m, tags: [...m.tags]})),
+  };
+}
+
+function deriveComboMoveLabel(
+  attacker: Fighter,
+  isSurge: boolean,
+  isProjectile: boolean,
+  isCounterSlash: boolean,
+  moveLabelOverride?: string,
+): string {
+  if (moveLabelOverride) return moveLabelOverride;
+  if (isSurge) return FIGHTER_SPECS[attacker.style].surgeName;
+  if (isProjectile) return THROW_SPECS[attacker.style].name;
+  if (isCounterSlash) return 'Counter Strike';
+
+  const isDisarmed = attacker.disarmTimer > 0;
+  if (attacker.action === 'attack_light') {
+    switch (attacker.attackVariant) {
+      case 'forward':
+        return isDisarmed ? 'Fwd Lunge' : 'Fwd Light';
+      case 'up':
+        return isDisarmed ? 'Rising Upper' : 'Up Anti-Air';
+      case 'down':
+        return isDisarmed ? 'Low Poke' : 'Low Light';
+      case 'air':
+        return isDisarmed ? 'Air Jab' : 'Air Light';
+      default:
+        if (attacker.comboStep === 3) {
+          return isDisarmed ? 'Palm Finisher' : 'Combo Finisher';
+        }
+        if (attacker.comboStep === 2) {
+          return isDisarmed ? 'Cross Hook' : 'Light II';
+        }
+        return isDisarmed ? 'Quick Jab' : 'Light Strike';
+    }
+  }
+
+  if (attacker.action === 'attack_heavy') {
+    switch (attacker.attackVariant) {
+      case 'forward':
+        return isDisarmed ? 'Fwd Charge' : 'Fwd Heavy';
+      case 'up':
+        return isDisarmed ? 'Sky Uppercut' : 'Up Heavy';
+      case 'down':
+        return 'Low Sweep';
+      case 'air':
+        return isDisarmed ? 'Air Smash' : 'Air Heavy';
+      default:
+        return isDisarmed ? 'Heavy Blow' : 'Heavy Strike';
+    }
+  }
+
+  if (attacker.action === 'kick_stand') return 'Snap Kick';
+  if (attacker.action === 'kick_sweep') return 'Low Sweep';
+  if (attacker.action === 'kick_jump') return 'Flying Kick';
+  if (attacker.action === 'wakeup_kick') return 'Wakeup Kick';
+  return 'Strike';
+}
+
+function getDefenderRemainingStun(defender: Fighter): number {
+  if (defender.action === 'hitstun') {
+    return Math.max(0, defender.actionDuration - defender.actionTime);
+  }
+  if (defender.action === 'stunned') {
+    return Math.max(0, defender.stunTimer);
+  }
+  if (defender.action === 'knockdown' && defender.knockdownPhase === 'trip') {
+    return Math.max(0.08, 0.25 - defender.actionTime);
+  }
+  return 0;
+}
+
+function enterWinnerVictoryPose(
+  state: GameState,
+  winner: Fighter,
+  loser: Fighter,
+) {
+  winner.action = 'victory';
+  winner.actionTime = 0;
+  winner.attackPhase = 'none';
+  winner.disarmTimer = 0;
+  winner.vx = 0;
+  winner.vy = 0;
+  winner.y = FLOOR_Y;
+  winner.grounded = true;
+  if (Math.abs(loser.x - winner.x) > 24) {
+    winner.facing = loser.x >= winner.x ? 1 : -1;
+  } else {
+    winner.facing = winner.x < ARENA_WIDTH * 0.5 ? 1 : -1;
+  }
+  if (winner.style === 'fire' && !state.victoryPosePlayedSfx) {
+    state.victoryPosePlayedSfx = true;
+    sound.playKatanaSheathe(0.28);
+  }
+}
+
+function spawnVictoryParticles(
+  state: GameState,
+  winner: Fighter,
+  realDt: number,
+) {
+  state.victoryParticleTimer -= realDt;
+  if (state.victoryParticleTimer > 0) return;
+
+  if (winner.style === 'fire') {
+    state.victoryParticleTimer = 0.09;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 68,
+      y: FLOOR_Y - 12 - Math.random() * 110,
+      vx: (Math.random() - 0.5) * 28,
+      vy: -75 - Math.random() * 65,
+      size: 2.4 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#ff6a1f' : '#fde047',
+      alpha: 0.9,
+      life: 0.75 + Math.random() * 0.4,
+      maxLife: 1.15,
+      gravity: -35,
+      kind: 'ember',
+    });
+  } else if (winner.style === 'earth') {
+    state.victoryParticleTimer = 0.14;
+    const plantX = winner.x + winner.facing * 52;
+    if (winner.actionTime >= 0.34 && winner.actionTime < 0.52) {
+      state.particles.push({
+        x: plantX,
+        y: FLOOR_Y - 4,
+        vx: 0,
+        vy: 0,
+        size: 16,
+        color: '#fbbf24',
+        alpha: 0.85,
+        life: 0.32,
+        maxLife: 0.32,
+        gravity: 0,
+        kind: 'ring',
+      });
+    }
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    state.particles.push({
+      x: plantX + dir * (6 + Math.random() * 14),
+      y: FLOOR_Y - 4,
+      vx: dir * (38 + Math.random() * 55),
+      vy: -22 - Math.random() * 28,
+      size: 2.5 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#f59e0b' : '#fde68a',
+      alpha: 0.82,
+      life: 0.55 + Math.random() * 0.25,
+      maxLife: 0.8,
+      gravity: 90,
+      kind: 'rock',
+    });
+  } else if (winner.style === 'water') {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 74,
+      y: FLOOR_Y - 18 - Math.random() * 135,
+      vx: (Math.random() - 0.5) * 24,
+      vy: -26 - Math.random() * 34,
+      size: 2.6 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#06b6d4' : '#a5f3fc',
+      alpha: 0.88,
+      life: 0.75 + Math.random() * 0.35,
+      maxLife: 1.1,
+      gravity: 32,
+      kind: 'droplet',
+    });
+  } else if (winner.style === 'wind') {
+    state.victoryParticleTimer = 0.08;
+    const ang = state.elapsed * 4.2 + Math.random() * 1.4;
+    state.particles.push({
+      x: winner.x + Math.cos(ang) * 42,
+      y: FLOOR_Y - 30 - Math.random() * 88,
+      vx: -Math.sin(ang) * 95,
+      vy: -28 - Math.random() * 30,
+      size: 3.6 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      alpha: 0.85,
+      life: 0.65 + Math.random() * 0.3,
+      maxLife: 0.95,
+      gravity: -15,
+      kind: 'wind',
+    });
+  } else if (winner.style === 'lightning') {
+    state.victoryParticleTimer = 0.08;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 86,
+      y: FLOOR_Y - 115 + (Math.random() - 0.5) * 52,
+      vx: (Math.random() - 0.5) * 90,
+      vy: (Math.random() - 0.5) * 90,
+      size: 2.2 + Math.random() * 1.8,
+      color: Math.random() < 0.5 ? '#a855f7' : '#e9d5ff',
+      alpha: 0.95,
+      life: 0.24 + Math.random() * 0.16,
+      maxLife: 0.4,
+      gravity: 0,
+      kind: 'spark',
+    });
+  } else if (winner.style === 'ice') {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 88,
+      y: FLOOR_Y - 175 - Math.random() * 35,
+      vx: (Math.random() - 0.5) * 26,
+      vy: 38 + Math.random() * 38,
+      size: 2.4 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#7dd3fc' : '#e0f2fe',
+      alpha: 0.9,
+      life: 0.95 + Math.random() * 0.4,
+      maxLife: 1.35,
+      gravity: 14,
+      kind: 'droplet',
+    });
+  } else if (winner.style === 'light') {
+    state.victoryParticleTimer = 0.095;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 66,
+      y: FLOOR_Y - 24 - Math.random() * 125,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -42 - Math.random() * 38,
+      size: 2.4 + Math.random() * 2,
+      color: Math.random() < 0.5 ? '#facc15' : '#fef08a',
+      alpha: 0.9,
+      life: 0.8 + Math.random() * 0.35,
+      maxLife: 1.15,
+      gravity: -20,
+      kind: 'ember',
+    });
+  } else {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 84,
+      y: FLOOR_Y - 16 - Math.random() * 140,
+      vx: (Math.random() - 0.5) * 32,
+      vy: -56 - Math.random() * 52,
+      size: 2.8 + Math.random() * 2.4,
+      color: Math.random() < 0.5 ? '#c026d3' : '#e879f9',
+      alpha: 0.88,
+      life: 0.72 + Math.random() * 0.36,
+      maxLife: 1.08,
+      gravity: -24,
+      kind: 'ember',
+    });
+  }
+}
+
 function isKickAction(action: FighterAction): action is KickVariant {
   return (
     action === 'kick_stand' ||
@@ -99,9 +409,10 @@ function createFighter(
   initialStance: VoidStance = 'fire',
   perks: [MartialPerkId, MartialPerkId] = DEFAULT_P1_PERKS,
   secondWindUsed = false,
+  isBoss = false,
 ): Fighter {
   const spec = FIGHTER_SPECS[style];
-  const isBoss = style === 'void';
+  const maxHp = isBoss ? 125 : spec.maxHp;
   return {
     id,
     name: spec.name.toUpperCase(),
@@ -115,9 +426,9 @@ function createFighter(
     vy: 0,
     facing,
     grounded: true,
-    hp: spec.maxHp,
-    displayHp: spec.maxHp,
-    maxHp: spec.maxHp,
+    hp: maxHp,
+    displayHp: maxHp,
+    maxHp,
     energy: 0,
     maxEnergy: 100,
     roundsWon,
@@ -150,6 +461,10 @@ function createFighter(
     grappleSlammed: false,
     grappleStartX: x,
     grappleTargetX: x,
+    knockdownPhase: 'none',
+    knockdownSlammed: false,
+    knockdownWakeupChoice: 'none',
+    knockdownRollDir: 1,
     dodgeCooldown: 0,
     throwCooldown: 0,
     invulnTimer: 0,
@@ -168,6 +483,11 @@ function createFighter(
     mistSlowTimer: 0,
     voidPhaseTimer: 0,
     voidPhaseBurstDone: false,
+    glacialMirrorTimer: 0,
+    glacialMirrorFlashTimer: 0,
+    chillTimer: 0,
+    voltDashDone: false,
+    solarFlareFlashTimer: 0,
     canExtraAirJump: false,
     wasUpHeld: false,
     wasHoldingAway: false,
@@ -214,13 +534,17 @@ export function createMatchState(
     arena?: ArenaStageId;
     p1Perks?: [MartialPerkId, MartialPerkId];
     p2Perks?: [MartialPerkId, MartialPerkId];
+    isBoss?: boolean;
+    initialHighestCombo?: number;
   },
 ): GameState {
   const isTraining = mode === 'training';
   const isLocalPvP = mode === 'local_pvp';
   const isSurvival = mode === 'survival';
   const arcadeStage = options?.arcadeStage ?? 0;
-  const isBossMatch = p2Style === 'void';
+  const isBossMatch = Boolean(
+    options?.isBoss ?? (mode === 'arcade' && arcadeStage === 5 && p2Style === 'void'),
+  );
   const aiDifficultyLevel: AIDifficultyLevel = isSurvival
     ? 'novice'
     : mode === 'versus' || mode === 'arcade'
@@ -251,6 +575,7 @@ export function createMatchState(
     'fire',
     p2Perks,
     false,
+    isBossMatch,
   );
   const p1 = createFighter(
     'p1',
@@ -333,6 +658,8 @@ export function createMatchState(
     disarmBannerText: '',
     disarmBannerTimer: 0,
     winnerId: null,
+    victoryPosePlayedSfx: false,
+    victoryParticleTimer: 0,
     training: {
       infiniteHealth: true,
       infiniteEnergy: true,
@@ -340,16 +667,16 @@ export function createMatchState(
       showHitboxes: false,
       forceCritDisarm: false,
       instantSkillCooldown: false,
+      damageScalingEnabled: true,
     },
     trainingRefillTimer: 0,
-    combo: {
-      hits: 0,
-      totalDamage: 0,
-      lastHitDamage: 0,
-      isActive: false,
-      fadeTimer: 0,
-      hitPulseId: 0,
-    },
+    comboRecordBaseline: Math.max(
+      0,
+      Math.floor(options?.initialHighestCombo ?? 0),
+    ),
+    combo: createEmptyComboTracker('p1'),
+    p1Combo: createEmptyComboTracker('p1'),
+    p2Combo: createEmptyComboTracker('p2'),
     p1,
     p2,
     ai: createInitialAIState(),
@@ -447,6 +774,7 @@ function resetForNextRound(state: GameState) {
     nextBossStance,
     p2Perks,
     p2SecondWindUsed,
+    state.isBossMatch,
   );
   if (isSurvival) {
     state.p1.hp = Math.max(1, savedSurvivalHp);
@@ -470,6 +798,11 @@ function resetForNextRound(state: GameState) {
   state.p2UnstoppableShownForCombo = false;
   state.disarmBannerText = '';
   state.disarmBannerTimer = 0;
+  state.victoryPosePlayedSfx = false;
+  state.victoryParticleTimer = 0;
+  state.p1Combo = createEmptyComboTracker('p1');
+  state.p2Combo = createEmptyComboTracker('p2');
+  state.combo = createEmptyComboTracker('p1');
   state.slowMoTimer = 0;
   state.cameraZoom = 1;
   state.cameraTargetZoom = 1;
@@ -501,9 +834,10 @@ function advanceSurvivalBout(state: GameState) {
   );
   const carriedEnergy = p1.energy;
 
-  const candidates = PLAYABLE_STYLES.filter((s) => s !== state.p2.style);
+  const candidates = ELEMENTAL_MASTER_STYLES.filter((s) => s !== state.p2.style);
   const nextStyle: PlayableElementStyle =
-    candidates[Math.floor(Math.random() * candidates.length)] ?? PLAYABLE_STYLES[0];
+    candidates[Math.floor(Math.random() * candidates.length)] ??
+    ELEMENTAL_MASTER_STYLES[0];
   const nextEnchantment =
     SURVIVAL_ENCHANTMENTS[
       Math.floor(Math.random() * SURVIVAL_ENCHANTMENTS.length)
@@ -558,6 +892,11 @@ function advanceSurvivalBout(state: GameState) {
   state.p2UnstoppableShownForCombo = false;
   state.disarmBannerText = '';
   state.disarmBannerTimer = 0;
+  state.victoryPosePlayedSfx = false;
+  state.victoryParticleTimer = 0;
+  state.p1Combo = createEmptyComboTracker('p1');
+  state.p2Combo = createEmptyComboTracker('p2');
+  state.combo = createEmptyComboTracker('p1');
   state.slowMoTimer = 0;
   state.cameraZoom = 1;
   state.cameraTargetZoom = 1;
@@ -616,6 +955,18 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
 
 // Body Hurtbox (torso & legs)
 export function getHurtbox(f: Fighter): Rect {
+  if (f.action === 'knockdown') {
+    if (f.knockdownPhase === 'down') {
+      return {x: f.x - 48, y: f.y - 30, w: 96, h: 30};
+    }
+    return {x: f.x - 38, y: f.y - 68, w: 76, h: 68};
+  }
+  if (f.action === 'wakeup_roll') {
+    return {x: f.x - 32, y: f.y - 54, w: 64, h: 54};
+  }
+  if (f.action === 'wakeup_kick') {
+    return {x: f.x - 28, y: f.y - 96, w: 56, h: 96};
+  }
   if (
     f.action === 'crouch' ||
     f.action === 'dodge' ||
@@ -647,6 +998,8 @@ export function getHeadHurtbox(f: Fighter, elapsed = 0): Rect {
     f.attackVariant,
     f.grappleDir,
     f.grapplePhase,
+    f.knockdownPhase,
+    (f.knockdownRollDir * f.facing) as -1 | 1,
   );
   const size = f.style === 'void' ? 34 : 32;
   const half = size * 0.5;
@@ -662,7 +1015,7 @@ export function getActiveHitbox(f: Fighter): Rect | null {
   if (f.attackPhase !== 'active') return null;
   const isDisarmed = f.disarmTimer > 0;
   const waterReachMult =
-    !isDisarmed && f.style === 'void' && f.voidStance === 'water' ? 1.28 : 1;
+    !isDisarmed && f.isBoss && f.voidStance === 'water' ? 1.28 : 1;
 
   if (f.action === 'attack_light') {
     const atk = getLightAttackSpec(f.style, f.comboStep, isDisarmed, f.attackVariant);
@@ -699,6 +1052,17 @@ export function getActiveHitbox(f: Fighter): Rect | null {
     };
   }
 
+  if (f.action === 'wakeup_kick') {
+    const atk = SWEEP_KNOCKDOWN_SPECS.wakeupKick;
+    const x = f.facing === 1 ? f.x + 8 : f.x - 8 - atk.reach;
+    return {
+      x,
+      y: f.y + atk.hitboxOffsetY,
+      w: atk.reach,
+      h: atk.hitboxHeight,
+    };
+  }
+
   if (f.action === 'surge' && f.style === 'fire') {
     return {
       x: f.x - 54,
@@ -721,6 +1085,17 @@ export function getActiveHitbox(f: Fighter): Rect | null {
 }
 
 export function getShockwaveRect(sw: Shockwave): Rect {
+  if (sw.kind === 'solar_beam') {
+    const dir = sw.vx >= 0 ? 1 : -1;
+    const minX = dir === 1 ? sw.originX : Math.min(sw.originX - sw.width, sw.x);
+    const maxX = dir === 1 ? Math.max(sw.originX + sw.width, sw.x) : sw.originX;
+    return {
+      x: minX,
+      y: sw.y - sw.height * 0.5,
+      w: Math.max(sw.width, maxX - minX),
+      h: sw.height,
+    };
+  }
   return sw.kind === 'tidal_whip' || sw.kind === 'throw_projectile'
     ? {
         x: sw.x - sw.width * 0.5,
@@ -1018,6 +1393,122 @@ function startSignatureSkill(
         0,
         (f.x + opponent.x) * 0.5,
         f.y - 84,
+        false,
+        false,
+        false,
+        false,
+        false,
+        'Gale Vault',
+      );
+    }
+  } else if (f.style === 'lightning') {
+    // Volt Step: electric forward dash with static burst that damages & interrupts close attackers
+    f.action = 'skill';
+    f.actionTime = 0;
+    f.actionDuration = 0.22;
+    f.invulnTimer = 0.16;
+    f.voltDashDone = false;
+    f.vx = f.facing * 720;
+    state.particles.push({
+      x: f.x,
+      y: f.y - 84,
+      vx: 0,
+      vy: 0,
+      size: 32,
+      color: '#a855f7',
+      alpha: 0.95,
+      life: 0.24,
+      maxLife: 0.24,
+      gravity: 0,
+      kind: 'ring',
+    });
+    spawnSparks(state, f.x, f.y - 84, '#c4b5fd', 16, 400, 'spark');
+    spawnFloatingText(state, f.x, f.y - 184, 'VOLT STEP', '#c4b5fd', 0.92);
+  } else if (f.style === 'ice') {
+    // Glacial Mirror: 0.8s translucent cyan shield that negates non-Surge hits, shatters & chills
+    f.action = 'skill';
+    f.actionTime = 0;
+    f.actionDuration = 0.22;
+    f.glacialMirrorTimer = GLACIAL_MIRROR_DURATION;
+    f.vx = 0;
+    state.particles.push({
+      x: f.x,
+      y: f.y - 90,
+      vx: 0,
+      vy: 0,
+      size: 34,
+      color: '#38bdf8',
+      alpha: 0.95,
+      life: 0.28,
+      maxLife: 0.28,
+      gravity: 0,
+      kind: 'ring',
+    });
+    spawnSparks(state, f.x, f.y - 90, '#bae6fd', 14, 280, 'droplet');
+    spawnFloatingText(state, f.x, f.y - 186, 'GLACIAL MIRROR', '#7dd3fc', 0.9);
+  } else if (f.style === 'light') {
+    // Solar Flare: tight burst of golden light that damages nearby foes and grants +10% Surge energy
+    f.action = 'skill';
+    f.actionTime = 0;
+    f.actionDuration = 0.24;
+    f.solarFlareFlashTimer = 0.34;
+    f.vx = 0;
+    state.particles.push({
+      x: f.x,
+      y: f.y - 90,
+      vx: 0,
+      vy: 0,
+      size: 46,
+      color: '#fde047',
+      alpha: 0.96,
+      life: 0.3,
+      maxLife: 0.3,
+      gravity: 0,
+      kind: 'ring',
+    });
+    spawnSparks(state, f.x, f.y - 90, '#fef08a', 20, 420, 'ember');
+    spawnFloatingText(state, f.x, f.y - 186, 'SOLAR FLARE', '#fef08a', 0.92);
+
+    if (
+      opponent.action !== 'ko' &&
+      opponent.invulnTimer <= 0 &&
+      Math.abs(opponent.x - f.x) <= 148 &&
+      Math.abs(opponent.y - f.y) <= 138
+    ) {
+      const oppInput: InputState = {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        lightPressed: false,
+        heavyPressed: false,
+        kickPressed: false,
+        grapplePressed: false,
+        surgePressed: false,
+        throwPressed: false,
+        skillPressed: false,
+        dodgeDir: 0,
+      };
+      applyDamageHit(
+        state,
+        f,
+        opponent,
+        oppInput,
+        12,
+        195,
+        0.3,
+        10,
+        4,
+        false,
+        0,
+        (f.x + opponent.x) * 0.5,
+        f.y - 88,
+        false,
+        false,
+        false,
+        false,
+        false,
+        'Solar Flare',
       );
     }
   } else {
@@ -1038,7 +1529,7 @@ function getEffectiveTimings(
   f: Fighter,
   base: {windup: number; active: number; recovery: number},
 ) {
-  if (f.style !== 'void') return base;
+  if (!f.isBoss) return base;
   return {
     windup: f.voidStance === 'fire' ? base.windup * 0.86 : base.windup,
     active: base.active,
@@ -1085,6 +1576,9 @@ function startGrapple(
     opponent.invulnTimer <= 0 &&
     opponent.action !== 'hitstun' &&
     opponent.action !== 'stunned' &&
+    opponent.action !== 'knockdown' &&
+    opponent.action !== 'wakeup_roll' &&
+    opponent.action !== 'wakeup_kick' &&
     opponent.action !== 'thrown' &&
     opponent.action !== 'attack_grapple' &&
     opponent.stoneArmorTimer <= 0;
@@ -1340,7 +1834,7 @@ function spawnFreezeAuraParticle(sf: SuperFreezeState, actor: Fighter) {
       gravity: -35,
       kind: 'rock',
     });
-  } else if (actor.style === 'water') {
+  } else if (actor.style === 'water' || actor.style === 'ice') {
     const angle = sf.elapsed * 9 + Math.random() * Math.PI * 2;
     const dist = 48 + Math.random() * 34;
     sf.particles.push({
@@ -1349,7 +1843,14 @@ function spawnFreezeAuraParticle(sf: SuperFreezeState, actor: Fighter) {
       vx: -Math.sin(angle) * 180,
       vy: Math.cos(angle) * 70 - 30,
       size: 3 + Math.random() * 2.8,
-      color: Math.random() < 0.5 ? '#cffafe' : '#06b6d4',
+      color:
+        actor.style === 'ice'
+          ? Math.random() < 0.5
+            ? '#e0f2fe'
+            : '#38bdf8'
+          : Math.random() < 0.5
+            ? '#cffafe'
+            : '#06b6d4',
       alpha: 0.95,
       life: 0.3 + Math.random() * 0.25,
       maxLife: 0.55,
@@ -1372,8 +1873,22 @@ function spawnFreezeAuraParticle(sf: SuperFreezeState, actor: Fighter) {
       gravity: 0,
       kind: 'wind',
     });
+  } else if (actor.style === 'lightning') {
+    sf.particles.push({
+      x: actor.x + (Math.random() - 0.5) * 110,
+      y: actor.y - 20 - Math.random() * 140,
+      vx: (Math.random() - 0.5) * 140,
+      vy: -140 - Math.random() * 140,
+      size: 2.4 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#e9d5ff' : '#818cf8',
+      alpha: 0.96,
+      life: 0.25 + Math.random() * 0.22,
+      maxLife: 0.47,
+      gravity: 0,
+      kind: 'spark',
+    });
   } else {
-    // Fire & Void rising coiled embers / void sparks
+    // Fire, Light & Void rising embers / golden rays / void sparks
     sf.particles.push({
       x: actor.x + (Math.random() - 0.5) * 90,
       y: actor.y - 16 - Math.random() * 110,
@@ -1451,9 +1966,11 @@ function updateFighter(
 ) {
   const spec = FIGHTER_SPECS[f.style];
   const stanceSpeedMult =
-    f.style === 'void' && f.voidStance === 'fire' ? 1.22 : 1;
+    f.isBoss && f.voidStance === 'fire' ? 1.22 : 1;
   const mistSlowMult = f.mistSlowTimer > 0 ? 0.6 : 1;
-  const effectiveWalkSpeed = spec.walkSpeed * stanceSpeedMult * mistSlowMult;
+  const chillSlowMult = f.chillTimer > 0 ? 0.65 : 1;
+  const effectiveWalkSpeed =
+    spec.walkSpeed * stanceSpeedMult * mistSlowMult * chillSlowMult;
   const jumpVel = spec.jumpVelocity * (f.perks.includes('acrobat') ? 1.07 : 1);
 
   if (f.displayHp > f.hp) {
@@ -1465,7 +1982,7 @@ function updateFighter(
   f.blockFlashTimer = Math.max(0, f.blockFlashTimer - dt);
   f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
   const dodgeCooldownRate =
-    f.style === 'void' && f.voidStance === 'wind' ? 1.5 : 1;
+    f.isBoss && f.voidStance === 'wind' ? 1.5 : 1;
   f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt * dodgeCooldownRate);
   f.throwCooldown = Math.max(0, f.throwCooldown - dt);
   f.skillCooldown =
@@ -1484,6 +2001,10 @@ function updateFighter(
   f.stoneTremorCooldown = Math.max(0, f.stoneTremorCooldown - dt);
   f.mistSlowTimer = Math.max(0, f.mistSlowTimer - dt);
   f.voidPhaseTimer = Math.max(0, f.voidPhaseTimer - dt);
+  f.glacialMirrorTimer = Math.max(0, f.glacialMirrorTimer - dt);
+  f.glacialMirrorFlashTimer = Math.max(0, f.glacialMirrorFlashTimer - dt);
+  f.chillTimer = Math.max(0, f.chillTimer - dt);
+  f.solarFlareFlashTimer = Math.max(0, f.solarFlareFlashTimer - dt);
   f.secondWindFlashTimer = Math.max(0, f.secondWindFlashTimer - dt);
   f.parryFlashTimer = Math.max(0, f.parryFlashTimer - dt);
 
@@ -1538,8 +2059,8 @@ function updateFighter(
     }
   }
 
-  // Kage: Elemental Stance Shift every 10 seconds
-  if (f.style === 'void' && state.phase === 'FIGHTING' && f.action !== 'ko') {
+  // Boss Kage: Elemental Stance Shift every 10 seconds
+  if (f.isBoss && state.phase === 'FIGHTING' && f.action !== 'ko') {
     f.voidStanceTimer -= dt;
     if (f.voidStanceTimer <= 0) {
       f.voidStanceTimer = VOID_STANCE_DURATION;
@@ -1615,6 +2136,200 @@ function updateFighter(
     if (f.actionTime >= f.actionDuration) {
       f.action = f.grounded ? 'idle' : 'jump';
       f.actionTime = 0;
+    }
+    return;
+  }
+
+  // Sweep Knockdown ("Swept Off Their Feet"): Trip arc -> Floor impact (0.65s ground invuln) -> Wakeup choices
+  if (f.action === 'knockdown') {
+    f.actionTime += dt;
+
+    const enterTechRoll = (rollDir: -1 | 1) => {
+      f.action = 'wakeup_roll';
+      f.knockdownPhase = 'none';
+      f.knockdownWakeupChoice = 'none';
+      f.knockdownRollDir = rollDir;
+      f.actionTime = 0;
+      f.actionDuration = SWEEP_KNOCKDOWN_SPECS.rollDuration;
+      f.attackPhase = 'none';
+      f.vx = rollDir * SWEEP_KNOCKDOWN_SPECS.rollSpeed;
+      f.vy = 0;
+      f.y = FLOOR_Y;
+      f.grounded = true;
+      f.invulnTimer = Math.max(f.invulnTimer, SWEEP_KNOCKDOWN_SPECS.rollInvuln);
+      f.dodgeAfterimagesLeft = 3;
+      f.dodgeAfterimageTimer = 0;
+      f.buffer = null;
+      sound.playWakeupRoll();
+    };
+
+    const enterWakeupKick = () => {
+      const wk = SWEEP_KNOCKDOWN_SPECS.wakeupKick;
+      f.facing = opponent.x >= f.x ? 1 : -1;
+      f.action = 'wakeup_kick';
+      f.knockdownPhase = 'none';
+      f.knockdownWakeupChoice = 'none';
+      f.actionTime = 0;
+      f.actionDuration = wk.windup + wk.active + wk.recovery;
+      f.attackPhase = 'windup';
+      f.hasHitCurrentAttack = false;
+      f.attackVariant = 'neutral';
+      f.comboStep = 1;
+      f.comboLinkTimer = 0;
+      f.comboQueued = false;
+      f.vx = f.facing * 125;
+      f.vy = 0;
+      f.y = FLOOR_Y;
+      f.grounded = true;
+      f.invulnTimer = wk.invuln;
+      f.buffer = null;
+      sound.playKickWhoosh('sweep');
+    };
+
+    if (state.phase === 'FIGHTING' && f.knockdownPhase !== 'trip') {
+      if (input.kickPressed) {
+        f.knockdownWakeupChoice = 'kick';
+      } else if (input.left && !input.right) {
+        f.knockdownWakeupChoice = 'roll_left';
+      } else if (input.right && !input.left) {
+        f.knockdownWakeupChoice = 'roll_right';
+      }
+    }
+
+    if (f.knockdownPhase === 'trip') {
+      applyPhysics(state, f, dt);
+    } else if (f.knockdownPhase === 'down') {
+      f.vx *= Math.pow(0.015, dt);
+      applyPhysics(state, f, dt);
+
+      if (f.actionTime >= SWEEP_KNOCKDOWN_SPECS.downDuration) {
+        if (state.phase === 'FIGHTING') {
+          if (f.knockdownWakeupChoice === 'kick' || input.kickPressed) {
+            enterWakeupKick();
+            return;
+          }
+          if (
+            f.knockdownWakeupChoice === 'roll_left' ||
+            (input.left && !input.right)
+          ) {
+            enterTechRoll(-1);
+            return;
+          }
+          if (
+            f.knockdownWakeupChoice === 'roll_right' ||
+            (input.right && !input.left)
+          ) {
+            enterTechRoll(1);
+            return;
+          }
+        }
+        f.knockdownPhase = 'getup';
+        f.actionTime = 0;
+        f.actionDuration = SWEEP_KNOCKDOWN_SPECS.getupDuration;
+      }
+    } else {
+      // 'getup' neutral stand-up (still allows late Kick cancel in early frames)
+      f.vx *= Math.pow(0.015, dt);
+      applyPhysics(state, f, dt);
+      if (state.phase === 'FIGHTING' && f.actionTime < 0.14) {
+        if (input.kickPressed) {
+          enterWakeupKick();
+          return;
+        }
+        if (input.left && !input.right && f.actionTime < 0.08) {
+          enterTechRoll(-1);
+          return;
+        }
+        if (input.right && !input.left && f.actionTime < 0.08) {
+          enterTechRoll(1);
+          return;
+        }
+      }
+      if (f.actionTime >= f.actionDuration) {
+        f.action = 'idle';
+        f.knockdownPhase = 'none';
+        f.knockdownWakeupChoice = 'none';
+        f.actionTime = 0;
+        f.vx = 0;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+      }
+    }
+    return;
+  }
+
+  // Wakeup Tech Roll along dojo floor
+  if (f.action === 'wakeup_roll') {
+    f.actionTime += dt;
+    f.dodgeAfterimageTimer -= dt;
+    if (f.dodgeAfterimagesLeft > 0 && f.dodgeAfterimageTimer <= 0) {
+      f.dodgeAfterimagesLeft -= 1;
+      f.dodgeAfterimageTimer = 0.055;
+      state.afterimages.push({
+        x: f.x,
+        y: f.y,
+        facing: f.knockdownRollDir,
+        style: f.style,
+        action: 'wakeup_roll',
+        actionTime: f.actionTime,
+        comboStep: 1,
+        alpha: 0.78,
+      });
+    }
+    if (f.actionTime > SWEEP_KNOCKDOWN_SPECS.rollDuration * 0.76) {
+      f.vx *= Math.pow(0.03, dt);
+    }
+    applyPhysics(state, f, dt);
+    if (f.actionTime >= f.actionDuration) {
+      f.action = f.grounded ? 'idle' : 'jump';
+      f.actionTime = 0;
+      f.vx = 0;
+      f.facing = opponent.x >= f.x ? 1 : -1;
+    }
+    return;
+  }
+
+  // Wakeup Rising Kick
+  if (f.action === 'wakeup_kick') {
+    f.actionTime += dt;
+    const wk = SWEEP_KNOCKDOWN_SPECS.wakeupKick;
+    if (f.actionTime < wk.windup) f.attackPhase = 'windup';
+    else if (f.actionTime < wk.windup + wk.active) f.attackPhase = 'active';
+    else f.attackPhase = 'recovery';
+
+    if (
+      f.attackPhase === 'active' ||
+      (f.attackPhase === 'recovery' &&
+        f.actionTime < wk.windup + wk.active + 0.05)
+    ) {
+      const pose = solveWorldPose(
+        f.x,
+        f.y,
+        f.facing,
+        f.style,
+        'wakeup_kick',
+        f.actionTime,
+        f.actionDuration,
+        state.elapsed,
+        1,
+        f.disarmTimer > 0,
+      );
+      f.kickTrail.push({
+        x1: pose.frontKnee.x,
+        y1: pose.frontKnee.y,
+        x2: pose.frontFoot.x,
+        y2: pose.frontFoot.y,
+        alpha: 0.88,
+      });
+    }
+
+    f.vx *= Math.pow(0.02, dt);
+    applyPhysics(state, f, dt);
+    if (f.actionTime >= f.actionDuration) {
+      f.action = f.grounded ? 'idle' : 'jump';
+      f.attackPhase = 'none';
+      f.actionTime = 0;
+      f.vx = 0;
+      f.facing = opponent.x >= f.x ? 1 : -1;
     }
     return;
   }
@@ -1749,14 +2464,30 @@ function updateFighter(
 
         if (state.mode === 'training') {
           state.trainingRefillTimer = TRAINING_RESET_DELAY;
-          if (f.id === 'p1') {
-            state.combo.hits = 1;
-            state.combo.totalDamage = slamDmg;
-            state.combo.lastHitDamage = slamDmg;
-            state.combo.isActive = true;
-            state.combo.fadeTimer = TRAINING_RESET_DELAY;
-            state.combo.hitPulseId += 1;
-          }
+        }
+        const slamTracker = f.id === 'p1' ? state.p1Combo : state.p2Combo;
+        slamTracker.hits = 1;
+        slamTracker.totalDamage = slamDmg;
+        slamTracker.lastHitDamage = slamDmg;
+        slamTracker.scalingPct = 100;
+        slamTracker.starterKind = 'standard';
+        slamTracker.linkMaxDuration = 0.28;
+        slamTracker.linkTimer = 0.28;
+        slamTracker.isActive = true;
+        slamTracker.holdTimer = 0;
+        slamTracker.fadeTimer = COMBO_FADE_DURATION;
+        slamTracker.hitPulseId += 1;
+        slamTracker.isNewRecord = false;
+        slamTracker.moves = [
+          {
+            id: state.nextEntityId++,
+            label: f.grappleDir === 'back' ? 'Back Throw' : 'Fwd Throw',
+            tags: [],
+            damage: slamDmg,
+          },
+        ];
+        if (f.id === 'p1') {
+          state.combo = cloneComboTracker(slamTracker);
         }
 
         const isFirstStrike =
@@ -1981,6 +2712,76 @@ function updateFighter(
             0,
             (f.x + opponent.x) * 0.5,
             f.y - 90,
+            false,
+            false,
+            false,
+            false,
+            false,
+            'Void Phase',
+          );
+        }
+      }
+    } else if (f.style === 'lightning') {
+      if (Math.random() < 0.75) {
+        state.afterimages.push({
+          x: f.x,
+          y: f.y,
+          facing: f.facing,
+          style: 'lightning',
+          action: 'skill',
+          actionTime: f.actionTime,
+          comboStep: 1,
+          alpha: 0.75,
+        });
+        spawnSparks(state, f.x, f.y - 78, '#a855f7', 2, 220, 'spark');
+      }
+      if (
+        !f.voltDashDone &&
+        ((Math.abs(opponent.x - f.x) <= 135 && Math.abs(opponent.y - f.y) <= 135) ||
+          f.actionTime >= f.actionDuration * 0.72)
+      ) {
+        f.voltDashDone = true;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        state.particles.push({
+          x: f.x,
+          y: f.y - 84,
+          vx: 0,
+          vy: 0,
+          size: 38,
+          color: '#c4b5fd',
+          alpha: 0.95,
+          life: 0.25,
+          maxLife: 0.25,
+          gravity: 0,
+          kind: 'ring',
+        });
+        spawnSparks(state, f.x, f.y - 84, '#e9d5ff', 18, 420, 'spark');
+        if (
+          opponent.action !== 'ko' &&
+          opponent.invulnTimer <= 0 &&
+          Math.abs(opponent.x - f.x) <= 145 &&
+          Math.abs(opponent.y - f.y) <= 135
+        ) {
+          applyDamageHit(
+            state,
+            f,
+            opponent,
+            opponentInput,
+            12,
+            185,
+            0.28,
+            8,
+            3,
+            false,
+            0,
+            (f.x + opponent.x) * 0.5,
+            f.y - 86,
+            false,
+            false,
+            false,
+            false,
+            false,
+            'Volt Step',
           );
         }
       }
@@ -2020,7 +2821,9 @@ function updateFighter(
       return;
     }
 
-    f.actionTime += dt;
+    const windupChillMult =
+      f.chillTimer > 0 && f.attackPhase === 'windup' ? 0.65 : 1;
+    f.actionTime += dt * windupChillMult;
 
     // Queue next hit in 3-hit neutral light combo
     if (
@@ -2174,7 +2977,7 @@ function updateFighter(
           y2: pose.weaponTip.y,
           alpha: 1,
         });
-        if (f.style === 'wind') {
+        if (f.style === 'wind' || f.style === 'ice') {
           f.offhandTrail.push({
             x1: pose.backWeaponBase.x,
             y1: pose.backWeaponBase.y,
@@ -2361,6 +3164,151 @@ function updateFighter(
         hitCooldown: 0,
       });
       spawnSparks(state, spawnX, FLOOR_Y - 60, '#a7f3d0', 16, 380, 'wind');
+    }
+
+    // Lightning Surge: Thunderclap sky-to-ground lightning pillar
+    if (
+      f.action === 'surge' &&
+      f.style === 'lightning' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.shakeTimer = 0.28;
+      state.shakeIntensity = 11;
+      const pillarX = Math.max(
+        STAGE_LEFT + 55,
+        Math.min(STAGE_RIGHT - 55, f.x + f.facing * 175),
+      );
+      state.shockwaves.push({
+        id: state.nextEntityId++,
+        kind: 'lightning_pillar',
+        ownerId: f.id,
+        style: 'lightning',
+        originX: pillarX,
+        x: pillarX,
+        y: FLOOR_Y,
+        vx: 0,
+        width: 118,
+        height: 460,
+        damage: spec.surge.damage,
+        knockback: spec.surge.knockback,
+        stunDuration: 0.55,
+        life: 0.44,
+        maxLife: 0.44,
+        hasHit: false,
+        hitsRemaining: 1,
+        hitCooldown: 0,
+      });
+      state.particles.push({
+        x: pillarX,
+        y: FLOOR_Y - 12,
+        vx: 0,
+        vy: 0,
+        size: 46,
+        color: '#c4b5fd',
+        alpha: 0.96,
+        life: 0.32,
+        maxLife: 0.32,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, pillarX, FLOOR_Y - 48, '#a855f7', 26, 520, 'spark');
+      spawnSparks(state, pillarX, FLOOR_Y - 140, '#ffffff', 14, 420, 'spark');
+    }
+
+    // Ice Surge: Absolute Zero traveling wave of jagged floor ice spikes
+    if (
+      f.action === 'surge' &&
+      f.style === 'ice' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.shakeTimer = 0.22;
+      state.shakeIntensity = 8;
+      const spawnX = f.x + f.facing * 44;
+      state.shockwaves.push({
+        id: state.nextEntityId++,
+        kind: 'ice_wave',
+        ownerId: f.id,
+        style: 'ice',
+        originX: spawnX,
+        x: spawnX,
+        y: FLOOR_Y,
+        vx: f.facing * 720,
+        width: 86,
+        height: 92,
+        damage: spec.surge.damage,
+        knockback: spec.surge.knockback,
+        stunDuration: 0,
+        life: 1.45,
+        maxLife: 1.45,
+        hasHit: false,
+        hitsRemaining: 1,
+        hitCooldown: 0,
+      });
+      state.particles.push({
+        x: spawnX,
+        y: FLOOR_Y - 10,
+        vx: 0,
+        vy: 0,
+        size: 32,
+        color: '#38bdf8',
+        alpha: 0.95,
+        life: 0.26,
+        maxLife: 0.26,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, spawnX, FLOOR_Y - 26, '#bae6fd', 20, 400, 'droplet');
+    }
+
+    // Light Surge: Radiant Nova wide horizontal beam of solar energy
+    if (
+      f.action === 'surge' &&
+      f.style === 'light' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.shakeTimer = 0.24;
+      state.shakeIntensity = 9;
+      const originX = f.x + f.facing * 36;
+      state.shockwaves.push({
+        id: state.nextEntityId++,
+        kind: 'solar_beam',
+        ownerId: f.id,
+        style: 'light',
+        originX,
+        x: originX + f.facing * 72,
+        y: FLOOR_Y - 102,
+        vx: f.facing * 1550,
+        width: 140,
+        height: 96,
+        damage: spec.surge.damage,
+        knockback: spec.surge.knockback,
+        stunDuration: 0,
+        life: 0.52,
+        maxLife: 0.52,
+        hasHit: false,
+        hitsRemaining: 1,
+        hitCooldown: 0,
+      });
+      state.particles.push({
+        x: originX,
+        y: FLOOR_Y - 102,
+        vx: 0,
+        vy: 0,
+        size: 40,
+        color: '#fef08a',
+        alpha: 0.96,
+        life: 0.28,
+        maxLife: 0.28,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, originX, FLOOR_Y - 102, '#fde047', 22, 460, 'ember');
     }
 
     // Void Surge: Eclipse Rift — vanish, reappear mid-air at center, slam down with dual void shockwaves
@@ -2729,6 +3677,62 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
                 ? 'wind'
                 : 'ember',
         );
+      } else if (f.action === 'knockdown' && !f.knockdownSlammed) {
+        f.knockdownSlammed = true;
+        f.knockdownPhase = 'down';
+        f.actionTime = 0;
+        f.actionDuration = SWEEP_KNOCKDOWN_SPECS.downDuration;
+        f.vx *= 0.35;
+        f.invulnTimer = Math.max(f.invulnTimer, SWEEP_KNOCKDOWN_SPECS.groundInvuln);
+        state.shakeTimer = Math.max(state.shakeTimer, 0.16);
+        state.shakeIntensity = Math.max(state.shakeIntensity, 6);
+        sound.playSweepThud(f.style);
+
+        const spec = FIGHTER_SPECS[f.style];
+        state.particles.push({
+          x: f.x,
+          y: FLOOR_Y - 4,
+          vx: 0,
+          vy: 0,
+          size: 28,
+          color: 'rgba(226, 218, 204, 0.72)',
+          alpha: 0.75,
+          life: 0.28,
+          maxLife: 0.28,
+          gravity: 0,
+          kind: 'ring',
+        });
+        for (let i = 0; i < 14; i++) {
+          const dir = i % 2 === 0 ? 1 : -1;
+          state.particles.push({
+            x: f.x + (Math.random() - 0.5) * 46,
+            y: FLOOR_Y - 4 - Math.random() * 6,
+            vx: dir * (70 + Math.random() * 170),
+            vy: -35 - Math.random() * 95,
+            size: 8 + Math.random() * 9,
+            color: i % 3 === 0 ? '#e7dfd3' : '#b8afa4',
+            alpha: 0.68,
+            life: 0.32 + Math.random() * 0.24,
+            maxLife: 0.56,
+            gravity: 120,
+            kind: 'dust',
+          });
+        }
+        spawnSparks(
+          state,
+          f.x,
+          FLOOR_Y - 8,
+          spec.accentPrimary,
+          7,
+          240,
+          f.style === 'earth'
+            ? 'rock'
+            : f.style === 'water'
+              ? 'droplet'
+              : f.style === 'wind'
+                ? 'wind'
+                : 'ember',
+        );
       } else if (f.action === 'jump' || f.action === 'kick_jump') {
         f.action = 'idle';
         f.attackPhase = 'none';
@@ -2740,10 +3744,14 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
 }
 
 function resolvePushboxes(p1: Fighter, p2: Fighter) {
-  // Allow phasing through during Flame Dash, Shadow-Step Dodge invuln, Grapples, or KO
+  // Allow phasing through during Flame Dash, Shadow-Step Dodge invuln, Knockdown/Tech Roll, Grapples, or KO
   if (
     p1.invulnTimer > 0 ||
     p2.invulnTimer > 0 ||
+    p1.action === 'knockdown' ||
+    p2.action === 'knockdown' ||
+    p1.action === 'wakeup_roll' ||
+    p2.action === 'wakeup_roll' ||
     (p1.action === 'surge' && p1.style === 'fire' && p1.attackPhase === 'active') ||
     (p2.action === 'surge' && p2.style === 'fire' && p2.attackPhase === 'active') ||
     p1.action === 'attack_grapple' ||
@@ -2986,9 +3994,14 @@ function applyDamageHit(
   isHeadHit = false,
   isProjectile = false,
   isCounterSlash = false,
+  moveLabel?: string,
 ) {
   const spec = FIGHTER_SPECS[attacker.style];
-  const isKick = !isProjectile && !isCounterSlash && isKickAction(attacker.action);
+  const defenderWasGrounded = defender.grounded;
+  const isKick =
+    !isProjectile &&
+    !isCounterSlash &&
+    (isKickAction(attacker.action) || attacker.action === 'wakeup_kick');
   const isLowSweep =
     !isProjectile &&
     !isCounterSlash &&
@@ -3006,6 +4019,84 @@ function applyDamageHit(
     : attacker.x <= defender.x
       ? 1
       : -1;
+
+  // Yuki Signature Skill: Glacial Mirror reflects non-Surge hits, shatters for frost damage, and chills attacker
+  if (!isSurge && !isCounterSlash && defender.glacialMirrorTimer > 0) {
+    defender.glacialMirrorTimer = 0;
+    defender.glacialMirrorFlashTimer = 0.45;
+    defender.invulnTimer = Math.max(defender.invulnTimer, 0.24);
+    attacker.chillTimer = Math.max(attacker.chillTimer, CHILL_DURATION);
+    sound.playGlacialShatter();
+    state.particles.push({
+      x: defender.x,
+      y: defender.y - 90,
+      vx: 0,
+      vy: 0,
+      size: 38,
+      color: '#38bdf8',
+      alpha: 0.96,
+      life: 0.3,
+      maxLife: 0.3,
+      gravity: 0,
+      kind: 'ring',
+    });
+    spawnSparks(state, defender.x, defender.y - 90, '#bae6fd', 24, 460, 'droplet');
+    spawnFloatingText(
+      state,
+      defender.x,
+      defender.y - 208,
+      'GLACIAL MIRROR!',
+      '#7dd3fc',
+      1.12,
+    );
+    spawnFloatingText(
+      state,
+      attacker.x,
+      attacker.y - 196,
+      'CHILLED!',
+      '#bae6fd',
+      0.95,
+    );
+
+    if (Math.abs(attacker.x - defender.x) <= 235) {
+      const emptyDefInput: InputState = {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        lightPressed: false,
+        heavyPressed: false,
+        kickPressed: false,
+        grapplePressed: false,
+        surgePressed: false,
+        throwPressed: false,
+        skillPressed: false,
+        dodgeDir: 0,
+      };
+      applyDamageHit(
+        state,
+        defender,
+        attacker,
+        emptyDefInput,
+        14,
+        220,
+        0.3,
+        8,
+        3,
+        false,
+        0,
+        (defender.x + attacker.x) * 0.5,
+        attacker.y - 92,
+        false,
+        false,
+        false,
+        false,
+        true,
+        'Glacial Shatter',
+      );
+    }
+    return;
+  }
 
   // Kazan Signature Skill: Ember Counter stance triggers on incoming non-Surge melee/kick/projectile
   if (!isSurge && !isCounterSlash && defender.counterStanceTimer > 0) {
@@ -3088,6 +4179,7 @@ function applyDamageHit(
       false,
       false,
       true,
+      'Ember Counter',
     );
     return;
   }
@@ -3103,6 +4195,9 @@ function applyDamageHit(
     defender.grounded &&
     defender.action !== 'hitstun' &&
     defender.action !== 'stunned' &&
+    defender.action !== 'knockdown' &&
+    defender.action !== 'wakeup_roll' &&
+    defender.action !== 'wakeup_kick' &&
     defender.action !== 'attack_light' &&
     defender.action !== 'attack_heavy' &&
     defender.action !== 'attack_throw' &&
@@ -3129,6 +4224,15 @@ function applyDamageHit(
   }
 
   if (canBlock) {
+    const blockedComboTracker =
+      attacker.id === 'p1' ? state.p1Combo : state.p2Combo;
+    if (blockedComboTracker.isActive) {
+      finalizeComboTracker(state, blockedComboTracker);
+      if (attacker.id === 'p1') {
+        state.combo = cloneComboTracker(blockedComboTracker);
+      }
+    }
+
     const isPerfectParry =
       defender.perks.includes('shockwave_guard') &&
       defender.awayHoldDuration <= PERFECT_PARRY_WINDOW;
@@ -3205,7 +4309,7 @@ function applyDamageHit(
       !isProjectile &&
       !isCounterSlash &&
       (attacker.action === 'attack_light' || isKick) &&
-      defender.style === 'void' &&
+      defender.isBoss &&
       defender.voidStance === 'earth' &&
       defender.action === 'attack_heavy' &&
       defender.attackPhase === 'windup';
@@ -3262,6 +4366,31 @@ function applyDamageHit(
         ? 1.3
         : 1;
     const stoneArmorMult = hasStoneArmor ? 0.4 : 1;
+
+    const comboTracker =
+      attacker.id === 'p1' ? state.p1Combo : state.p2Combo;
+    const isComboContinuation =
+      !hasPoise &&
+      wasStunnedBeforeHit &&
+      comboTracker.isActive &&
+      comboTracker.hits > 0;
+    const nextComboHit = isComboContinuation ? comboTracker.hits + 1 : 1;
+    const starterKind: ComboStarterKind =
+      nextComboHit === 1
+        ? (attacker.action === 'attack_light' &&
+            attacker.attackVariant === 'down') ||
+          attacker.action === 'kick_stand'
+          ? 'fast'
+          : attacker.action === 'attack_heavy' || isCounterHit
+            ? 'heavy_counter'
+            : 'standard'
+        : comboTracker.starterKind;
+    const rawComboScale = getComboDamageScale(nextComboHit, starterKind);
+    const comboScale =
+      state.mode === 'training' && !state.training.damageScalingEnabled
+        ? 1
+        : rawComboScale;
+
     const finalDamage = Math.max(
       1,
       Math.round(
@@ -3271,7 +4400,8 @@ function applyDamageHit(
           counterMult *
           headhunterMult *
           ironGripMult *
-          stoneArmorMult,
+          stoneArmorMult *
+          comboScale,
       ),
     );
 
@@ -3368,6 +4498,17 @@ function applyDamageHit(
       );
     }
 
+    const triggersSweepKnockdown =
+      !hasPoise &&
+      !isSurge &&
+      !isProjectile &&
+      !isCounterSlash &&
+      defenderWasGrounded &&
+      defender.hp > 0 &&
+      (attacker.action === 'kick_sweep' ||
+        (attacker.action === 'attack_heavy' &&
+          attacker.attackVariant === 'down'));
+
     if (hasPoise) {
       if (ironWillPoise) {
         defender.ironWillCooldown = IRON_WILL_COOLDOWN;
@@ -3400,22 +4541,36 @@ function applyDamageHit(
         0.95,
       );
     } else {
-      defender.vx = knockDir * (triggeredDisarm ? Math.max(knockback, 310) : knockback);
       defender.attackPhase = 'none';
       defender.comboStep = 1;
       defender.comboLinkTimer = 0;
       defender.comboQueued = false;
 
-      if (stunDuration > 0) {
-        defender.action = 'stunned';
-        defender.stunTimer = stunDuration;
+      if (triggersSweepKnockdown) {
+        defender.action = 'knockdown';
+        defender.knockdownPhase = 'trip';
+        defender.knockdownSlammed = false;
+        defender.knockdownWakeupChoice = 'none';
         defender.actionTime = 0;
+        defender.actionDuration = 1.4;
+        defender.buffer = null;
+        defender.vx = knockDir * SWEEP_KNOCKDOWN_SPECS.tripVx;
+        defender.vy = SWEEP_KNOCKDOWN_SPECS.tripLaunchVy;
+        defender.grounded = false;
+        defender.invulnTimer = Math.max(defender.invulnTimer, 0.45);
       } else {
-        defender.action = 'hitstun';
-        defender.actionTime = 0;
-        defender.actionDuration = triggeredDisarm
-          ? Math.max(hitstun, 0.36)
-          : hitstun;
+        defender.vx = knockDir * (triggeredDisarm ? Math.max(knockback, 310) : knockback);
+        if (stunDuration > 0) {
+          defender.action = 'stunned';
+          defender.stunTimer = stunDuration;
+          defender.actionTime = 0;
+        } else {
+          defender.action = 'hitstun';
+          defender.actionTime = 0;
+          defender.actionDuration = triggeredDisarm
+            ? Math.max(hitstun, 0.36)
+            : hitstun;
+        }
       }
 
       if (attacker.id === 'p1') {
@@ -3457,18 +4612,69 @@ function applyDamageHit(
         );
       }
 
-      if (state.mode === 'training' && attacker.id === 'p1') {
-        if (wasStunnedBeforeHit && state.combo.isActive) {
-          state.combo.hits += 1;
-          state.combo.totalDamage += finalDamage;
+      const remStun = getDefenderRemainingStun(defender);
+      const moveTags: ComboMoveTag[] = [];
+      if (isCrit) moveTags.push('CRIT');
+      if (isHeadHit && !isSurge) moveTags.push('HEAD');
+      if (isCounterHit) moveTags.push('COUNTER');
+      if (isSurge) moveTags.push('SURGE');
+      const resolvedMoveLabel = deriveComboMoveLabel(
+        attacker,
+        isSurge,
+        isProjectile,
+        isCounterSlash,
+        moveLabel,
+      );
+
+      comboTracker.hits = nextComboHit;
+      comboTracker.totalDamage =
+        nextComboHit === 1
+          ? finalDamage
+          : comboTracker.totalDamage + finalDamage;
+      comboTracker.lastHitDamage = finalDamage;
+      comboTracker.scalingPct = Math.round(comboScale * 100);
+      comboTracker.starterKind = starterKind;
+      comboTracker.linkMaxDuration = Math.max(0.22, remStun);
+      comboTracker.linkTimer = comboTracker.linkMaxDuration;
+      comboTracker.isActive = true;
+      comboTracker.holdTimer = 0;
+      comboTracker.fadeTimer = COMBO_FADE_DURATION;
+      comboTracker.hitPulseId += 1;
+
+      if (nextComboHit === 1) {
+        comboTracker.isNewRecord = false;
+        comboTracker.moves = [
+          {
+            id: state.nextEntityId++,
+            label: resolvedMoveLabel,
+            tags: moveTags,
+            damage: finalDamage,
+          },
+        ];
+      } else {
+        const lastMove = comboTracker.moves[comboTracker.moves.length - 1];
+        if (isMultiHitTick && lastMove && lastMove.label === resolvedMoveLabel) {
+          lastMove.damage += finalDamage;
+          for (const tag of moveTags) {
+            if (!lastMove.tags.includes(tag)) {
+              lastMove.tags.push(tag);
+            }
+          }
         } else {
-          state.combo.hits = 1;
-          state.combo.totalDamage = finalDamage;
-          state.combo.isActive = true;
+          comboTracker.moves = [
+            ...comboTracker.moves,
+            {
+              id: state.nextEntityId++,
+              label: resolvedMoveLabel,
+              tags: moveTags,
+              damage: finalDamage,
+            },
+          ].slice(-4);
         }
-        state.combo.lastHitDamage = finalDamage;
-        state.combo.fadeTimer = TRAINING_RESET_DELAY;
-        state.combo.hitPulseId += 1;
+      }
+
+      if (attacker.id === 'p1') {
+        state.combo = cloneComboTracker(comboTracker);
       }
 
       const triggerP1Unstoppable =
@@ -3556,15 +4762,21 @@ function applyDamageHit(
           ? 0.02
           : isSurge
             ? 0.085
-            : isHeavy
+            : isHeavy || triggersSweepKnockdown
               ? 0.065
               : 0.032;
     state.hitStopTimer = isCounterHit
       ? Math.min(0.15, baseHitStop + 0.026)
       : baseHitStop;
-    if (isHeavy || isCrit || triggeredDisarm || isCounterHit) {
-      state.shakeTimer = triggeredDisarm ? 0.24 : isSurge ? 0.24 : isCrit ? 0.19 : 0.16;
-      state.shakeIntensity = triggeredDisarm ? 10 : isSurge ? 10 : isCrit ? 8 : 6;
+    if (isHeavy || isCrit || triggeredDisarm || isCounterHit || triggersSweepKnockdown) {
+      state.shakeTimer = Math.max(
+        state.shakeTimer,
+        triggeredDisarm ? 0.24 : isSurge ? 0.24 : isCrit ? 0.19 : 0.15,
+      );
+      state.shakeIntensity = Math.max(
+        state.shakeIntensity,
+        triggeredDisarm ? 10 : isSurge ? 10 : isCrit ? 8 : 6,
+      );
     }
     if (!hasPoise) {
       if (triggeredDisarm) {
@@ -3691,6 +4903,17 @@ function applyDamageHit(
         );
       }
 
+      if (triggersSweepKnockdown) {
+        spawnFloatingText(
+          state,
+          defender.x,
+          Math.min(defender.y - 122, FLOOR_Y - 122),
+          'SWEPT!',
+          '#fde047',
+          1.12,
+        );
+      }
+
       if (triggeredDisarm) {
         spawnFloatingText(
           state,
@@ -3776,7 +4999,7 @@ function checkCombatHits(
     const isDisarmed = attacker.disarmTimer > 0;
 
     const earthKnockMult =
-      attacker.style === 'void' && attacker.voidStance === 'earth' ? 1.15 : 1;
+      attacker.isBoss && attacker.voidStance === 'earth' ? 1.15 : 1;
 
     if (attacker.action === 'attack_light') {
       const atk = getLightAttackSpec(
@@ -3829,6 +5052,26 @@ function checkCombatHits(
       );
     } else if (isKickAction(attacker.action)) {
       const atk = KICK_SPECS[attacker.action];
+      applyDamageHit(
+        state,
+        attacker,
+        defender,
+        defInput,
+        atk.damage,
+        atk.knockback,
+        atk.hitstun,
+        atk.energyOnHit,
+        atk.energyOnBlock,
+        false,
+        0,
+        hitPointX,
+        hitPointY,
+        false,
+        false,
+        isHeadHit,
+      );
+    } else if (attacker.action === 'wakeup_kick') {
+      const atk = SWEEP_KNOCKDOWN_SPECS.wakeupKick;
       applyDamageHit(
         state,
         attacker,
@@ -3953,6 +5196,8 @@ function checkCombatHits(
         false,
         false,
         true,
+        false,
+        throwSpec.name,
       );
       continue;
     }
@@ -4034,6 +5279,69 @@ function checkCombatHits(
         sw.x,
         FLOOR_Y - 46,
       );
+    } else if (sw.kind === 'lightning_pillar') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.24);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        0.52,
+        0,
+        0,
+        true,
+        sw.stunDuration,
+        sw.x,
+        FLOOR_Y - 120,
+      );
+    } else if (sw.kind === 'ice_wave') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.16);
+      target.chillTimer = Math.max(target.chillTimer, CHILL_DURATION);
+      spawnFloatingText(
+        state,
+        target.x,
+        target.y - 196,
+        'CHILLED!',
+        '#bae6fd',
+        0.95,
+      );
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        0.48,
+        0,
+        0,
+        true,
+        0,
+        sw.x,
+        FLOOR_Y - 46,
+      );
+    } else if (sw.kind === 'solar_beam') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.22);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        0.5,
+        0,
+        0,
+        true,
+        0,
+        target.x,
+        FLOOR_Y - 102,
+      );
     } else if (sw.kind === 'gale_tornado') {
       sw.hitsRemaining -= 1;
       sw.hitCooldown = 0.11;
@@ -4090,10 +5398,11 @@ function awardRound(
   if (winner === 'p1') {
     const isPerfect = state.p1.hp >= state.p1.maxHp;
     state.p1.roundsWon += 1;
-    state.p1.action = 'victory';
-    state.p1.actionTime = 0;
     state.p2.action = 'ko';
     state.p2.actionTime = 0;
+    if (state.slowMoTimer <= 0) {
+      enterWinnerVictoryPose(state, state.p1, state.p2);
+    }
     state.isPerfectRoundBanner = isPerfect;
     state.bannerText = isPerfect ? 'PERFECT ROUND!' : reason;
     state.bannerSubtext =
@@ -4115,10 +5424,11 @@ function awardRound(
   } else if (winner === 'p2') {
     const isPerfect = state.p2.hp >= state.p2.maxHp;
     state.p2.roundsWon += 1;
-    state.p2.action = 'victory';
-    state.p2.actionTime = 0;
     state.p1.action = 'ko';
     state.p1.actionTime = 0;
+    if (state.slowMoTimer <= 0) {
+      enterWinnerVictoryPose(state, state.p2, state.p1);
+    }
     state.isPerfectRoundBanner = isPerfect;
     state.bannerText = isPerfect ? 'PERFECT ROUND!' : reason;
     state.bannerSubtext = isPerfect
@@ -4191,12 +5501,36 @@ export function stepGame(
     }
   }
 
-  // Slow-motion final blow time scale & camera zoom interpolation
+  // Slow-motion final blow & Victory Pose camera focus
   let dt = realDt;
   if (state.slowMoTimer > 0) {
     state.slowMoTimer = Math.max(0, state.slowMoTimer - realDt);
     dt = realDt * SLOW_MO_SCALE;
     state.cameraZoom += (state.cameraTargetZoom - state.cameraZoom) * Math.min(1, realDt * 8);
+  } else if (state.phase === 'ROUND_END' || state.phase === 'MATCH_END') {
+    const victoryWinner =
+      state.p2.action === 'ko' && state.p1.action !== 'ko'
+        ? state.p1
+        : state.p1.action === 'ko' && state.p2.action !== 'ko'
+          ? state.p2
+          : null;
+    if (victoryWinner) {
+      if (victoryWinner.action !== 'victory') {
+        enterWinnerVictoryPose(
+          state,
+          victoryWinner,
+          victoryWinner.id === 'p1' ? state.p2 : state.p1,
+        );
+      }
+      state.cameraTargetZoom = 1.13;
+      state.cameraFocusX = victoryWinner.x;
+      state.cameraFocusY = victoryWinner.y - 104;
+      state.cameraZoom += (1.13 - state.cameraZoom) * Math.min(1, realDt * 4.2);
+      spawnVictoryParticles(state, victoryWinner, realDt);
+    } else {
+      state.cameraTargetZoom = 1;
+      state.cameraZoom += (1 - state.cameraZoom) * Math.min(1, realDt * 4.5);
+    }
   } else {
     state.cameraTargetZoom = 1;
     state.cameraZoom += (1 - state.cameraZoom) * Math.min(1, realDt * 4.5);
@@ -4301,6 +5635,28 @@ export function stepGame(
         220,
         'ember',
       );
+    } else if (sw.kind === 'ice_wave' && Math.random() < 0.75) {
+      spawnSparks(state, sw.x, FLOOR_Y - 22, '#7dd3fc', 1, 190, 'droplet');
+    } else if (sw.kind === 'lightning_pillar' && Math.random() < 0.85) {
+      spawnSparks(
+        state,
+        sw.x + (Math.random() - 0.5) * 64,
+        FLOOR_Y - Math.random() * 340,
+        '#e9d5ff',
+        2,
+        280,
+        'spark',
+      );
+    } else if (sw.kind === 'solar_beam' && Math.random() < 0.85) {
+      spawnSparks(
+        state,
+        sw.x,
+        FLOOR_Y - 102 + (Math.random() - 0.5) * 68,
+        '#fef08a',
+        2,
+        260,
+        'ember',
+      );
     } else if (sw.kind === 'throw_projectile' && Math.random() < 0.55) {
       const pStyle = sw.projectileStyle ?? sw.style;
       const tSpec = THROW_SPECS[pStyle];
@@ -4311,12 +5667,21 @@ export function stepGame(
         tSpec.color,
         1,
         110,
-        pStyle === 'water' ? 'droplet' : pStyle === 'wind' ? 'wind' : 'ember',
+        pStyle === 'water' || pStyle === 'ice'
+          ? 'droplet'
+          : pStyle === 'wind'
+            ? 'wind'
+            : pStyle === 'lightning'
+              ? 'spark'
+              : 'ember',
       );
     }
   });
   state.shockwaves = state.shockwaves.filter(
-    (sw) => sw.life > 0 && sw.x > STAGE_LEFT - 100 && sw.x < STAGE_RIGHT + 100,
+    (sw) =>
+      sw.life > 0 &&
+      (sw.kind === 'solar_beam' ||
+        (sw.x > STAGE_LEFT - 100 && sw.x < STAGE_RIGHT + 100)),
   );
 
   // Update Kaito Tidal Blink lingering mist clouds
@@ -4511,6 +5876,12 @@ export function stepGame(
           0,
           (armored.x + foe.x) * 0.5,
           foe.y - 84,
+          false,
+          false,
+          false,
+          false,
+          false,
+          'Stone Tremor',
         );
       }
     }
@@ -4524,6 +5895,35 @@ export function stepGame(
       state.p2UnstoppableShownForCombo = false;
     }
 
+    // Live combo trackers, 0.85s hold freeze, & link timer decay across ALL modes
+    const comboPairs: Array<[ComboTracker, Fighter]> = [
+      [state.p1Combo, state.p2],
+      [state.p2Combo, state.p1],
+    ];
+    for (const [tracker, defender] of comboPairs) {
+      if (tracker.isActive) {
+        const rem = getDefenderRemainingStun(defender);
+        if (rem <= 0) {
+          finalizeComboTracker(state, tracker);
+        } else {
+          tracker.linkTimer = rem;
+          tracker.holdTimer = 0;
+          tracker.fadeTimer = COMBO_FADE_DURATION;
+          if (state.mode === 'training' && tracker.attackerId === 'p1') {
+            state.trainingRefillTimer = TRAINING_RESET_DELAY;
+          }
+        }
+      } else if (tracker.holdTimer > 0) {
+        tracker.holdTimer = Math.max(0, tracker.holdTimer - dt);
+      } else if (tracker.fadeTimer > 0) {
+        tracker.fadeTimer = Math.max(0, tracker.fadeTimer - dt);
+        if (tracker.fadeTimer === 0) {
+          resetComboTracker(tracker);
+        }
+      }
+    }
+    state.combo = cloneComboTracker(state.p1Combo);
+
     if (state.mode === 'training') {
       // Keep meters locked at 100% when Infinite Elemental Energy is enabled
       if (state.training.infiniteEnergy) {
@@ -4531,26 +5931,8 @@ export function stepGame(
         state.p2.energy = state.p2.maxEnergy;
       }
 
-      // Live combo tracker & 1.5s fade/auto-refill timer
-      if (state.combo.isActive) {
-        if (state.p2.action !== 'hitstun' && state.p2.action !== 'stunned') {
-          state.combo.isActive = false;
-          state.combo.fadeTimer = TRAINING_RESET_DELAY;
-        } else {
-          state.combo.fadeTimer = TRAINING_RESET_DELAY;
-          state.trainingRefillTimer = TRAINING_RESET_DELAY;
-        }
-      } else if (state.combo.fadeTimer > 0) {
-        state.combo.fadeTimer = Math.max(0, state.combo.fadeTimer - dt);
-        if (state.combo.fadeTimer === 0) {
-          state.combo.hits = 0;
-          state.combo.totalDamage = 0;
-          state.combo.lastHitDamage = 0;
-        }
-      }
-
       if (state.p1.hp < state.p1.maxHp || state.p2.hp < state.p2.maxHp) {
-        if (!state.combo.isActive) {
+        if (!state.p1Combo.isActive && !state.p2Combo.isActive) {
           state.trainingRefillTimer = Math.max(
             0,
             state.trainingRefillTimer - dt,
@@ -4594,6 +5976,21 @@ export function stepGame(
         }
       }
     }
+  } else {
+    // Hold 0.85s then smoothly fade any finished combo during round transitions
+    [state.p1Combo, state.p2Combo].forEach((tracker) => {
+      if (tracker.isActive) {
+        finalizeComboTracker(state, tracker);
+      } else if (tracker.holdTimer > 0) {
+        tracker.holdTimer = Math.max(0, tracker.holdTimer - realDt);
+      } else if (tracker.fadeTimer > 0) {
+        tracker.fadeTimer = Math.max(0, tracker.fadeTimer - realDt);
+        if (tracker.fadeTimer === 0) {
+          resetComboTracker(tracker);
+        }
+      }
+    });
+    state.combo = cloneComboTracker(state.p1Combo);
   }
 }
 
@@ -4617,8 +6014,16 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
     disarmBannerTimer: state.disarmBannerTimer,
     isSuperFreeze: state.superFreeze !== null,
     winnerId: state.winnerId,
+    winnerX:
+      state.winnerId === 'p1'
+        ? state.p1.x
+        : state.winnerId === 'p2'
+          ? state.p2.x
+          : null,
     training: {...state.training},
-    combo: {...state.combo},
+    combo: cloneComboTracker(state.p1Combo),
+    p1Combo: cloneComboTracker(state.p1Combo),
+    p2Combo: cloneComboTracker(state.p2Combo),
     combatStats: {
       p1: {...state.combatStats.p1},
       p2: {...state.combatStats.p2},
@@ -4644,6 +6049,8 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       counterStanceTimer: state.p1.counterStanceTimer,
       stoneArmorTimer: state.p1.stoneArmorTimer,
       mistSlowTimer: state.p1.mistSlowTimer,
+      glacialMirrorTimer: state.p1.glacialMirrorTimer,
+      chillTimer: state.p1.chillTimer,
       secondWindUsed: state.p1.secondWindUsed,
     },
     p2: {
@@ -4669,6 +6076,8 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       counterStanceTimer: state.p2.counterStanceTimer,
       stoneArmorTimer: state.p2.stoneArmorTimer,
       mistSlowTimer: state.p2.mistSlowTimer,
+      glacialMirrorTimer: state.p2.glacialMirrorTimer,
+      chillTimer: state.p2.chillTimer,
       secondWindUsed: state.p2.secondWindUsed,
     },
   };

@@ -1101,6 +1101,75 @@ function drawDagger(
   ctx.restore();
 }
 
+function drawSai(
+  ctx: CanvasRenderingContext2D,
+  base: Vec2,
+  tip: Vec2,
+  facing: 1 | -1,
+  isEnergized: boolean,
+  isActiveGlow: boolean,
+  accentPrimary: string,
+  accentSecondary: string,
+) {
+  const dx = tip.x - base.x;
+  const dy = tip.y - base.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy * facing;
+  const ny = ux * facing;
+
+  const hiltEnd = {x: base.x + ux * 13, y: base.y + uy * 13};
+
+  // Hilt & pommel
+  ctx.strokeStyle = '#070609';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(base.x, base.y);
+  ctx.lineTo(hiltEnd.x, hiltEnd.y);
+  ctx.stroke();
+
+  // Curved trident sai crossguard prongs
+  ctx.strokeStyle = isEnergized ? accentSecondary : '#cbd5e1';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(hiltEnd.x - nx * 8 + ux * 9, hiltEnd.y - ny * 8 + uy * 9);
+  ctx.quadraticCurveTo(
+    hiltEnd.x - nx * 8,
+    hiltEnd.y - ny * 8,
+    hiltEnd.x,
+    hiltEnd.y,
+  );
+  ctx.quadraticCurveTo(
+    hiltEnd.x + nx * 8,
+    hiltEnd.y + ny * 8,
+    hiltEnd.x + nx * 8 + ux * 9,
+    hiltEnd.y + ny * 8 + uy * 9,
+  );
+  ctx.stroke();
+
+  // Sleek central frost spike
+  ctx.fillStyle = '#090d14';
+  ctx.beginPath();
+  ctx.moveTo(hiltEnd.x - nx * 2.6, hiltEnd.y - ny * 2.6);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.lineTo(hiltEnd.x + nx * 2.6, hiltEnd.y + ny * 2.6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.save();
+  ctx.strokeStyle = isActiveGlow ? '#f0f9ff' : accentSecondary;
+  ctx.shadowColor = accentPrimary;
+  ctx.shadowBlur = isActiveGlow ? 16 : isEnergized ? 11 : 6;
+  ctx.lineWidth = isActiveGlow ? 2.4 : 1.7;
+  ctx.beginPath();
+  ctx.moveTo(hiltEnd.x, hiltEnd.y);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawWeapon(
   ctx: CanvasRenderingContext2D,
   style: ElementStyle,
@@ -1343,6 +1412,121 @@ function drawWeapon(
     ctx.quadraticCurveTo(midPos.x + nx * 4, midPos.y + ny * 4, tip.x, tip.y);
     ctx.stroke();
     ctx.restore();
+  } else if (style === 'lightning') {
+    // Bo Staff: long tapered obsidian staff with glowing violet-indigo caps & electric arcs
+    ctx.strokeStyle = '#07060b';
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+
+    // Glowing indigo end caps
+    ctx.save();
+    ctx.strokeStyle = isActiveGlow ? '#f3e8ff' : spec.accentSecondary;
+    ctx.shadowColor = spec.accentPrimary;
+    ctx.shadowBlur = isActiveGlow ? 18 : isEnergized ? 12 : 7;
+    ctx.lineWidth = isActiveGlow ? 4.4 : 3.4;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(base.x + ux * 16, base.y + uy * 16);
+    ctx.moveTo(tip.x - ux * 18, tip.y - uy * 18);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+
+    // Crackling lightning arc along staff during energy/attack
+    if (isEnergized || isActiveGlow) {
+      ctx.strokeStyle = '#e9d5ff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const segs = 5;
+      for (let i = 0; i <= segs; i++) {
+        const frac = i / segs;
+        const jitter =
+          i === 0 || i === segs
+            ? 0
+            : Math.sin(elapsed * 32 + i * 2.3) * 6.5;
+        const px = base.x + dx * frac + nx * jitter;
+        const py = base.y + dy * frac + ny * jitter;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (style === 'ice') {
+    // Twin Sai: front sai (off-hand sai drawn on back arm)
+    drawSai(
+      ctx,
+      base,
+      tip,
+      facing,
+      isEnergized,
+      isActiveGlow,
+      spec.accentPrimary,
+      spec.accentSecondary,
+    );
+  } else if (style === 'light') {
+    // Nunchaku: twin hardwood batons linked by a flexible golden chain
+    const gripEnd = {x: base.x + ux * 22, y: base.y + uy * 22};
+    const swing =
+      isActiveGlow || isEnergized
+        ? Math.sin(elapsed * 22) * 8
+        : Math.sin(elapsed * 5) * 4;
+    const secondStart = {
+      x: base.x + ux * 31 + nx * swing * 0.4,
+      y: base.y + uy * 31 + ny * swing * 0.4,
+    };
+    const outerTip = {
+      x: tip.x + nx * swing,
+      y: tip.y + ny * swing,
+    };
+
+    // First handle
+    ctx.strokeStyle = '#090705';
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(gripEnd.x, gripEnd.y);
+    ctx.stroke();
+
+    // Golden chain link
+    ctx.save();
+    ctx.strokeStyle = '#fef08a';
+    ctx.shadowColor = spec.accentPrimary;
+    ctx.shadowBlur = isActiveGlow ? 14 : 7;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(gripEnd.x, gripEnd.y);
+    ctx.lineTo(secondStart.x, secondStart.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // Second striking baton
+    ctx.strokeStyle = '#090705';
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(secondStart.x, secondStart.y);
+    ctx.lineTo(outerTip.x, outerTip.y);
+    ctx.stroke();
+
+    // Luminous golden end bands
+    ctx.save();
+    ctx.strokeStyle = isActiveGlow ? '#fefce8' : spec.accentSecondary;
+    ctx.shadowColor = spec.accentPrimary;
+    ctx.shadowBlur = isActiveGlow ? 18 : isEnergized ? 12 : 6;
+    ctx.lineWidth = isActiveGlow ? 3.2 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(base.x + ux * 7, base.y + uy * 7);
+    ctx.moveTo(outerTip.x - ux * 10, outerTip.y - uy * 10);
+    ctx.lineTo(outerTip.x, outerTip.y);
+    ctx.stroke();
+    ctx.restore();
   } else {
     // Wind Style: front dagger (back dagger drawn on back arm)
     drawDagger(
@@ -1385,6 +1569,10 @@ export function drawFighterSilhouette(
     isMistSlow?: boolean;
     isParryFlash?: boolean;
     isSecondWindFlash?: boolean;
+    isGlacialMirror?: boolean;
+    isGlacialMirrorFlash?: boolean;
+    isChilled?: boolean;
+    isSolarFlareFlash?: boolean;
     isSuperFreeze?: boolean;
   },
 ) {
@@ -1457,9 +1645,15 @@ export function drawFighterSilhouette(
           ? 'rgba(245, 158, 11, 0.25)'
           : style === 'water'
             ? 'rgba(6, 182, 212, 0.26)'
-            : style === 'void'
-              ? 'rgba(192, 38, 211, 0.3)'
-              : 'rgba(52, 211, 153, 0.24)';
+            : style === 'lightning'
+              ? 'rgba(168, 85, 247, 0.28)'
+              : style === 'ice'
+                ? 'rgba(56, 189, 248, 0.28)'
+                : style === 'light'
+                  ? 'rgba(250, 204, 21, 0.28)'
+                  : style === 'void'
+                    ? 'rgba(192, 38, 211, 0.3)'
+                    : 'rgba(52, 211, 153, 0.24)';
     aura.addColorStop(0, auraColor);
     aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = aura;
@@ -1491,10 +1685,65 @@ export function drawFighterSilhouette(
           ? 'rgba(250, 195, 70, 0.22)'
           : style === 'water'
             ? 'rgba(34, 211, 238, 0.24)'
-            : style === 'void'
-              ? voidRim
-              : 'rgba(167, 243, 208, 0.24)';
+            : style === 'lightning'
+              ? 'rgba(196, 181, 253, 0.26)'
+              : style === 'ice'
+                ? 'rgba(125, 211, 252, 0.28)'
+                : style === 'light'
+                  ? 'rgba(254, 240, 138, 0.28)'
+                  : style === 'void'
+                    ? voidRim
+                    : 'rgba(167, 243, 208, 0.24)';
   ctx.lineWidth = isSuperFreeze ? 2.4 : style === 'void' ? 1.6 : 1.2;
+
+  // Victory Pose background elemental halos (Kage Eclipse & Sora Temple Halo)
+  if (options?.action === 'victory' && !options?.tint) {
+    if (style === 'void') {
+      ctx.save();
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.4);
+      const ex = pose.chest.x - 4 * facing;
+      const ey = pose.chest.y + 4;
+      const outer = ctx.createRadialGradient(ex, ey, 16, ex, ey, 78 + pulse * 10);
+      outer.addColorStop(0, 'rgba(20, 6, 36, 0.72)');
+      outer.addColorStop(0.58, `rgba(147, 51, 234, ${0.38 + pulse * 0.14})`);
+      outer.addColorStop(1, 'rgba(88, 28, 135, 0)');
+      ctx.fillStyle = outer;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 84, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(217, 70, 239, ${0.68 + pulse * 0.25})`;
+      ctx.shadowColor = '#c026d3';
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 46 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'light') {
+      ctx.save();
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.8);
+      const hx = pose.head.x - 2 * facing;
+      const hy = pose.head.y - 3;
+      const haloGrad = ctx.createRadialGradient(hx, hy, 8, hx, hy, 54);
+      haloGrad.addColorStop(0, `rgba(254, 240, 138, ${0.34 + pulse * 0.12})`);
+      haloGrad.addColorStop(0.65, 'rgba(250, 204, 21, 0.14)');
+      haloGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 54, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(254, 240, 138, ${0.72 + pulse * 0.2})`;
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // Tattered flowing cape behind Kage
   if (style === 'void') {
@@ -1524,24 +1773,38 @@ export function drawFighterSilhouette(
   }
 
   // 1. Back leg
+  const clampFeet = options?.action === 'knockdown' || options?.action === 'ko';
   drawTaperedLimb(ctx, pose.backHip, pose.backKnee, 12.5, 9.5);
   drawTaperedLimb(ctx, pose.backKnee, pose.backFoot, 9, 5);
-  drawFoot(ctx, pose.backFoot, facing);
+  drawFoot(ctx, pose.backFoot, facing, clampFeet);
 
-  // 2. Back arm + Wind off-hand dagger
+  // 2. Back arm + Wind off-hand dagger / Ice off-hand sai
   drawTaperedLimb(ctx, pose.backShoulder, pose.backElbow, 8.5, 6.5);
   drawTaperedLimb(ctx, pose.backElbow, pose.backHand, 6.5, 5.5);
-  if (style === 'wind' && !options?.tint && !options?.isDisarmed) {
-    drawDagger(
-      ctx,
-      pose.backWeaponBase,
-      pose.backWeaponTip,
-      facing,
-      isEnergized,
-      isAttackGlow,
-      spec.accentPrimary,
-      spec.accentSecondary,
-    );
+  if ((style === 'wind' || style === 'ice') && !options?.tint && !options?.isDisarmed) {
+    if (style === 'ice') {
+      drawSai(
+        ctx,
+        pose.backWeaponBase,
+        pose.backWeaponTip,
+        facing,
+        isEnergized,
+        isAttackGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+      );
+    } else {
+      drawDagger(
+        ctx,
+        pose.backWeaponBase,
+        pose.backWeaponTip,
+        facing,
+        isEnergized,
+        isAttackGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+      );
+    }
   }
 
   // 3. Torso
@@ -1637,14 +1900,15 @@ export function drawFighterSilhouette(
   // 4. Front leg
   drawTaperedLimb(ctx, pose.frontHip, pose.frontKnee, 13.5, 10.5);
   drawTaperedLimb(ctx, pose.frontKnee, pose.frontFoot, 9.5, 5.2);
-  drawFoot(ctx, pose.frontFoot, facing);
+  drawFoot(ctx, pose.frontFoot, facing, clampFeet);
 
   if (
     !options?.tint &&
     isAttackGlow &&
     (options?.action === 'kick_stand' ||
       options?.action === 'kick_sweep' ||
-      options?.action === 'kick_jump')
+      options?.action === 'kick_jump' ||
+      options?.action === 'wakeup_kick')
   ) {
     ctx.save();
     ctx.strokeStyle = spec.accentSecondary;
@@ -1738,6 +2002,53 @@ export function drawFighterSilhouette(
     );
     ctx.closePath();
     ctx.fill();
+  } else if (style === 'lightning') {
+    // Raiden: swept spiky tempest headband ribbons
+    const flutter = Math.sin(elapsed * 14) * 5;
+    ctx.beginPath();
+    ctx.moveTo(pose.head.x - 8 * facing, pose.head.y - 6);
+    ctx.lineTo(pose.head.x - 34 * facing, pose.head.y - 16 + flutter * 0.4);
+    ctx.lineTo(pose.head.x - 22 * facing, pose.head.y - 5);
+    ctx.lineTo(pose.head.x - 42 * facing, pose.head.y + 3 + flutter);
+    ctx.lineTo(pose.head.x - 10 * facing, pose.head.y + 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'ice') {
+    // Yuki: frost-shinobi hair crest + trailing glacial scarf veil
+    const flutter = Math.sin(elapsed * 8) * 5;
+    ctx.beginPath();
+    ctx.moveTo(pose.head.x - 4 * facing, pose.head.y - 10);
+    ctx.lineTo(pose.head.x - 16 * facing, pose.head.y - 22);
+    ctx.lineTo(pose.head.x - 2 * facing, pose.head.y - 11);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(pose.head.x - 9 * facing, pose.head.y - 1);
+    ctx.quadraticCurveTo(
+      pose.head.x - 26 * facing,
+      pose.head.y + 6 + flutter * 0.5,
+      pose.head.x - 42 * facing,
+      pose.head.y + 18 + flutter,
+    );
+    ctx.lineTo(pose.head.x - 34 * facing, pose.head.y + 24 + flutter);
+    ctx.lineTo(pose.head.x - 8 * facing, pose.head.y + 6);
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'light') {
+    // Sora: temple monk circlet knot & subtle halo band
+    ctx.beginPath();
+    ctx.arc(pose.head.x - 9 * facing, pose.head.y - 7, 5, 0, Math.PI * 2);
+    ctx.fill();
+    if (!options?.tint) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(pose.head.x, pose.head.y, 14.5, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.stroke();
+      ctx.restore();
+    }
   } else {
     // Wind: sharp ninja cowl peak + swept twin ribbons
     const flutter = Math.sin(elapsed * 13) * 6;
@@ -1768,7 +2079,28 @@ export function drawFighterSilhouette(
     ctx.restore();
   }
 
-  // 7. Front Weapon
+  // 7. Kazan Victory Scabbard + Front Weapon
+  if (style === 'fire' && options?.action === 'victory' && !options?.tint && !options?.isDisarmed) {
+    const sayaMouth = {x: pose.pelvis.x + 8 * facing, y: pose.pelvis.y - 4};
+    const sayaTip = {x: sayaMouth.x - 74 * facing, y: sayaMouth.y + 32};
+    ctx.save();
+    ctx.strokeStyle = '#070609';
+    ctx.lineWidth = 6.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sayaMouth.x, sayaMouth.y);
+    ctx.lineTo(sayaTip.x, sayaTip.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = spec.accentPrimary;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(sayaMouth.x - 4 * facing, sayaMouth.y + 1.8);
+    ctx.lineTo(sayaMouth.x - 11 * facing, sayaMouth.y + 4.8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   if (!options?.tint && !options?.isDisarmed) {
     drawWeapon(ctx, style, pose, facing, elapsed, isEnergized, isAttackGlow);
   }
@@ -1907,6 +2239,77 @@ export function drawFighterSilhouette(
     ctx.restore();
   }
 
+  // 17. Yuki Glacial Mirror translucent cyan ice barrier
+  if ((options?.isGlacialMirror || options?.isGlacialMirrorFlash) && !options?.tint) {
+    ctx.save();
+    const pulse = 0.8 + Math.sin(elapsed * 16) * 0.2;
+    const radius = options?.isGlacialMirrorFlash ? 66 : 56;
+    ctx.strokeStyle = options?.isGlacialMirrorFlash
+      ? 'rgba(224, 242, 254, 0.95)'
+      : `rgba(56, 189, 248, ${0.88 * pulse})`;
+    ctx.fillStyle = 'rgba(125, 211, 252, 0.15)';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = options?.isGlacialMirrorFlash ? 3.8 : 2.8;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI) / 3 + Math.PI / 6;
+      const hx = pose.chest.x + 8 * facing + Math.cos(ang) * radius;
+      const hy = pose.chest.y + 14 + Math.sin(ang) * (radius * 1.15);
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 18. Chilled frost rim & crystalline aura on chilled targets
+  if (options?.isChilled && !options?.tint) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.82)';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(
+      pose.pelvis.x,
+      Math.max(pose.frontFoot.y, pose.backFoot.y) + 2,
+      38,
+      10,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const dropY = ((elapsed * 45 + i * 28) % 90);
+      const dropX = pose.chest.x + Math.sin(elapsed * 3 + i * 2.1) * 26;
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.8)';
+      ctx.beginPath();
+      ctx.arc(dropX, pose.head.y + dropY, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 19. Sora Solar Flare golden ring burst
+  if (options?.isSolarFlareFlash && !options?.tint) {
+    ctx.save();
+    const pulse = 0.78 + Math.sin(elapsed * 24) * 0.22;
+    ctx.strokeStyle = `rgba(254, 240, 138, ${0.94 * pulse})`;
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(pose.chest.x + 8 * facing, pose.chest.y + 10, 60, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -1931,9 +2334,15 @@ function drawTrailList(
           ? `rgba(245, 165, 20, ${alpha * 0.45})`
           : style === 'water'
             ? `rgba(6, 182, 212, ${alpha * 0.5})`
-            : style === 'void'
-              ? `rgba(147, 51, 234, ${alpha * 0.58})`
-              : `rgba(167, 243, 208, ${alpha * 0.34})`;
+            : style === 'lightning'
+              ? `rgba(168, 85, 247, ${alpha * 0.52})`
+              : style === 'ice'
+                ? `rgba(56, 189, 248, ${alpha * 0.48})`
+                : style === 'light'
+                  ? `rgba(250, 204, 21, ${alpha * 0.5})`
+                  : style === 'void'
+                    ? `rgba(147, 51, 234, ${alpha * 0.58})`
+                    : `rgba(167, 243, 208, ${alpha * 0.34})`;
 
     ctx.beginPath();
     ctx.moveTo(prev.x1, prev.y1);
@@ -1950,9 +2359,15 @@ function drawTrailList(
           ? `rgba(254, 240, 138, ${alpha * 0.85})`
           : style === 'water'
             ? `rgba(165, 243, 252, ${alpha * 0.9})`
-            : style === 'void'
-              ? `rgba(245, 208, 254, ${alpha * 0.94})`
-              : `rgba(236, 253, 245, ${alpha * 0.85})`;
+            : style === 'lightning'
+              ? `rgba(233, 213, 255, ${alpha * 0.92})`
+              : style === 'ice'
+                ? `rgba(224, 242, 254, ${alpha * 0.92})`
+                : style === 'light'
+                  ? `rgba(254, 249, 195, ${alpha * 0.94})`
+                  : style === 'void'
+                    ? `rgba(245, 208, 254, ${alpha * 0.94})`
+                    : `rgba(236, 253, 245, ${alpha * 0.85})`;
     ctx.shadowColor = spec.accentPrimary;
     ctx.shadowBlur = style === 'void' ? 14 : 10;
     ctx.lineWidth =
@@ -1960,7 +2375,7 @@ function drawTrailList(
         ? 3.5
         : style === 'void'
           ? 3.1
-          : style === 'wind'
+          : style === 'wind' || style === 'ice'
             ? 2.0
             : 2.5;
     ctx.beginPath();
@@ -1973,7 +2388,7 @@ function drawTrailList(
 
 function drawWeaponTrails(ctx: CanvasRenderingContext2D, fighter: Fighter) {
   drawTrailList(ctx, fighter.style, fighter.weaponTrail);
-  if (fighter.style === 'wind' && fighter.disarmTimer <= 0) {
+  if ((fighter.style === 'wind' || fighter.style === 'ice') && fighter.disarmTimer <= 0) {
     drawTrailList(ctx, fighter.style, fighter.offhandTrail);
   }
   drawTrailList(ctx, fighter.style, fighter.kickTrail);
@@ -2007,6 +2422,8 @@ function renderSingleFighter(
     f.attackVariant,
     f.grappleDir,
     f.grapplePhase,
+    action === 'knockdown' ? f.knockdownPhase : 'none',
+    (f.knockdownRollDir * f.facing) as -1 | 1,
   );
   drawFighterSilhouette(ctx, f.style, pose, f.facing, animElapsed, {
     alpha: isSuperFreezeActor
@@ -2022,6 +2439,7 @@ function renderSingleFighter(
       f.attackPhase === 'active' ||
       f.attackPhase === 'windup' ||
       f.action === 'surge' ||
+      (f.style === 'lightning' && action === 'victory') ||
       (f.action === 'attack_grapple' && f.grapplePhase !== 'whiff') ||
       (f.action === 'attack_light' && f.comboStep === 3),
     isBlock: !isSuperFreezeActor && (f.action === 'block' || f.blockFlashTimer > 0),
@@ -2038,6 +2456,10 @@ function renderSingleFighter(
     isMistSlow: !isSuperFreezeActor && f.mistSlowTimer > 0,
     isParryFlash: !isSuperFreezeActor && f.parryFlashTimer > 0,
     isSecondWindFlash: !isSuperFreezeActor && f.secondWindFlashTimer > 0,
+    isGlacialMirror: !isSuperFreezeActor && f.glacialMirrorTimer > 0,
+    isGlacialMirrorFlash: !isSuperFreezeActor && f.glacialMirrorFlashTimer > 0,
+    isChilled: !isSuperFreezeActor && f.chillTimer > 0,
+    isSolarFlareFlash: !isSuperFreezeActor && f.solarFlareFlashTimer > 0,
     isSuperFreeze: isSuperFreezeActor,
   });
 
@@ -2229,6 +2651,67 @@ function drawSuperFreezeBackdropProps(
       ctx.stroke();
     }
     ctx.restore();
+  } else if (sf.style === 'lightning') {
+    // Raiden: vertical crackling thunderbolts & static ground ring behind silhouette
+    ctx.save();
+    ctx.strokeStyle = '#e9d5ff';
+    ctx.shadowColor = '#a855f7';
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 2.4;
+    for (let b = 0; b < 4; b++) {
+      const bx = actor.x + (b - 1.5) * 62;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + Math.sin(sf.elapsed * 28 + b) * 18, FLOOR_Y * 0.38);
+      ctx.lineTo(bx - Math.cos(sf.elapsed * 32 + b) * 16, FLOOR_Y * 0.72);
+      ctx.lineTo(bx + 8, FLOOR_Y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (sf.style === 'ice') {
+    // Yuki: crystalline frost spikes erupting from floor around silhouette
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 116, 144, 0.36)';
+    ctx.strokeStyle = '#bae6fd';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 2;
+    for (let i = -2; i <= 2; i++) {
+      if (i === 0) continue;
+      const sx = actor.x + i * 44;
+      const sh = 44 + (Math.abs(i) === 1 ? 26 : 0);
+      ctx.beginPath();
+      ctx.moveTo(sx - 12, FLOOR_Y + 2);
+      ctx.lineTo(sx + i * 4, FLOOR_Y - sh);
+      ctx.lineTo(sx + 12, FLOOR_Y + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (sf.style === 'light') {
+    // Sora: radiant golden sun-halo directly behind silhouette
+    const haloY = cy - 16;
+    ctx.save();
+    const sunGrad = ctx.createRadialGradient(cx, haloY, 18, cx, haloY, 145);
+    sunGrad.addColorStop(0, 'rgba(254, 249, 195, 0.92)');
+    sunGrad.addColorStop(0.35, 'rgba(250, 204, 21, 0.58)');
+    sunGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(cx, haloY, 145, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+    ctx.lineWidth = 2.2;
+    for (let r = 0; r < 12; r++) {
+      const a = sf.elapsed * 1.8 + (r / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 48, haloY + Math.sin(a) * 48);
+      ctx.lineTo(cx + Math.cos(a) * 112, haloY + Math.sin(a) * 112);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // 4. Active freeze aura particles
@@ -2412,6 +2895,55 @@ function drawSuperFreezeForegroundProps(
         ctx.stroke();
       }
     });
+  } else if (sf.style === 'lightning') {
+    // Raiden: electric spinning arc ring around overhead Bo Staff
+    const cx = pose.frontHand.x;
+    const cy = pose.frontHand.y;
+    ctx.shadowColor = '#a855f7';
+    ctx.shadowBlur = 20;
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.92)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 64, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    for (let b = 0; b < 4; b++) {
+      const a = sf.elapsed * 24 + (b * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 72, a, a + 0.75);
+      ctx.stroke();
+    }
+  } else if (sf.style === 'ice') {
+    // Yuki: swirling frost crystals orbiting crossed Twin Sai
+    const cx = pose.chest.x;
+    const cy = pose.chest.y + 8;
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 16;
+    for (let c = 0; c < 6; c++) {
+      const a = sf.elapsed * 12 + (c * Math.PI * 2) / 6;
+      const px = cx + Math.cos(a) * 58;
+      const py = cy + Math.sin(a) * 28;
+      ctx.fillStyle = c % 2 === 0 ? '#e0f2fe' : '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 8);
+      ctx.lineTo(px + 5, py);
+      ctx.lineTo(px, py + 8);
+      ctx.lineTo(px - 5, py);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (sf.style === 'light') {
+    // Sora: blazing golden solar ring around whirling nunchaku
+    const cx = pose.frontHand.x;
+    const cy = pose.frontHand.y;
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 22;
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -2650,7 +3182,7 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
     drawFighterSilhouette(ctx, img.style, pose, img.facing, worldElapsed, {
       alpha: img.alpha * 0.55,
       tint:
-        img.action === 'dodge'
+        img.action === 'dodge' || img.action === 'wakeup_roll'
           ? '#16111c'
           : FIGHTER_SPECS[img.style].accentPrimary,
     });
@@ -2660,8 +3192,13 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
   drawWeaponTrails(ctx, state.p1);
   drawWeaponTrails(ctx, state.p2);
 
-  // Fighters (frozen non-actor renders before the spotlight scrim; Super Freeze actor renders after)
-  [state.p1, state.p2].forEach((f) => {
+  // Fighters (KO rests behind victorious fighter; Super Freeze actor renders after scrim)
+  const orderedFighters = [state.p1, state.p2].sort((a, b) => {
+    if (a.action === 'ko' && b.action !== 'ko') return -1;
+    if (b.action === 'ko' && a.action !== 'ko') return 1;
+    return 0;
+  });
+  orderedFighters.forEach((f) => {
     if (sf && f.id === sf.actorId) return;
     renderSingleFighter(ctx, f, worldElapsed);
   });
@@ -2671,13 +3208,15 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
     const halfLen =
       dw.style === 'void'
         ? 58
-        : dw.style === 'water'
+        : dw.style === 'water' || dw.style === 'lightning'
           ? 76
           : dw.style === 'earth'
             ? 55
             : dw.style === 'fire'
               ? 50
-              : 27;
+              : dw.style === 'light'
+                ? 32
+                : 28;
     const alpha = Math.min(1, dw.life / 0.65);
     const synthPose: WorldPose = {
       pelvis: {x: 0, y: 0},
@@ -2719,6 +3258,18 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
     if (dw.style === 'wind') {
       const spec = FIGHTER_SPECS.wind;
       drawDagger(
+        ctx,
+        {x: -halfLen * dw.facing - 8, y: 10},
+        {x: halfLen * dw.facing - 8, y: 10},
+        dw.facing,
+        false,
+        dw.bounces === 0,
+        spec.accentPrimary,
+        spec.accentSecondary,
+      );
+    } else if (dw.style === 'ice') {
+      const spec = FIGHTER_SPECS.ice;
+      drawSai(
         ctx,
         {x: -halfLen * dw.facing - 8, y: 10},
         {x: halfLen * dw.facing - 8, y: 10},
@@ -2878,6 +3429,94 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
         ctx.fill();
         ctx.stroke();
       }
+    } else if (sw.kind === 'lightning_pillar') {
+      // Towering sky-to-ground violet-white lightning pillar
+      const pillarGrad = ctx.createLinearGradient(sw.x - 58, 0, sw.x + 58, 0);
+      pillarGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+      pillarGrad.addColorStop(0.35, 'rgba(168, 85, 247, 0.55)');
+      pillarGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.94)');
+      pillarGrad.addColorStop(0.65, 'rgba(168, 85, 247, 0.55)');
+      pillarGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = pillarGrad;
+      ctx.fillRect(sw.x - 58, 0, 116, FLOOR_Y);
+
+      ctx.shadowColor = '#a855f7';
+      ctx.shadowBlur = 22;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.2;
+      for (let bolt = -1; bolt <= 1; bolt++) {
+        ctx.beginPath();
+        ctx.moveTo(sw.x + bolt * 24, 0);
+        for (let seg = 1; seg <= 6; seg++) {
+          const sy = (seg / 6) * FLOOR_Y;
+          const jitter = Math.sin(worldElapsed * 48 + seg * 2.1 + bolt) * 18;
+          ctx.lineTo(sw.x + bolt * 20 + jitter, sy);
+        }
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(233, 213, 255, 0.8)';
+      ctx.beginPath();
+      ctx.ellipse(sw.x, FLOOR_Y, 64, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (sw.kind === 'ice_wave') {
+      // Traveling wave of jagged glowing cyan ice spikes across the floor
+      const grad = ctx.createRadialGradient(
+        sw.x,
+        FLOOR_Y - 20,
+        6,
+        sw.x,
+        FLOOR_Y - 24,
+        74,
+      );
+      grad.addColorStop(0, 'rgba(224, 242, 254, 0.88)');
+      grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.45)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sw.x, FLOOR_Y - 20, 74, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = 'rgba(12, 74, 110, 0.85)';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        const ox = sw.x - dir * i * 20;
+        const h =
+          (sw.height - i * 14) * (0.85 + Math.sin(progress * 16 + i) * 0.15);
+        ctx.beginPath();
+        ctx.moveTo(ox - 15, FLOOR_Y + 2);
+        ctx.lineTo(ox + dir * 10, FLOOR_Y - h);
+        ctx.lineTo(ox + 15, FLOOR_Y + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (sw.kind === 'solar_beam') {
+      // Wide horizontal radiant beam of solar energy
+      const startX = sw.originX;
+      const endX = dir === 1 ? Math.max(sw.originX + sw.width, sw.x) : Math.min(sw.originX - sw.width, sw.x);
+      const minX = Math.min(startX, endX);
+      const beamW = Math.max(sw.width, Math.abs(endX - startX));
+      const beamGrad = ctx.createLinearGradient(0, sw.y - 48, 0, sw.y + 48);
+      beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+      beamGrad.addColorStop(0.25, 'rgba(250, 204, 21, 0.65)');
+      beamGrad.addColorStop(0.5, 'rgba(255, 255, 240, 0.96)');
+      beamGrad.addColorStop(0.75, 'rgba(250, 204, 21, 0.65)');
+      beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(minX, sw.y - 48, beamW, 96);
+
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 22;
+      ctx.fillStyle = '#fefce8';
+      ctx.fillRect(minX, sw.y - 16, beamW, 32);
+
+      // Blinding orb at beam origin
+      ctx.beginPath();
+      ctx.arc(startX, sw.y, 34, 0, Math.PI * 2);
+      ctx.fill();
     } else if (sw.kind === 'throw_projectile') {
       drawThrowProjectile(
         ctx,
@@ -2920,6 +3559,12 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
       ctx.moveTo(p.x, p.y);
       ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
       ctx.stroke();
+    } else if (p.kind === 'dust') {
+      const expand = 1 + (1 - p.life / Math.max(0.01, p.maxLife)) * 0.75;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * expand, 0, Math.PI * 2);
+      ctx.fill();
     } else if (p.kind === 'spark') {
       ctx.strokeStyle = p.color;
       ctx.shadowColor = p.color;
@@ -3050,6 +3695,22 @@ export function renderFighterPreview(
     bg.addColorStop(0, 'rgba(6, 182, 212, 0.34)');
     bg.addColorStop(0.6, 'rgba(14, 116, 144, 0.14)');
     bg.addColorStop(1, 'rgba(12, 8, 12, 0)');
+  } else if (style === 'lightning') {
+    bg.addColorStop(0, 'rgba(168, 85, 247, 0.34)');
+    bg.addColorStop(0.6, 'rgba(91, 33, 182, 0.15)');
+    bg.addColorStop(1, 'rgba(12, 8, 12, 0)');
+  } else if (style === 'ice') {
+    bg.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+    bg.addColorStop(0.6, 'rgba(12, 74, 110, 0.15)');
+    bg.addColorStop(1, 'rgba(12, 8, 12, 0)');
+  } else if (style === 'light') {
+    bg.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
+    bg.addColorStop(0.6, 'rgba(133, 77, 14, 0.15)');
+    bg.addColorStop(1, 'rgba(12, 8, 12, 0)');
+  } else if (style === 'void') {
+    bg.addColorStop(0, 'rgba(192, 38, 211, 0.36)');
+    bg.addColorStop(0.6, 'rgba(88, 28, 135, 0.16)');
+    bg.addColorStop(1, 'rgba(12, 8, 12, 0)');
   } else {
     bg.addColorStop(0, 'rgba(52, 211, 153, 0.32)');
     bg.addColorStop(0.6, 'rgba(6, 95, 70, 0.14)');
@@ -3073,6 +3734,46 @@ export function renderFighterPreview(
     elapsed,
   );
   drawFighterSilhouette(ctx, style, pose, 1, elapsed, {
+    isEnergized: true,
+    action: 'idle',
+  });
+}
+
+export function renderTitleBackdrop(
+  ctx: CanvasRenderingContext2D,
+  elapsed: number,
+  width: number,
+  height: number,
+  theme: ArenaStageId = 'sunset',
+) {
+  drawBackdrop(ctx, elapsed, width, height, theme);
+
+  const leftPose = solveWorldPose(
+    width * 0.16,
+    FLOOR_Y,
+    1,
+    'fire',
+    'idle',
+    0,
+    0,
+    elapsed,
+  );
+  drawFighterSilhouette(ctx, 'fire', leftPose, 1, elapsed, {
+    isEnergized: true,
+    action: 'idle',
+  });
+
+  const rightPose = solveWorldPose(
+    width * 0.84,
+    FLOOR_Y,
+    -1,
+    'water',
+    'idle',
+    0,
+    0,
+    elapsed + 0.9,
+  );
+  drawFighterSilhouette(ctx, 'water', rightPose, -1, elapsed + 0.9, {
     isEnergized: true,
     action: 'idle',
   });
@@ -3158,6 +3859,53 @@ function drawThrowProjectile(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (style === 'lightning') {
+    // Thunder Needle: crackling jagged electric dart
+    ctx.fillStyle = '#f3e8ff';
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.lineTo(4, -7);
+    ctx.lineTo(-6, -2);
+    ctx.lineTo(-22, -6);
+    ctx.lineTo(-16, 0);
+    ctx.lineTo(-22, 6);
+    ctx.lineTo(-6, 2);
+    ctx.lineTo(4, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (style === 'ice') {
+    // Icicle Shard: crystalline diamond spearhead
+    ctx.fillStyle = '#e0f2fe';
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.lineTo(-4, -8);
+    ctx.lineTo(-24, 0);
+    ctx.lineTo(-4, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (style === 'light') {
+    // Sunburst Orb: radiant golden orb with rotating rays
+    ctx.rotate(elapsed * 14);
+    ctx.fillStyle = '#fefce8';
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
+      ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17);
+      ctx.stroke();
+    }
   } else {
     // Fire Kunai / Void Kunai
     ctx.fillStyle = '#0d070a';
@@ -3206,10 +3954,14 @@ function getPreviewMotion(
   isIronWillFlash: boolean;
   isCounterStance?: boolean;
   isStoneArmor?: boolean;
+  isGlacialMirror?: boolean;
+  isSolarFlareFlash?: boolean;
   enchantment?: WeaponEnchantment;
   attackVariant?: AttackVariant;
   grappleDir?: GrappleDir;
   grapplePhase?: GrapplePhase;
+  knockdownPhase?: 'none' | 'trip' | 'down' | 'getup';
+  knockdownRollDir?: -1 | 1;
   showWeaponTrail: boolean;
   showKickTrail: boolean;
   loopProgress: number;
@@ -3603,6 +4355,94 @@ function getPreviewMotion(
           activeRatio: 1,
         };
       }
+      if (style === 'lightning') {
+        const dashing = t >= 0.2 && t < 0.55;
+        const dashP = dashing ? (t - 0.2) / 0.35 : t >= 0.55 && t < 1.2 ? 1 : 0;
+        return {
+          x: baseX - 42 + dashP * 96,
+          y: floorY,
+          action: dashing ? 'skill' : 'idle',
+          actionTime: dashing ? t - 0.2 : 0,
+          actionDuration: 0.22,
+          comboStep: 1,
+          isAttackGlow: dashing,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (style === 'ice') {
+        const shieldOn = t >= 0.2 && t < 1.2;
+        return {
+          x: baseX,
+          y: floorY,
+          action: t >= 0.2 && t < 0.45 ? 'skill' : 'idle',
+          actionTime: t >= 0.2 ? t - 0.2 : 0,
+          actionDuration: 0.22,
+          comboStep: 1,
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          isGlacialMirror: shieldOn,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (style === 'light') {
+        const flareOn = t >= 0.22 && t < 0.72;
+        return {
+          x: baseX,
+          y: floorY,
+          action: t >= 0.22 && t < 0.52 ? 'skill' : 'idle',
+          actionTime: t >= 0.22 ? t - 0.22 : 0,
+          actionDuration: 0.24,
+          comboStep: 1,
+          isAttackGlow: flareOn,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          isSolarFlareFlash: flareOn,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (style === 'void') {
+        const phasing = t >= 0.2 && t < 0.75;
+        const phaseP = phasing ? (t - 0.2) / 0.55 : t >= 0.75 && t < 1.25 ? 1 : 0;
+        return {
+          x: baseX - 38 + phaseP * 86,
+          y: floorY,
+          action: phasing ? 'skill' : 'idle',
+          actionTime: phasing ? t - 0.2 : 0,
+          actionDuration: 0.44,
+          comboStep: 1,
+          isAttackGlow: t >= 0.65 && t < 0.9,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
       // Wind Gale Vault
       const airborne = t >= 0.2 && t < 1.25;
       const arc = airborne ? (t - 0.2) / 1.05 : 0;
@@ -3802,6 +4642,138 @@ function getPreviewMotion(
         x: baseX,
         y: floorY,
         action: crouching ? 'crouch' : 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+      };
+    }
+
+    case 'wakeup': {
+      // Cycles: Trip & Fall -> Flat Down -> Tech Roll Forward -> Knockdown -> Wakeup Rising Kick
+      const cycle = 2.6;
+      const t = elapsed % cycle;
+      if (t < 0.36) {
+        const arc = Math.sin((t / 0.36) * Math.PI) * 32;
+        return {
+          x: baseX - (t / 0.36) * 28,
+          y: floorY - arc,
+          action: 'knockdown',
+          actionTime: t,
+          actionDuration: 0.36,
+          comboStep: 1,
+          knockdownPhase: 'trip',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (t < 0.78) {
+        return {
+          x: baseX - 28,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 0.36,
+          actionDuration: 0.42,
+          comboStep: 1,
+          knockdownPhase: 'down',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (t < 1.12) {
+        const rt = t - 0.78;
+        const rp = rt / 0.34;
+        return {
+          x: baseX - 28 + rp * 86,
+          y: floorY,
+          action: 'wakeup_roll',
+          actionTime: rt,
+          actionDuration: 0.34,
+          comboStep: 1,
+          knockdownRollDir: 1,
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (t < 1.55) {
+        return {
+          x: baseX + 18,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 1.12,
+          actionDuration: 0.43,
+          comboStep: 1,
+          knockdownPhase: 'down',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      if (t < 2.02) {
+        const kt = t - 1.55;
+        return {
+          x: baseX + 26,
+          y: floorY,
+          action: 'wakeup_kick',
+          actionTime: kt,
+          actionDuration: 0.45,
+          comboStep: 1,
+          isAttackGlow: kt >= 0.08 && kt <= 0.22,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: kt >= 0.06 && kt <= 0.24,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+        };
+      }
+      return {
+        x: baseX + 26,
+        y: floorY,
+        action: 'idle',
         actionTime: 0,
         actionDuration: 0,
         comboStep: 1,
@@ -4048,6 +5020,22 @@ export function renderMovePreview(
     bg.addColorStop(0, 'rgba(6, 182, 212, 0.28)');
     bg.addColorStop(0.6, 'rgba(14, 106, 134, 0.14)');
     bg.addColorStop(1, 'rgba(10, 6, 9, 0.96)');
+  } else if (style === 'lightning') {
+    bg.addColorStop(0, 'rgba(168, 85, 247, 0.3)');
+    bg.addColorStop(0.6, 'rgba(91, 33, 182, 0.15)');
+    bg.addColorStop(1, 'rgba(10, 6, 9, 0.96)');
+  } else if (style === 'ice') {
+    bg.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+    bg.addColorStop(0.6, 'rgba(12, 74, 110, 0.15)');
+    bg.addColorStop(1, 'rgba(10, 6, 9, 0.96)');
+  } else if (style === 'light') {
+    bg.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
+    bg.addColorStop(0.6, 'rgba(133, 77, 14, 0.15)');
+    bg.addColorStop(1, 'rgba(10, 6, 9, 0.96)');
+  } else if (style === 'void') {
+    bg.addColorStop(0, 'rgba(192, 38, 211, 0.32)');
+    bg.addColorStop(0.6, 'rgba(88, 28, 135, 0.16)');
+    bg.addColorStop(1, 'rgba(10, 6, 9, 0.96)');
   } else {
     bg.addColorStop(0, 'rgba(52, 211, 153, 0.28)');
     bg.addColorStop(0.6, 'rgba(6, 95, 70, 0.14)');
@@ -4135,6 +5123,8 @@ export function renderMovePreview(
         sm.attackVariant ?? 'neutral',
         sm.grappleDir ?? 'forward',
         sm.grapplePhase ?? 'none',
+        sm.knockdownPhase ?? 'none',
+        sm.knockdownRollDir ?? 1,
       );
       const alpha = 1 - i / (samples + 1);
       if (m.showWeaponTrail) {
@@ -4145,7 +5135,7 @@ export function renderMovePreview(
           y2: sp.weaponTip.y,
           alpha,
         });
-        if (style === 'wind') {
+        if (style === 'wind' || style === 'ice') {
           offhandPts.push({
             x1: sp.backHand.x,
             y1: sp.backHand.y,
@@ -4185,6 +5175,8 @@ export function renderMovePreview(
     m.attackVariant ?? 'neutral',
     m.grappleDir ?? 'forward',
     m.grapplePhase ?? 'none',
+    m.knockdownPhase ?? 'none',
+    m.knockdownRollDir ?? 1,
   );
 
   // Special preview overlays: Weapon Clash partner & spark burst
@@ -4314,7 +5306,12 @@ export function renderMovePreview(
   }
 
   drawFighterSilhouette(ctx, style, pose, 1, elapsed, {
-    alpha: m.action === 'dodge' ? 0.6 : 1,
+    alpha:
+      m.action === 'dodge' || m.action === 'wakeup_roll'
+        ? 0.65
+        : m.action === 'knockdown' && m.knockdownPhase === 'down'
+          ? 0.72
+          : 1,
     isEnergized: m.isEnergized,
     isAttackGlow: m.isAttackGlow,
     isBlock: m.isBlock,
@@ -4322,9 +5319,36 @@ export function renderMovePreview(
     isDisarmed: m.isDisarmed,
     isCounterStance: m.isCounterStance,
     isStoneArmor: m.isStoneArmor,
+    isGlacialMirror: m.isGlacialMirror,
+    isSolarFlareFlash: m.isSolarFlareFlash,
     enchantment: m.enchantment,
     action: m.action,
   });
+
+  // Floor dust burst on sweep floor slam in Wakeup Recovery preview
+  if (
+    previewId === 'wakeup' &&
+    m.action === 'knockdown' &&
+    m.knockdownPhase === 'down' &&
+    m.actionTime < 0.28
+  ) {
+    const p = m.actionTime / 0.28;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - p) * 0.7;
+    ctx.fillStyle = '#d6cfc4';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.arc(
+        m.x + i * (12 + p * 18),
+        floorY - 4 - p * 10,
+        5 + p * 7,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Preview extras for Signature Skills (Tidal Blink mist cloud & Gale Vault vortex rings)
   if (previewId === 'skill') {
@@ -4433,6 +5457,66 @@ export function renderMovePreview(
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.ellipse(cx + Math.sin(elapsed * 16 + r) * 4, ry, rx, 5 + frac * 3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (style === 'lightning') {
+      const px = m.x + 92;
+      const pillarGrad = ctx.createLinearGradient(px - 28, 0, px + 28, 0);
+      pillarGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+      pillarGrad.addColorStop(0.5, 'rgba(243, 232, 255, 0.92)');
+      pillarGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = pillarGrad;
+      ctx.fillRect(px - 28, 12, 56, floorY - 12);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px, 12);
+      ctx.lineTo(px + Math.sin(elapsed * 32) * 10, floorY * 0.5);
+      ctx.lineTo(px - 6, floorY);
+      ctx.stroke();
+    } else if (style === 'ice') {
+      const waveX = m.x + 42 + surgeP * 130;
+      ctx.fillStyle = 'rgba(12, 74, 110, 0.85)';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const ox = waveX - i * 18;
+        const h = (58 - i * 12) * Math.sin(Math.min(1, surgeP * 1.4) * Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(ox - 11, floorY + 1);
+        ctx.lineTo(ox + 4, floorY - h);
+        ctx.lineTo(ox + 11, floorY + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (style === 'light') {
+      const beamY = floorY - 82;
+      const beamW = 55 + surgeP * 155;
+      const beamGrad = ctx.createLinearGradient(0, beamY - 24, 0, beamY + 24);
+      beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+      beamGrad.addColorStop(0.5, 'rgba(254, 252, 232, 0.95)');
+      beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(m.x + 24, beamY - 24, beamW, 48);
+    } else if (style === 'void') {
+      const waveX = m.x + 36 + surgeP * 120;
+      ctx.fillStyle = '#07020d';
+      ctx.strokeStyle = '#f5d0fe';
+      ctx.shadowColor = '#c026d3';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const ox = waveX - i * 16;
+        const h = (56 - i * 11) * Math.sin(Math.min(1, surgeP * 1.4) * Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(ox - 12, floorY + 1);
+        ctx.lineTo(ox + 4, floorY - h);
+        ctx.lineTo(ox + 12, floorY + 1);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       }
     }

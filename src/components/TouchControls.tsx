@@ -15,6 +15,28 @@ import {ElementStyle} from '../game/types';
 
 export type TouchUiPreference = 'auto' | 'on' | 'off';
 
+export const TOUCH_UI_STORAGE_KEY = 'shadow_elements_touch_ui_pref';
+
+export function loadTouchUiPreference(): TouchUiPreference {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const val = window.localStorage.getItem(TOUCH_UI_STORAGE_KEY);
+    if (val === 'auto' || val === 'on' || val === 'off') return val;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'auto';
+}
+
+export function saveTouchUiPreference(pref: TouchUiPreference): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TOUCH_UI_STORAGE_KEY, pref);
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
 export interface TouchInputState {
   left: boolean;
   right: boolean;
@@ -84,6 +106,21 @@ const SURGE_ACCENTS: Record<
     readyClass:
       'border-emerald-300 bg-emerald-500/35 text-emerald-50 shadow-[0_0_22px_rgba(52,211,153,0.78)]',
     labelClass: 'text-emerald-100',
+  },
+  lightning: {
+    readyClass:
+      'border-indigo-300 bg-indigo-500/35 text-indigo-50 shadow-[0_0_22px_rgba(99,102,241,0.8)]',
+    labelClass: 'text-indigo-100',
+  },
+  ice: {
+    readyClass:
+      'border-sky-300 bg-sky-500/35 text-sky-50 shadow-[0_0_22px_rgba(56,189,248,0.8)]',
+    labelClass: 'text-sky-100',
+  },
+  light: {
+    readyClass:
+      'border-yellow-200 bg-yellow-500/35 text-yellow-50 shadow-[0_0_22px_rgba(234,179,8,0.8)]',
+    labelClass: 'text-yellow-100',
   },
   void: {
     readyClass:

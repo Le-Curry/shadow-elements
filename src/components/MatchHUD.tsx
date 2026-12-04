@@ -1,9 +1,10 @@
-import {Crown, Shield, Swords} from 'lucide-react';
+import {Crown, Shield, Sparkles, Swords} from 'lucide-react';
 import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
   SIGNATURE_SKILL_SPECS,
   THROW_SPECS,
+  getComboRankLabel,
 } from '../game/constants';
 import {
   DEFAULT_KEYBINDS,
@@ -12,6 +13,10 @@ import {
 } from '../game/keybinds';
 import {
   AIDifficultyLevel,
+  ComboHudMode,
+  ComboMoveTag,
+  ComboRankLabel,
+  ComboTracker,
   ElementStyle,
   HUDStateSnapshot,
   VoidStance,
@@ -21,6 +26,314 @@ import {
 interface MatchHUDProps {
   hud: HUDStateSnapshot;
   keybinds?: KeybindConfig;
+  comboHudMode?: ComboHudMode;
+  touchControlsVisible?: boolean;
+}
+
+const ELEMENT_COMBO_THEMES: Record<
+  ElementStyle,
+  {
+    border: string;
+    glow: string;
+    barClass: string;
+    chipClass: string;
+    fighterTint: string;
+  }
+> = {
+  fire: {
+    border: 'border-orange-400/55',
+    glow: '0 8px 28px rgba(255, 90, 31, 0.28)',
+    barClass: 'bg-gradient-to-r from-red-500 via-orange-400 to-amber-300',
+    chipClass: 'border-orange-400/35 bg-orange-950/50 text-orange-100',
+    fighterTint: 'text-orange-200/80',
+  },
+  earth: {
+    border: 'border-amber-400/55',
+    glow: '0 8px 28px rgba(245, 158, 11, 0.28)',
+    barClass: 'bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-300',
+    chipClass: 'border-amber-400/35 bg-amber-950/50 text-amber-100',
+    fighterTint: 'text-amber-200/80',
+  },
+  water: {
+    border: 'border-cyan-400/55',
+    glow: '0 8px 28px rgba(6, 182, 212, 0.28)',
+    barClass: 'bg-gradient-to-r from-blue-500 via-cyan-400 to-sky-200',
+    chipClass: 'border-cyan-400/35 bg-cyan-950/50 text-cyan-100',
+    fighterTint: 'text-cyan-200/80',
+  },
+  wind: {
+    border: 'border-emerald-400/55',
+    glow: '0 8px 28px rgba(52, 211, 153, 0.26)',
+    barClass: 'bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-200',
+    chipClass: 'border-emerald-400/35 bg-emerald-950/50 text-emerald-100',
+    fighterTint: 'text-emerald-200/80',
+  },
+  lightning: {
+    border: 'border-violet-400/60',
+    glow: '0 8px 28px rgba(139, 92, 246, 0.32)',
+    barClass: 'bg-gradient-to-r from-indigo-500 via-violet-400 to-fuchsia-200',
+    chipClass: 'border-violet-400/40 bg-indigo-950/55 text-violet-100',
+    fighterTint: 'text-violet-200/80',
+  },
+  ice: {
+    border: 'border-sky-300/60',
+    glow: '0 8px 28px rgba(56, 189, 248, 0.3)',
+    barClass: 'bg-gradient-to-r from-sky-600 via-sky-300 to-white',
+    chipClass: 'border-sky-300/40 bg-sky-950/55 text-sky-100',
+    fighterTint: 'text-sky-200/80',
+  },
+  light: {
+    border: 'border-yellow-300/65',
+    glow: '0 8px 28px rgba(250, 204, 21, 0.32)',
+    barClass: 'bg-gradient-to-r from-amber-500 via-yellow-300 to-white',
+    chipClass: 'border-yellow-300/40 bg-amber-950/50 text-yellow-100',
+    fighterTint: 'text-yellow-200/80',
+  },
+  void: {
+    border: 'border-fuchsia-400/60',
+    glow: '0 8px 28px rgba(192, 38, 211, 0.34)',
+    barClass: 'bg-gradient-to-r from-purple-700 via-fuchsia-500 to-pink-200',
+    chipClass: 'border-fuchsia-400/40 bg-purple-950/55 text-fuchsia-100',
+    fighterTint: 'text-fuchsia-200/80',
+  },
+};
+
+const COMBO_RANK_STYLES: Record<
+  ComboRankLabel,
+  {labelColor: string; hitColor: string; rankBadge: string}
+> = {
+  SWIFT: {
+    labelColor: 'text-cyan-300',
+    hitColor: 'text-amber-100',
+    rankBadge: 'border-cyan-400/45 bg-cyan-950/65 text-cyan-200',
+  },
+  FIERCE: {
+    labelColor: 'text-amber-300',
+    hitColor: 'text-amber-300',
+    rankBadge: 'border-amber-400/50 bg-amber-950/65 text-amber-200',
+  },
+  RELENTLESS: {
+    labelColor: 'text-orange-300',
+    hitColor: 'text-orange-300',
+    rankBadge: 'border-orange-400/60 bg-orange-950/70 text-orange-200',
+  },
+  MYTHIC: {
+    labelColor: 'text-fuchsia-200',
+    hitColor: 'text-yellow-300',
+    rankBadge: 'border-fuchsia-400/65 bg-fuchsia-950/70 text-fuchsia-100',
+  },
+};
+
+const COMBO_TAG_STYLES: Record<ComboMoveTag, string> = {
+  CRIT: 'border-yellow-300/60 bg-yellow-400/20 text-yellow-200',
+  HEAD: 'border-orange-400/60 bg-orange-500/20 text-orange-200',
+  COUNTER: 'border-rose-400/60 bg-rose-500/25 text-rose-200',
+  SURGE: 'border-fuchsia-400/65 bg-fuchsia-500/25 text-fuchsia-200',
+};
+
+function LiveComboMeter({
+  tracker,
+  style,
+  align,
+  isTraining,
+  fighterLabel,
+  comboHudMode,
+  touchControlsVisible,
+}: {
+  tracker: ComboTracker;
+  style: ElementStyle;
+  align: 'left' | 'right';
+  isTraining: boolean;
+  fighterLabel: string;
+  comboHudMode: ComboHudMode;
+  touchControlsVisible: boolean;
+}) {
+  if (comboHudMode === 'off') return null;
+  if (tracker.hits < 2) return null;
+  if (!tracker.isActive && tracker.holdTimer <= 0 && tracker.fadeTimer <= 0) {
+    return null;
+  }
+
+  const opacity =
+    tracker.isActive || tracker.holdTimer > 0
+      ? 1
+      : Math.max(0, Math.min(1, tracker.fadeTimer / 0.35));
+
+  const elementTheme = ELEMENT_COMBO_THEMES[style];
+  const rank = getComboRankLabel(tracker.hits);
+  const rankStyle = COMBO_RANK_STYLES[rank];
+  const linkPct = tracker.isActive
+    ? Math.max(
+        0,
+        Math.min(
+          100,
+          (tracker.linkTimer / Math.max(0.01, tracker.linkMaxDuration)) * 100,
+        ),
+      )
+    : 0;
+  const barColor =
+    linkPct > 42
+      ? elementTheme.barClass
+      : linkPct > 20
+        ? 'bg-amber-400'
+        : 'bg-rose-500';
+
+  const posClass =
+    align === 'left'
+      ? 'left-2.5 sm:left-6'
+      : isTraining
+        ? 'right-2.5 sm:right-[264px]'
+        : 'right-2.5 sm:right-6';
+
+  const isCompact = comboHudMode === 'compact';
+
+  return (
+    <div
+      className={`pointer-events-none absolute ${
+        touchControlsVisible
+          ? 'top-[116px] sm:top-[132px]'
+          : 'top-[120px] sm:top-[132px]'
+      } ${posClass} z-20 transition-opacity duration-100`}
+      style={{opacity}}
+    >
+      <div
+        className={`bg-[#0b070a]/90 border ${
+          tracker.isNewRecord ? 'border-yellow-300/80' : elementTheme.border
+        } rounded-md ${
+          isCompact
+            ? 'px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-[134px] sm:min-w-[172px] max-w-[170px] sm:max-w-[230px]'
+            : 'px-2.5 py-2 sm:px-3.5 sm:py-2.5 min-w-[154px] sm:min-w-[224px] max-w-[184px] sm:max-w-[320px]'
+        } backdrop-blur-md ${align === 'right' ? 'text-right' : 'text-left'}`}
+        style={{
+          boxShadow: tracker.isNewRecord
+            ? '0 8px 30px rgba(250, 204, 21, 0.35)'
+            : elementTheme.glow,
+        }}
+      >
+        {tracker.isNewRecord && (
+          <div
+            className={`mb-1 flex ${
+              align === 'right' ? 'justify-end' : 'justify-start'
+            }`}
+          >
+            <span className="animate-combo-pop inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-yellow-300/80 bg-gradient-to-r from-amber-500/35 to-yellow-400/30 text-yellow-200 font-display text-[9px] sm:text-[10px] font-black tracking-[0.18em] uppercase shadow-[0_0_12px_rgba(250,204,21,0.45)]">
+              <Sparkles className="w-2.5 h-2.5 text-yellow-200 shrink-0" />
+              <span>NEW RECORD!</span>
+            </span>
+          </div>
+        )}
+
+        {/* Style Rank Stamp & Fighter Name */}
+        <div
+          className={`flex items-center justify-between gap-2 ${
+            align === 'right' ? 'flex-row-reverse' : ''
+          }`}
+        >
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded-xs border font-display text-[9px] sm:text-[10px] font-extrabold tracking-[0.2em] uppercase ${rankStyle.rankBadge}`}
+          >
+            {rank}
+          </span>
+          <span
+            className={`text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider truncate max-w-[84px] sm:max-w-[120px] ${elementTheme.fighterTint}`}
+          >
+            {fighterLabel}
+          </span>
+        </div>
+
+        {/* Animated Hit Counter */}
+        <div
+          key={tracker.hitPulseId}
+          className={`animate-combo-pop mt-1 font-display ${
+            isCompact ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-3xl'
+          } leading-none font-black tracking-wide ${rankStyle.hitColor} drop-shadow-[0_2px_10px_rgba(245,158,11,0.35)]`}
+        >
+          {tracker.hits} HITS!
+        </div>
+
+        {/* Combo Link Timer Bar */}
+        <div className="mt-1.5 sm:mt-2 h-1.5 w-full bg-black/80 border border-amber-100/15 rounded-xs overflow-hidden">
+          <div
+            className={`h-full ${barColor} ${align === 'right' ? 'ml-auto' : ''}`}
+            style={{width: `${linkPct}%`}}
+          />
+        </div>
+
+        {/* Total Damage, Latest Hit & Live Scaling Readout */}
+        <div
+          className={`mt-1.5 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono-tabular ${
+            align === 'right' ? 'flex-row-reverse' : ''
+          }`}
+        >
+          <div
+            className={`flex items-baseline gap-1.5 ${
+              align === 'right' ? 'flex-row-reverse' : ''
+            }`}
+          >
+            <span className="font-bold text-amber-50">
+              {tracker.totalDamage} DMG
+            </span>
+            {!isCompact && tracker.lastHitDamage > 0 && (
+              <span className="text-[9px] sm:text-[10px] font-semibold text-amber-200/75">
+                (+{tracker.lastHitDamage})
+              </span>
+            )}
+          </div>
+          {!isCompact && (
+            <span
+              className={`font-semibold whitespace-nowrap ${
+                tracker.scalingPct >= 85
+                  ? 'text-emerald-300/95'
+                  : tracker.scalingPct >= 55
+                    ? 'text-amber-300/95'
+                    : 'text-orange-300/95'
+              }`}
+            >
+              {tracker.scalingPct}% SCALE
+            </span>
+          )}
+        </div>
+
+        {/* Live Move-by-Move Chain Feed (Last 4 Moves, Full Mode Only) */}
+        {!isCompact && tracker.moves.length > 0 && (
+          <div
+            className={`mt-1.5 pt-1.5 border-t border-amber-100/12 flex flex-wrap items-center gap-1 ${
+              align === 'right' ? 'justify-end' : 'justify-start'
+            }`}
+          >
+            {tracker.moves.map((move, idx) => (
+              <span
+                key={move.id}
+                className="inline-flex items-center gap-1 max-w-full"
+              >
+                {idx > 0 && (
+                  <span
+                    className="text-[9px] font-bold text-amber-300/65 select-none"
+                    aria-hidden="true"
+                  >
+                    →
+                  </span>
+                )}
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border text-[9px] sm:text-[10px] font-semibold leading-tight whitespace-nowrap ${elementTheme.chipClass}`}
+                >
+                  <span>{move.label}</span>
+                  {move.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className={`px-1 py-[1px] rounded-[2px] border text-[8px] font-extrabold tracking-wider uppercase ${COMBO_TAG_STYLES[tag]}`}
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 const AI_DIFFICULTY_BADGES: Record<
@@ -136,6 +449,12 @@ function getHpGradient(style: ElementStyle, dir: 'left' | 'right'): string {
       return `${d} from-blue-700 via-cyan-500 to-sky-300`;
     case 'wind':
       return `${d} from-emerald-700 via-emerald-400 to-teal-200`;
+    case 'lightning':
+      return `${d} from-indigo-800 via-indigo-500 to-violet-300`;
+    case 'ice':
+      return `${d} from-sky-800 via-sky-400 to-cyan-200`;
+    case 'light':
+      return `${d} from-amber-600 via-yellow-400 to-yellow-100`;
     case 'void':
       return `${d} from-purple-900 via-fuchsia-600 to-fuchsia-300`;
   }
@@ -157,6 +476,12 @@ function getEnergyGradient(
         return `${d} from-cyan-300 via-sky-100 to-cyan-400`;
       case 'wind':
         return `${d} from-emerald-200 via-white to-teal-300`;
+      case 'lightning':
+        return `${d} from-indigo-300 via-white to-violet-300`;
+      case 'ice':
+        return `${d} from-sky-200 via-white to-cyan-300`;
+      case 'light':
+        return `${d} from-yellow-200 via-white to-amber-300`;
       case 'void':
         return `${d} from-fuchsia-300 via-white to-purple-300`;
     }
@@ -170,6 +495,12 @@ function getEnergyGradient(
       return `${d} from-cyan-700 to-cyan-400`;
     case 'wind':
       return `${d} from-emerald-700 to-emerald-300`;
+    case 'lightning':
+      return `${d} from-indigo-700 to-violet-400`;
+    case 'ice':
+      return `${d} from-sky-700 to-sky-300`;
+    case 'light':
+      return `${d} from-amber-600 to-yellow-300`;
     case 'void':
       return `${d} from-purple-800 to-fuchsia-400`;
   }
@@ -204,7 +535,12 @@ function RoundPips({
   );
 }
 
-export function MatchHUD({hud, keybinds}: MatchHUDProps) {
+export function MatchHUD({
+  hud,
+  keybinds,
+  comboHudMode = 'full',
+  touchControlsVisible = false,
+}: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
   const isLocalPvP = hud.mode === 'local_pvp';
   const isSurvival = hud.mode === 'survival';
@@ -243,12 +579,6 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
     Math.min(100, (hud.p2.energy / hud.p2.maxEnergy) * 100),
   );
   const p2SurgeReady = hud.p2.energy >= hud.p2.maxEnergy;
-
-  const showCombo =
-    isTraining && hud.combo.hits > 0 && hud.combo.fadeTimer > 0;
-  const comboOpacity = hud.combo.isActive
-    ? 1
-    : Math.max(0, Math.min(1, hud.combo.fadeTimer / 0.4));
 
   return (
     <>
@@ -352,9 +682,11 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
                     ? 'border-orange-400/70 bg-orange-950/70 text-orange-200'
                     : hud.p1.stoneArmorTimer > 0
                       ? 'border-amber-300/75 bg-amber-950/75 text-amber-200'
-                      : hud.p1.skillCooldown <= 0
-                        ? 'border-amber-200/45 bg-black/60 text-amber-100'
-                        : 'border-amber-100/15 bg-black/50 text-amber-100/50'
+                      : hud.p1.glacialMirrorTimer > 0
+                        ? 'border-sky-300/75 bg-sky-950/75 text-sky-100'
+                        : hud.p1.skillCooldown <= 0
+                          ? 'border-amber-200/45 bg-black/60 text-amber-100'
+                          : 'border-amber-100/15 bg-black/50 text-amber-100/50'
                 }`}
                 title={`${p1SkillSpec.name} (${p1SkillKey})`}
               >
@@ -367,11 +699,18 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
                     ? `Counter ${hud.p1.counterStanceTimer.toFixed(1)}s`
                     : hud.p1.stoneArmorTimer > 0
                       ? `Stone Skin ${hud.p1.stoneArmorTimer.toFixed(1)}s`
-                      : hud.p1.skillCooldown <= 0
-                        ? `${p1SkillSpec.name} (${p1SkillKey})`
-                        : `Skill ${hud.p1.skillCooldown.toFixed(1)}s`}
+                      : hud.p1.glacialMirrorTimer > 0
+                        ? `Mirror ${hud.p1.glacialMirrorTimer.toFixed(1)}s`
+                        : hud.p1.skillCooldown <= 0
+                          ? `${p1SkillSpec.name} (${p1SkillKey})`
+                          : `Skill ${hud.p1.skillCooldown.toFixed(1)}s`}
                 </span>
               </span>
+              {hud.p1.chillTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/55 bg-sky-950/70 text-sky-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
+                  Chilled {hud.p1.chillTimer.toFixed(1)}s
+                </span>
+              )}
               {hud.p1.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed
@@ -518,6 +857,11 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
                     : `Step ${hud.p2.dodgeCooldown.toFixed(1)}s`}
                 </span>
               )}
+              {hud.p2.chillTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/55 bg-sky-950/70 text-sky-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
+                  Chilled {hud.p2.chillTimer.toFixed(1)}s
+                </span>
+              )}
               {hud.p2.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed
@@ -529,9 +873,11 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
                     ? 'border-orange-400/70 bg-orange-950/70 text-orange-200'
                     : hud.p2.stoneArmorTimer > 0
                       ? 'border-amber-300/75 bg-amber-950/75 text-amber-200'
-                      : hud.p2.skillCooldown <= 0
-                        ? 'border-cyan-200/40 bg-black/60 text-cyan-100'
-                        : 'border-amber-100/15 bg-black/50 text-amber-100/50'
+                      : hud.p2.glacialMirrorTimer > 0
+                        ? 'border-sky-300/75 bg-sky-950/75 text-sky-100'
+                        : hud.p2.skillCooldown <= 0
+                          ? 'border-cyan-200/40 bg-black/60 text-cyan-100'
+                          : 'border-amber-100/15 bg-black/50 text-amber-100/50'
                 }`}
                 title={`${p2SkillSpec.name}${isLocalPvP ? ` (${p2SkillKey})` : ''}`}
               >
@@ -544,11 +890,13 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
                     ? `Counter ${hud.p2.counterStanceTimer.toFixed(1)}s`
                     : hud.p2.stoneArmorTimer > 0
                       ? `Stone Skin ${hud.p2.stoneArmorTimer.toFixed(1)}s`
-                      : hud.p2.skillCooldown <= 0
-                        ? isLocalPvP
-                          ? `${p2SkillSpec.name} (${p2SkillKey})`
-                          : `${p2SkillSpec.name} Ready`
-                        : `Skill ${hud.p2.skillCooldown.toFixed(1)}s`}
+                      : hud.p2.glacialMirrorTimer > 0
+                        ? `Mirror ${hud.p2.glacialMirrorTimer.toFixed(1)}s`
+                        : hud.p2.skillCooldown <= 0
+                          ? isLocalPvP
+                            ? `${p2SkillSpec.name} (${p2SkillKey})`
+                            : `${p2SkillSpec.name} Ready`
+                          : `Skill ${hud.p2.skillCooldown.toFixed(1)}s`}
                 </span>
               </span>
               <span
@@ -613,41 +961,25 @@ export function MatchHUD({hud, keybinds}: MatchHUDProps) {
         </div>
       </div>
 
-      {/* Live Combo & Damage Counter (Training Mode) */}
-      {showCombo && (
-        <div
-          className="pointer-events-none absolute top-32 sm:top-32 left-3 sm:left-6 z-20 transition-opacity duration-150"
-          style={{opacity: comboOpacity}}
-        >
-          <div className="bg-black/75 border border-amber-300/35 rounded-lg px-3 py-2 sm:px-4 sm:py-3 shadow-2xl backdrop-blur-sm min-w-[138px] sm:min-w-[168px]">
-            <div
-              key={hud.combo.hitPulseId}
-              className="animate-combo-pop font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.45)]"
-            >
-              {hud.combo.hits} {hud.combo.hits === 1 ? 'HIT' : 'HITS'}!
-            </div>
-
-            <div className="mt-2 pt-2 border-t border-amber-100/15 flex flex-col gap-1 text-xs">
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-amber-100/65 uppercase tracking-wider text-[10px] font-semibold">
-                  Total Damage
-                </span>
-                <span className="font-mono-tabular font-bold text-amber-50 text-sm">
-                  {hud.combo.totalDamage}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-amber-100/65 uppercase tracking-wider text-[10px] font-semibold">
-                  Last Hit
-                </span>
-                <span className="font-mono-tabular font-semibold text-orange-300">
-                  {hud.combo.lastHitDamage}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Dual-Side Arcade Combo HUD (Active Attacker Flanks across All Modes) */}
+      <LiveComboMeter
+        tracker={hud.p1Combo}
+        style={hud.p1.style}
+        align="left"
+        isTraining={isTraining}
+        fighterLabel={isLocalPvP ? `P1 · ${hud.p1.name}` : hud.p1.name}
+        comboHudMode={comboHudMode}
+        touchControlsVisible={touchControlsVisible}
+      />
+      <LiveComboMeter
+        tracker={hud.p2Combo}
+        style={hud.p2.style}
+        align="right"
+        isTraining={isTraining}
+        fighterLabel={isLocalPvP ? `P2 · ${hud.p2.name}` : hud.p2.name}
+        comboHudMode={comboHudMode}
+        touchControlsVisible={touchControlsVisible}
+      />
     </>
   );
 }

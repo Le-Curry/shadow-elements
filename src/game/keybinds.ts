@@ -1,4 +1,4 @@
-import {MatchMode} from './types';
+import {ComboHudMode, MatchMode} from './types';
 
 export type KeybindAction =
   | 'left'
@@ -334,4 +334,28 @@ export function getBoundKeySetForMode(
     }
   }
   return set;
+}
+
+const COMBO_HUD_STORAGE_KEY = 'shadow_elements_combo_hud_v1';
+
+export function loadComboHudMode(): ComboHudMode {
+  if (typeof window === 'undefined') return 'full';
+  try {
+    const raw = window.localStorage.getItem(COMBO_HUD_STORAGE_KEY);
+    if (raw === 'full' || raw === 'compact' || raw === 'off') {
+      return raw;
+    }
+    return 'full';
+  } catch {
+    return 'full';
+  }
+}
+
+export function saveComboHudMode(mode: ComboHudMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COMBO_HUD_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage write errors
+  }
 }
