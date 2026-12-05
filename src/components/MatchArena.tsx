@@ -86,7 +86,7 @@ import {
 } from '../game/types';
 import {MovelistTabId} from '../game/movelist';
 import {AIInputVisualizer} from './AIInputVisualizer';
-import {MatchHUD} from './MatchHUD';
+import {MatchHUD, MatchHUDLiveRefs} from './MatchHUD';
 import {MovelistModal} from './MovelistModal';
 import {SettingsModal} from './SettingsModal';
 import {
@@ -166,21 +166,21 @@ const ANNOUNCER_STYLES: Record<
     accentStroke: '#f59e0b',
     titleClass: 'text-amber-300',
     subClass: 'text-amber-100/90',
-    glow: 'drop-shadow-[0_4px_16px_rgba(245,158,11,0.42)]',
+    glow: '',
   },
   counter_hit: {
     brushFill: '#1e080c',
     accentStroke: '#fb7185',
     titleClass: 'text-rose-300',
     subClass: 'text-orange-100/90',
-    glow: 'drop-shadow-[0_4px_16px_rgba(244,63,94,0.45)]',
+    glow: '',
   },
   unstoppable: {
     brushFill: '#170a1e',
     accentStroke: '#e879f9',
     titleClass: 'text-yellow-200',
     subClass: 'text-fuchsia-200/95',
-    glow: 'drop-shadow-[0_4px_18px_rgba(232,121,249,0.5)]',
+    glow: '',
   },
 };
 
@@ -291,7 +291,7 @@ export function MatchArena({
   const [hasTouchDevice, setHasTouchDevice] = useState(
     () =>
       typeof window !== 'undefined' &&
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0),
+      ('ontouchstart'in window || navigator.maxTouchPoints > 0),
   );
   const [isNarrowPortrait, setIsNarrowPortrait] = useState(() =>
     typeof window !== 'undefined'
@@ -333,6 +333,18 @@ export function MatchArena({
   const [hud, setHud] = useState<HUDStateSnapshot>(() =>
     extractHUDSnapshot(gameRef.current),
   );
+  const hudLiveRefs = useRef<MatchHUDLiveRefs>({
+    p1HpBar: null,
+    p1TrailBar: null,
+    p1EnergyBar: null,
+    p2HpBar: null,
+    p2TrailBar: null,
+    p2EnergyBar: null,
+    p1ComboRoot: null,
+    p1ComboBar: null,
+    p2ComboRoot: null,
+    p2ComboBar: null,
+  });
 
   // Track held keys & edge-triggered attack/dodge presses for P1 and P2
   const keysHeldRef = useRef<Set<string>>(new Set());
@@ -1111,7 +1123,16 @@ export function MatchArena({
 
     let rafId = 0;
     lastTimeRef.current = performance.now();
-    let hudAccumulator = 0;
+    let cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
+    const updateCachedTextScale = () => {
+      cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
+    };
+    window.addEventListener('resize', updateCachedTextScale, {passive: true});
+    window.addEventListener('orientationchange', updateCachedTextScale, {
+      passive: true,
+    });
+    let lastHudKey = '';
+    let replayUiAccum = 0;
     let lastPulse1 = gameRef.current!.ai1InputLog.pulseSeq;
     let lastPulse2 = gameRef.current!.ai2InputLog.pulseSeq;
     const isLocalPvP = mode === 'local_pvp';
@@ -1397,32 +1418,140 @@ export function MatchArena({
         }
       }
 
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2.25);
-      const textScale = getCanvasTextScale(canvas, ARENA_WIDTH);
-      renderGameFrame(ctx, state, textScale);
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
+      renderGameFrame(ctx, state, cachedTextScale);
 
-      hudAccumulator += dt;
+      // Direct 60 FPS GPU-composited DOM bar & combo fade updates (zero React re-renders)
+      const refs = hudLiveRefs.current;
+      const p1 = state.p1;
+      const p2 = state.p2;
+      if (refs.p1HpBar) {
+        const s = Math.max(0, Math.min(1, p1.hp / Math.max(1, p1.maxHp)));
+        refs.p1HpBar.style.transform = `scaleX(${s})`;
+      }
+      if (refs.p1TrailBar) {
+        const s = Math.max(
+          0,
+          Math.min(1, p1.displayHp / Math.max(1, p1.maxHp)),
+        );
+        refs.p1TrailBar.style.transform = `scaleX(${s})`;
+      }
+      if (refs.p1EnergyBar) {
+        const s = Math.max(
+          0,
+          Math.min(1, p1.energy / Math.max(1, p1.maxEnergy)),
+        );
+        refs.p1EnergyBar.style.transform = `scaleX(${s})`;
+      }
+      if (refs.p2HpBar) {
+        const s = Math.max(0, Math.min(1, p2.hp / Math.max(1, p2.maxHp)));
+        refs.p2HpBar.style.transform = `scaleX(${s})`;
+      }
+      if (refs.p2TrailBar) {
+        const s = Math.max(
+          0,
+          Math.min(1, p2.displayHp / Math.max(1, p2.maxHp)),
+        );
+        refs.p2TrailBar.style.transform = `scaleX(${s})`;
+      }
+      if (refs.p2EnergyBar) {
+        const s = Math.max(
+          0,
+          Math.min(1, p2.energy / Math.max(1, p2.maxEnergy)),
+        );
+        refs.p2EnergyBar.style.transform = `scaleX(${s})`;
+      }
+      const c1 = state.p1Combo;
+      if (refs.p1ComboBar) {
+        const ratio = c1.isActive
+          ? Math.max(
+              0,
+              Math.min(1, c1.linkTimer / Math.max(0.01, c1.linkMaxDuration)),
+            )
+          : 0;
+        refs.p1ComboBar.style.transform = `scaleX(${ratio})`;
+      }
+      if (refs.p1ComboRoot) {
+        const op =
+          c1.isActive || c1.holdTimer > 0
+            ? 1
+            : Math.max(0, Math.min(1, c1.fadeTimer / 0.35));
+        refs.p1ComboRoot.style.opacity = `${op}`;
+      }
+      const c2 = state.p2Combo;
+      if (refs.p2ComboBar) {
+        const ratio = c2.isActive
+          ? Math.max(
+              0,
+              Math.min(1, c2.linkTimer / Math.max(0.01, c2.linkMaxDuration)),
+            )
+          : 0;
+        refs.p2ComboBar.style.transform = `scaleX(${ratio})`;
+      }
+      if (refs.p2ComboRoot) {
+        const op =
+          c2.isActive || c2.holdTimer > 0
+            ? 1
+            : Math.max(0, Math.min(1, c2.fadeTimer / 0.35));
+        refs.p2ComboRoot.style.opacity = `${op}`;
+      }
+
       const curPulse1 = state.ai1InputLog.pulseSeq;
       const curPulse2 = state.ai2InputLog.pulseSeq;
-      const inputTriggered =
-        (activeReplayData &&
-          replayShowTapsRef.current &&
-          (curPulse1 !== lastPulse1 || curPulse2 !== lastPulse2)) ||
-        (!activeReplayData &&
-          isAiVsAi &&
-          spectatorShowTapsRef.current &&
-          (curPulse1 !== lastPulse1 || curPulse2 !== lastPulse2)) ||
+      const trackP1Input =
+        (activeReplayData && replayShowTapsRef.current) ||
+        (!activeReplayData && isAiVsAi && spectatorShowTapsRef.current);
+      const trackP2Input =
+        trackP1Input ||
         (!activeReplayData &&
           !isLocalPvP &&
           !isAiVsAi &&
-          showAiInputDisplayRef.current &&
-          curPulse2 !== lastPulse2);
-      if (inputTriggered || hudAccumulator >= 0.032) {
-        hudAccumulator = 0;
+          showAiInputDisplayRef.current);
+      const inputTriggered =
+        (trackP1Input && curPulse1 !== lastPulse1) ||
+        (trackP2Input && curPulse2 !== lastPulse2);
+
+      const q10 = (v: number) => (v > 0 ? Math.ceil(v * 10) : 0);
+      const c1Vis =
+        c1.hits >= 2 && (c1.isActive || c1.holdTimer > 0 || c1.fadeTimer > 0)
+          ? 1
+          : 0;
+      const c2Vis =
+        c2.hits >= 2 && (c2.isActive || c2.holdTimer > 0 || c2.fadeTimer > 0)
+          ? 1
+          : 0;
+      const hudKey =
+        `${state.phase}|${state.roundNumber}|${Math.ceil(state.roundTimer)}|` +
+        `${state.arcadeStage}|${state.survivalStreak}|${state.bannerText}|${state.bannerSubtext}|` +
+        `${state.isPerfectRoundBanner ? 1 : 0}|${state.announcer?.id ?? ''}|` +
+        `${state.disarmBannerTimer > 0 ? state.disarmBannerText : ''}|` +
+        `${state.superFreeze !== null ? 1 : 0}|${state.introActive ? 1 : 0}|` +
+        `${state.winnerId ?? ''}|` +
+        `${Math.ceil(p1.hp)}|${Math.floor((p1.energy / Math.max(1, p1.maxEnergy)) * 100)}|` +
+        `${p1.roundsWon}|${p1.disarmTimer > 0 ? 1 : 0}|${p1.secondWindUsed ? 1 : 0}|` +
+        `${q10(p1.ironWillCooldown)}|${q10(p1.disarmTimer)}|${q10(p1.throwCooldown)}|` +
+        `${q10(p1.skillCooldown)}|${q10(p1.counterStanceTimer)}|${q10(p1.stoneArmorTimer)}|` +
+        `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
+        `${Math.ceil(p2.hp)}|${Math.floor((p2.energy / Math.max(1, p2.maxEnergy)) * 100)}|` +
+        `${p2.roundsWon}|${p2.disarmTimer > 0 ? 1 : 0}|${p2.voidStance ?? ''}|${p2.secondWindUsed ? 1 : 0}|` +
+        `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|${q10(p2.throwCooldown)}|` +
+        `${q10(p2.skillCooldown)}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
+        `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
+        `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}|` +
+        `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}|` +
+        `${trackP1Input ? curPulse1 : 0}:${trackP2Input ? curPulse2 : 0}`;
+
+      if (inputTriggered || hudKey !== lastHudKey) {
+        lastHudKey = hudKey;
         lastPulse1 = curPulse1;
         lastPulse2 = curPulse2;
         setHud(extractHUDSnapshot(state));
-        if (activeReplayData) {
+      }
+
+      if (activeReplayData) {
+        replayUiAccum += dt;
+        if (replayUiAccum >= 0.1) {
+          replayUiAccum = 0;
           setReplayDisplayFrame(replayFrameRef.current);
         }
       }
@@ -1433,6 +1562,8 @@ export function MatchArena({
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateCachedTextScale);
+      window.removeEventListener('orientationchange', updateCachedTextScale);
       if (!replayDataRef.current && gameRef.current) {
         const remaining = drainPendingStats(gameRef.current);
         if (remaining) {
@@ -1558,21 +1689,15 @@ export function MatchArena({
                   className={`animate-announcer-brush relative px-6 sm:px-9 py-1.5 sm:py-2 text-center transition-opacity duration-75 ${theme.glow}`}
                 >
                   <svg
-                    viewBox="0 0 420 74"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full pointer-events-none"
+                    viewBox="0 0 420 74" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none"
                   >
                     <path
-                      d="M18 14 L398 6 L414 26 L388 33 L406 58 L24 66 L6 46 L26 36 Z"
-                      fill={theme.brushFill}
+                      d="M18 14 L398 6 L414 26 L388 33 L406 58 L24 66 L6 46 L26 36 Z" fill={theme.brushFill}
                       fillOpacity="0.9"
                     />
                     <path
-                      d="M22 15 L394 8 M30 62 L398 55"
-                      stroke={theme.accentStroke}
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
+                      d="M22 15 L394 8 M30 62 L398 55" stroke={theme.accentStroke}
+                      strokeWidth="2.5" strokeLinecap="round"
                     />
                   </svg>
                   <div className="relative">
@@ -1592,8 +1717,8 @@ export function MatchArena({
             })()}
 
             {hud.disarmBannerTimer > 0 && (
-              <div className="animate-combo-pop px-4 py-1.5 sm:px-6 sm:py-2 rounded-lg bg-gradient-to-r from-red-950/90 via-[#1b0d12]/92 to-amber-950/90 border border-yellow-300/55 shadow-[0_0_28px_rgba(250,204,21,0.35)] backdrop-blur-sm text-center">
-                <div className="font-display text-announcer-title font-black tracking-[0.2em] uppercase text-yellow-300 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] whitespace-nowrap">
+              <div className="animate-combo-pop px-4 py-1.5 sm:px-6 sm:py-2 rounded-lg bg-gradient-to-r from-red-950/90 via-[#1b0d12]/92 to-amber-950/90 border border-yellow-300/55 shadow-[0_0_28px_rgba(250,204,21,0.35)] text-center">
+                <div className="font-display text-announcer-title font-black tracking-[0.2em] uppercase text-yellow-300 whitespace-nowrap">
                   DISARMED!
                 </div>
                 {hud.disarmBannerText && (
@@ -1610,14 +1735,14 @@ export function MatchArena({
         {hud.bannerText && hud.phase !== 'MATCH_END' && !paused && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center z-20 px-4">
             <div
-              className={`max-w-[92%] px-5 py-2.5 sm:px-8 sm:py-4 rounded-xl backdrop-blur-sm text-center ${
+              className={`max-w-[92%] px-5 py-2.5 sm:px-8 sm:py-4 rounded-xl text-center ${
                 hud.isPerfectRoundBanner
                   ? 'animate-announcer-brush bg-gradient-to-r from-amber-950/88 via-[#180d0b]/92 to-amber-950/88 border border-amber-300/65 shadow-[0_0_40px_rgba(251,191,36,0.38)]'
                   : 'bg-black/55 border border-amber-200/20'
               }`}
             >
               <div
-                className={`font-display font-extrabold tracking-widest drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] ${
+                className={`font-display font-extrabold tracking-widest ${
                   hud.isPerfectRoundBanner
                     ? 'text-banner-vs text-amber-300'
                     : hud.bannerText.includes(' VS ')
@@ -1640,7 +1765,7 @@ export function MatchArena({
               )}
             </div>
             {hud.isRound1Intro && !isReplayMode && (
-              <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+              <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
                 Press Attack, Space, or Tap to Skip
               </div>
             )}
@@ -1654,22 +1779,21 @@ export function MatchArena({
         keybinds={keybinds}
         comboHudMode={comboHudMode}
         touchControlsVisible={showTouchControls}
+        liveRefs={hudLiveRefs}
       />
 
       {/* Dismissible Mobile Portrait Landscape Recommendation Banner */}
       {isNarrowPortrait && !landscapeHintDismissed && (
         <div className="absolute top-[152px] inset-x-3 z-[25] flex justify-center pointer-events-none">
-          <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#181014]/92 border border-amber-300/35 text-amber-100 text-[11px] font-medium shadow-lg backdrop-blur-md">
+          <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#181014]/92 border border-amber-300/35 text-amber-100 text-[11px] font-medium shadow-lg">
             <RotateCw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span>Rotate to Landscape for Best Experience</span>
             <button
-              type="button"
-              onClick={(e) => {
+              type="button" onClick={(e) => {
                 e.currentTarget.blur();
                 setLandscapeHintDismissed(true);
               }}
-              aria-label="Dismiss rotate hint"
-              className="p-0.5 text-amber-200/70 hover:text-amber-50 cursor-pointer"
+              aria-label="Dismiss rotate hint" className="p-0.5 text-amber-200/70 hover:text-amber-50 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1681,13 +1805,11 @@ export function MatchArena({
       <div className="absolute top-2 right-2.5 sm:top-3.5 sm:right-4 z-20 flex items-center gap-1.5">
 
         <button
-          type="button"
-          onClick={(e) => {
+          type="button" onClick={(e) => {
             e.currentTarget.blur();
             onToggleMute();
           }}
-          className="p-2 text-amber-100/85 bg-black/60 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-black/80 transition-colors cursor-pointer"
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          className="p-2 text-amber-100/85 bg-black/60 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-black/80 transition-colors cursor-pointer" aria-label={muted ? 'Unmute audio' : 'Mute audio'}
           title={muted ? 'Unmute audio' : 'Mute audio'}
         >
           {muted ? (
@@ -1699,8 +1821,7 @@ export function MatchArena({
 
         {mode === 'training' && (
           <button
-            type="button"
-            onClick={(e) => {
+            type="button" onClick={(e) => {
               e.currentTarget.blur();
               onExitToSelect();
             }}
@@ -1708,19 +1829,17 @@ export function MatchArena({
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Exit to Menu</span>
-            <span className="sm:hidden">Exit</span>
+            <span className=" sm:hidden">Exit</span>
           </button>
         )}
 
         {hud.phase !== 'MATCH_END' && !isReplayMode && (
           <button
-            type="button"
-            onClick={(e) => {
+            type="button" onClick={(e) => {
               e.currentTarget.blur();
               applyPausedState((p) => !p);
             }}
-            className="p-2 text-amber-100/85 bg-black/60 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-black/80 transition-colors cursor-pointer"
-            aria-label={paused ? 'Resume match' : 'Pause match'}
+            className="p-2 text-amber-100/85 bg-black/60 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-black/80 transition-colors cursor-pointer" aria-label={paused ? 'Resume match' : 'Pause match'}
             title={paused ? 'Resume match (Esc / P)' : 'Pause match (Esc / P)'}
           >
             {paused ? (
@@ -1736,11 +1855,10 @@ export function MatchArena({
       {mode === 'training' && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-12 right-2.5 sm:top-16 sm:right-4 z-20 w-[224px] sm:w-[236px] max-h-[60vh] max-h-[60dvh] flex flex-col overflow-hidden bg-black/82 border border-amber-200/25 rounded-lg backdrop-blur-md shadow-xl"
+          className="absolute top-12 right-2.5 sm:top-16 sm:right-4 z-20 w-[224px] sm:w-[236px] max-h-[60vh] max-h-[60dvh] flex flex-col overflow-hidden bg-black/82 border border-amber-200/25 rounded-lg shadow-xl"
         >
           <button
-            type="button"
-            onClick={(e) => {
+            type="button" onClick={(e) => {
               e.currentTarget.blur();
               setTrainingPanelOpen((prev) => !prev);
             }}
@@ -1760,8 +1878,7 @@ export function MatchArena({
             {trainingPanelOpen && (
               <div className="flex-1 min-h-0 dojo-scroll-y px-3 pb-4 pt-1.5 border-t border-amber-100/10 flex flex-col gap-2 text-[11px]">
                 <button
-                  type="button"
-                  onClick={toggleInfiniteHealth}
+                  type="button" onClick={toggleInfiniteHealth}
                   className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Infinite Health</span>
@@ -1777,8 +1894,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={toggleInfiniteEnergy}
+                  type="button" onClick={toggleInfiniteEnergy}
                   className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Infinite Energy</span>
@@ -1799,26 +1915,20 @@ export function MatchArena({
                   </div>
                   <div className="flex items-center justify-between gap-1 bg-black/50 border border-amber-100/15 rounded-md p-0.5">
                     <button
-                      type="button"
-                      onClick={(e) => cycleDummyBehavior(-1, e)}
-                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer"
-                      aria-label="Previous dummy behavior"
+                      type="button" onClick={(e) => cycleDummyBehavior(-1, e)}
+                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer" aria-label="Previous dummy behavior"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      type="button"
-                      onClick={(e) => cycleDummyBehavior(1, e)}
-                      className="flex-1 text-center font-medium text-amber-100 truncate px-1 cursor-pointer"
-                      title="Click to cycle dummy behavior"
+                      type="button" onClick={(e) => cycleDummyBehavior(1, e)}
+                      className="flex-1 text-center font-medium text-amber-100 truncate px-1 cursor-pointer" title="Click to cycle dummy behavior"
                     >
                       {currentBehaviorLabel}
                     </button>
                     <button
-                      type="button"
-                      onClick={(e) => cycleDummyBehavior(1, e)}
-                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer"
-                      aria-label="Next dummy behavior"
+                      type="button" onClick={(e) => cycleDummyBehavior(1, e)}
+                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer" aria-label="Next dummy behavior"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1826,8 +1936,7 @@ export function MatchArena({
                 </div>
 
                 <button
-                  type="button"
-                  onClick={toggleShowHitboxes}
+                  type="button" onClick={toggleShowHitboxes}
                   className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-100/10 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Show Hitboxes</span>
@@ -1843,8 +1952,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={(e) => {
+                  type="button" onClick={(e) => {
                     e.currentTarget.blur();
                     onChangeShowAiInputDisplay(!showAiInputDisplay);
                   }}
@@ -1863,8 +1971,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={toggleForceCritDisarm}
+                  type="button" onClick={toggleForceCritDisarm}
                   className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Force Crit / Disarm</span>
@@ -1880,8 +1987,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={toggleInstantSkillCooldown}
+                  type="button" onClick={toggleInstantSkillCooldown}
                   className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Instant Skill Cooldown</span>
@@ -1897,8 +2003,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={toggleDamageScaling}
+                  type="button" onClick={toggleDamageScaling}
                   className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
                 >
                   <span>Damage Scaling</span>
@@ -1914,8 +2019,7 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button"
-                  onClick={openMovelist}
+                  type="button" onClick={openMovelist}
                   className="mt-1 w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-400/15 border border-amber-300/35 text-amber-200 font-semibold hover:bg-amber-400/25 hover:text-amber-50 transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-amber-300" />
@@ -1929,10 +2033,7 @@ export function MatchArena({
       {/* Pause Overlay */}
       {paused && hud.phase !== 'MATCH_END' && (
         <div
-          className="fixed inset-0 z-30 bg-black/74 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pause-modal-title"
+          className="fixed inset-0 z-30 bg-[#07080d]/88 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title"
         >
           <div
             onPointerDown={(e) => e.stopPropagation()}
@@ -1942,8 +2043,7 @@ export function MatchArena({
 
             <div className="text-center">
               <h2
-                id="pause-modal-title"
-                className="font-display text-2xl font-extrabold tracking-wider text-amber-50"
+                id="pause-modal-title" className="font-display text-2xl font-extrabold tracking-wider text-amber-50"
               >
                 PAUSED
               </h2>
@@ -1971,10 +2071,8 @@ export function MatchArena({
                 </div>
                 <div className="flex items-center gap-2.5">
                   <button
-                    type="button"
-                    onClick={onToggleMute}
-                    className="p-1.5 text-amber-100/85 bg-white/5 border border-amber-100/15 rounded-md hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    type="button" onClick={onToggleMute}
+                    className="p-1.5 text-amber-100/85 bg-white/5 border border-amber-100/15 rounded-md hover:bg-white/10 transition-colors cursor-pointer shrink-0" aria-label={muted ? 'Unmute audio' : 'Mute audio'}
                     title={muted ? 'Unmute audio' : 'Mute audio'}
                   >
                     {muted || sfxVolume <= 0 ? (
@@ -1984,8 +2082,7 @@ export function MatchArena({
                     )}
                   </button>
                   <input
-                    type="range"
-                    min={0}
+                    type="range" min={0}
                     max={100}
                     step={1}
                     value={muted ? 0 : Math.round(sfxVolume * 100)}
@@ -1993,8 +2090,7 @@ export function MatchArena({
                       sound.unlock();
                       onChangeSfxVolume(Number(e.target.value) / 100);
                     }}
-                    aria-label="Master SFX Volume"
-                    className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                    aria-label="Master SFX Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-amber-400"
                   />
                 </div>
               </div>
@@ -2009,8 +2105,7 @@ export function MatchArena({
                   </span>
                 </div>
                 <input
-                  type="range"
-                  min={0}
+                  type="range" min={0}
                   max={100}
                   step={1}
                   value={muted ? 0 : Math.round(musicVolume * 100)}
@@ -2018,8 +2113,7 @@ export function MatchArena({
                     sound.unlock();
                     onChangeMusicVolume(Number(e.target.value) / 100);
                   }}
-                  aria-label="Music Volume"
-                  className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                  aria-label="Music Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
                 />
               </div>
             </div>
@@ -2148,45 +2242,39 @@ export function MatchArena({
 
             <div className="mt-4 flex flex-col gap-2">
               <button
-                type="button"
-                onClick={() => applyPausedState(false)}
+                type="button" onClick={() => applyPausedState(false)}
                 className="w-full py-2.5 px-4 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-colors cursor-pointer"
               >
                 {mode === 'training' ? 'Resume Training' : 'Resume Match'}
               </button>
               <button
-                type="button"
-                onClick={openMovelist}
+                type="button" onClick={openMovelist}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-amber-200 bg-amber-500/12 border border-amber-300/30 rounded-lg hover:bg-amber-500/22 hover:text-amber-50 transition-colors cursor-pointer"
               >
                 <BookOpen className="w-4 h-4 text-amber-300" />
                 <span>Movelist</span>
               </button>
               <button
-                type="button"
-                onClick={openKeybinds}
+                type="button" onClick={openKeybinds}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-200/25 rounded-lg hover:bg-white/10 hover:text-amber-50 transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-4 h-4 text-amber-300" />
                 <span>Settings &amp; Controls</span>
                 {hasModeKeybindConflicts(keybinds, mode) && (
                   <AlertTriangle
-                    className="w-4 h-4 text-amber-400 shrink-0"
-                    aria-label="Keybind conflict detected"
+                    className="w-4 h-4 text-amber-400 shrink-0" aria-label="Keybind conflict detected"
                   />
                 )}
               </button>
               <button
-                type="button"
-                onClick={handleRestartMatch}
+                type="button" onClick={handleRestartMatch}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/15 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>{mode === 'training' ? 'Reset Dojo' : 'Restart Match'}</span>
               </button>
               <button
-                type="button"
-                onClick={onExitToSelect}
+                type="button" onClick={onExitToSelect}
                 className="w-full py-2 px-4 text-sm font-medium text-amber-100/75 hover:text-amber-50 transition-colors cursor-pointer"
               >
                 {tournamentMatchLabel
@@ -2216,7 +2304,7 @@ export function MatchArena({
           >
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/92 backdrop-blur-md border border-amber-200/25 rounded-xl p-4 sm:p-6 pb-6 text-center shadow-2xl modal-dvh dojo-scroll-y"
+              className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/92 border border-amber-200/25 rounded-xl p-4 sm:p-6 pb-6 text-center shadow-2xl modal-dvh dojo-scroll-y"
             >
               <div
                 className={`text-xs font-bold tracking-[0.25em] uppercase ${
@@ -2409,8 +2497,7 @@ export function MatchArena({
               <div className="mt-5 flex flex-col gap-2.5">
                 {tournamentMatchLabel && onTournamentMatchComplete ? (
                   <button
-                    type="button"
-                    onClick={() =>
+                    type="button" onClick={() =>
                       onTournamentMatchComplete(
                         hud.winnerId === 'p2' ? 'p2' : 'p1',
                         hud.p1.roundsWon,
@@ -2428,8 +2515,7 @@ export function MatchArena({
                   <>
                     {mode === 'ai_vs_ai' && onRandomizeSpectatorRematch && (
                       <button
-                        type="button"
-                        onClick={onRandomizeSpectatorRematch}
+                        type="button" onClick={onRandomizeSpectatorRematch}
                         className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 rounded-lg hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Shuffle className="w-4 h-4" />
@@ -2438,8 +2524,7 @@ export function MatchArena({
                     )}
                     <div className="flex flex-col sm:flex-row gap-2.5">
                       <button
-                        type="button"
-                        onClick={handleRestartMatch}
+                        type="button" onClick={handleRestartMatch}
                         className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                           mode === 'ai_vs_ai'
                             ? 'text-amber-100 bg-amber-500/20 border border-amber-400/50 hover:bg-amber-500/30'
@@ -2450,8 +2535,7 @@ export function MatchArena({
                         <span>Rematch</span>
                       </button>
                       <button
-                        type="button"
-                        onClick={onExitToSelect}
+                        type="button" onClick={onExitToSelect}
                         className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Fighter Select
@@ -2462,8 +2546,7 @@ export function MatchArena({
 
                 {onSaveReplay && (
                   <button
-                    type="button"
-                    disabled={replaySaved}
+                    type="button" disabled={replaySaved}
                     onClick={handleSaveCurrentReplay}
                     className={`w-full inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border transition-colors whitespace-nowrap ${
                       replaySaved
@@ -2512,7 +2595,7 @@ export function MatchArena({
           >
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/92 backdrop-blur-md border border-amber-200/25 rounded-xl p-4 sm:p-6 pb-6 text-center shadow-2xl modal-dvh dojo-scroll-y"
+              className="w-full max-w-[420px] sm:max-w-[440px] bg-[#140c10]/92 border border-amber-200/25 rounded-xl p-4 sm:p-6 pb-6 text-center shadow-2xl modal-dvh dojo-scroll-y"
             >
               {hud.winnerId === 'p1' ? (
                 <>
@@ -2550,15 +2633,13 @@ export function MatchArena({
 
                   <div className="mt-6 flex flex-col sm:flex-row gap-3">
                     <button
-                      type="button"
-                      onClick={onArcadeStageWin}
+                      type="button" onClick={onArcadeStageWin}
                       className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <span>Next Match</span>
                     </button>
                     <button
-                      type="button"
-                      onClick={onExitToSelect}
+                      type="button" onClick={onExitToSelect}
                       className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Exit to Menu
@@ -2566,8 +2647,7 @@ export function MatchArena({
                   </div>
                   {onSaveReplay && (
                     <button
-                      type="button"
-                      disabled={replaySaved}
+                      type="button" disabled={replaySaved}
                       onClick={handleSaveCurrentReplay}
                       className={`mt-2.5 w-full inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border transition-colors whitespace-nowrap ${
                         replaySaved
@@ -2610,8 +2690,7 @@ export function MatchArena({
                   <div className="mt-6 flex flex-col sm:flex-row gap-3">
                     {continuesRemaining > 0 ? (
                       <button
-                        type="button"
-                        onClick={() => {
+                        type="button" onClick={() => {
                           onArcadeUseContinue?.();
                           handleRestartMatch();
                         }}
@@ -2622,8 +2701,7 @@ export function MatchArena({
                       </button>
                     ) : (
                       <button
-                        type="button"
-                        onClick={onArcadeRestartRun}
+                        type="button" onClick={onArcadeRestartRun}
                         className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="w-4 h-4" />
@@ -2631,8 +2709,7 @@ export function MatchArena({
                       </button>
                     )}
                     <button
-                      type="button"
-                      onClick={onExitToSelect}
+                      type="button" onClick={onExitToSelect}
                       className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Exit to Menu
@@ -2640,8 +2717,7 @@ export function MatchArena({
                   </div>
                   {onSaveReplay && (
                     <button
-                      type="button"
-                      disabled={replaySaved}
+                      type="button" disabled={replaySaved}
                       onClick={handleSaveCurrentReplay}
                       className={`mt-2.5 w-full inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border transition-colors whitespace-nowrap ${
                         replaySaved
@@ -2686,8 +2762,7 @@ export function MatchArena({
         <>
           <div className="pointer-events-none fixed sm:absolute bottom-16 sm:bottom-14 left-2 sm:left-3 z-20 max-w-[48vw]">
             <AIInputVisualizer
-              side="left"
-              slotLabel={mode === 'ai_vs_ai' ? 'AI 1' : 'P1'}
+              side="left" slotLabel={mode === 'ai_vs_ai' ? 'AI 1' : 'P1'}
               fighterName={hud.p1.name}
               style={hud.p1.style}
               difficultyLabel={
@@ -2698,8 +2773,7 @@ export function MatchArena({
           </div>
           <div className="pointer-events-none fixed sm:absolute bottom-16 sm:bottom-14 right-2 sm:right-3 z-20 max-w-[48vw]">
             <AIInputVisualizer
-              side="right"
-              slotLabel={
+              side="right" slotLabel={
                 mode === 'ai_vs_ai'
                   ? 'AI 2'
                   : mode === 'local_pvp'
@@ -2724,7 +2798,7 @@ export function MatchArena({
       {/* Replay Theater Bottom Playback HUD */}
       {isReplayMode && replayData && (
         <div className="fixed sm:absolute bottom-2.5 sm:bottom-3 inset-x-0 z-[26] flex justify-center pointer-events-none px-2">
-          <div className="pointer-events-auto max-w-full dojo-scroll-x inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0d0811]/92 border border-amber-300/35 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.75)]">
+          <div className="pointer-events-auto max-w-full dojo-scroll-x inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0d0811]/92 border border-amber-300/35 shadow-[0_8px_32px_rgba(0,0,0,0.75)]">
             <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-400/15 border border-amber-300/35 text-[10px] font-bold tracking-wider uppercase text-amber-200 whitespace-nowrap shrink-0">
               <Film className="w-3 h-3 text-amber-300" />
               <span>{replayFinished ? 'Ended' : 'Replay'}</span>
@@ -2735,8 +2809,7 @@ export function MatchArena({
             </span>
 
             <button
-              type="button"
-              onClick={(e) => {
+              type="button" onClick={(e) => {
                 e.currentTarget.blur();
                 if (replayFinished) {
                   handleRestartReplay();
@@ -2744,8 +2817,7 @@ export function MatchArena({
                   setReplayPlaying((prev) => !prev);
                 }
               }}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
-              title={replayPlaying ? 'Pause replay (Space)' : 'Play replay (Space)'}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0" title={replayPlaying ? 'Pause replay (Space)' : 'Play replay (Space)'}
             >
               {replayPlaying ? (
                 <>
@@ -2761,17 +2833,14 @@ export function MatchArena({
             </button>
 
             <div
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-black/55 border border-amber-100/12 shrink-0"
-              role="group"
-              aria-label="Replay Playback Speed"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-black/55 border border-amber-100/12 shrink-0" role="group" aria-label="Replay Playback Speed"
             >
               {([0.5, 1, 2] as const).map((spd) => {
                 const active = replaySpeed === spd;
                 return (
                   <button
                     key={spd}
-                    type="button"
-                    onClick={(e) => {
+                    type="button" onClick={(e) => {
                       e.currentTarget.blur();
                       setReplaySpeed(spd);
                     }}
@@ -2788,21 +2857,18 @@ export function MatchArena({
             </div>
 
             <button
-              type="button"
-              onClick={(e) => {
+              type="button" onClick={(e) => {
                 e.currentTarget.blur();
                 handleRestartReplay();
               }}
-              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 border border-amber-100/18 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-amber-100/85 hover:text-amber-50 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Restart replay from frame 0"
+              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 border border-amber-100/18 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-amber-100/85 hover:text-amber-50 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0" title="Restart replay from frame 0"
             >
               <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
               <span className="hidden sm:inline">Restart</span>
             </button>
 
             <button
-              type="button"
-              onClick={(e) => {
+              type="button" onClick={(e) => {
                 e.currentTarget.blur();
                 setReplayShowTaps((prev) => !prev);
               }}
@@ -2824,13 +2890,11 @@ export function MatchArena({
             <div className="h-4 w-px bg-amber-100/15 shrink-0" />
 
             <button
-              type="button"
-              onClick={(e) => {
+              type="button" onClick={(e) => {
                 e.currentTarget.blur();
                 onExitReplay?.();
               }}
-              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/55 border border-rose-400/40 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-rose-100 hover:bg-rose-900/65 hover:border-rose-300/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Exit replay and return to Match Replays"
+              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/55 border border-rose-400/40 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-rose-100 hover:bg-rose-900/65 hover:border-rose-300/60 transition-colors cursor-pointer whitespace-nowrap shrink-0" title="Exit replay and return to Match Replays"
             >
               <LogOut className="w-3.5 h-3.5 text-rose-300" />
               <span>Exit</span>
@@ -2849,9 +2913,7 @@ export function MatchArena({
           <>
             <div className="pointer-events-none fixed sm:absolute bottom-14 sm:bottom-3 left-2 sm:left-3 z-20 max-w-[48vw]">
               <AIInputVisualizer
-                side="left"
-                slotLabel="AI 1"
-                fighterName={hud.p1.name}
+                side="left" slotLabel="AI 1" fighterName={hud.p1.name}
                 style={hud.p1.style}
                 difficultyLabel={hud.ai1DifficultyLevel}
                 input={hud.p1Input}
@@ -2859,9 +2921,7 @@ export function MatchArena({
             </div>
             <div className="pointer-events-none fixed sm:absolute bottom-14 sm:bottom-3 right-2 sm:right-3 z-20 max-w-[48vw]">
               <AIInputVisualizer
-                side="right"
-                slotLabel="AI 2"
-                fighterName={hud.p2.name}
+                side="right" slotLabel="AI 2" fighterName={hud.p2.name}
                 style={hud.p2.style}
                 difficultyLabel={hud.ai2DifficultyLevel}
                 input={hud.p2Input}
@@ -2883,8 +2943,7 @@ export function MatchArena({
             }`}
           >
             <AIInputVisualizer
-              side="right"
-              slotLabel={mode === 'training' ? 'DUMMY' : 'AI'}
+              side="right" slotLabel={mode === 'training' ? 'DUMMY' : 'AI'}
               fighterName={hud.p2.name}
               style={hud.p2.style}
               difficultyLabel={mode === 'training' ? undefined : hud.aiDifficultyLevel}
@@ -2901,10 +2960,9 @@ export function MatchArena({
         !hud.isSuperFreeze &&
         hud.phase !== 'MATCH_END' && (
           <div className="fixed sm:absolute bottom-2.5 sm:bottom-3 inset-x-0 z-[24] flex justify-center pointer-events-none px-2">
-            <div className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-xl bg-[#0d0811]/86 border border-violet-300/28 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
+            <div className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-xl bg-[#0d0811]/86 border border-violet-300/28 shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
               <button
-                type="button"
-                onClick={(e) => {
+                type="button" onClick={(e) => {
                   e.currentTarget.blur();
                   setSpectatorShowTaps((prev) => !prev);
                 }}
@@ -2926,17 +2984,14 @@ export function MatchArena({
               <div className="h-4 w-px bg-amber-100/15" />
 
               <div
-                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-black/55 border border-amber-100/12"
-                role="group"
-                aria-label="Spectator Match Speed"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-black/55 border border-amber-100/12" role="group" aria-label="Spectator Match Speed"
               >
                 {([0.5, 1, 1.5] as const).map((spd) => {
                   const active = spectatorSpeed === spd;
                   return (
                     <button
                       key={spd}
-                      type="button"
-                      onClick={(e) => {
+                      type="button" onClick={(e) => {
                         e.currentTarget.blur();
                         setSpectatorSpeed(spd);
                       }}
@@ -2957,13 +3012,11 @@ export function MatchArena({
                 <>
                   <div className="hidden sm:block h-4 w-px bg-amber-100/15" />
                   <button
-                    type="button"
-                    onClick={(e) => {
+                    type="button" onClick={(e) => {
                       e.currentTarget.blur();
                       onRandomizeSpectatorRematch();
                     }}
-                    className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 border border-amber-100/15 text-[10px] font-bold tracking-wider uppercase text-amber-100/75 hover:text-amber-50 hover:border-violet-300/45 transition-colors cursor-pointer whitespace-nowrap"
-                    title="Randomize both fighters and restart"
+                    className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 border border-amber-100/15 text-[10px] font-bold tracking-wider uppercase text-amber-100/75 hover:text-amber-50 hover:border-violet-300/45 transition-colors cursor-pointer whitespace-nowrap" title="Randomize both fighters and restart"
                   >
                     <Shuffle className="w-3 h-3 text-violet-300" />
                     <span>Reroll</span>
@@ -2978,7 +3031,7 @@ export function MatchArena({
       {!isReplayMode && !showTouchControls && mode !== 'ai_vs_ai' && (
         <div className="pointer-events-none hidden md:block absolute bottom-3 right-4 z-20 text-[11px] text-amber-100/45">
           {mode === 'local_pvp'
-            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.surge)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)}/${formatKeyCode(keybinds.p1.throw)}/${formatKeyCode(keybinds.p1.skill)}   |   P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.surge)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)}/${formatKeyCode(keybinds.p2.throw)}/${formatKeyCode(keybinds.p2.skill)}`
+            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.surge)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)}/${formatKeyCode(keybinds.p1.throw)}/${formatKeyCode(keybinds.p1.skill)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.surge)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)}/${formatKeyCode(keybinds.p2.throw)}/${formatKeyCode(keybinds.p2.skill)}`
             : `${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)} Move · 2× Step · Away Block · ${formatKeyCode(keybinds.single.light)}×3 Light · ${formatKeyCode(keybinds.single.heavy)} Heavy · ${formatKeyCode(keybinds.single.kick)} Kick · ${formatKeyCode(keybinds.single.grapple)} Grab · ${formatKeyCode(keybinds.single.throw)} Throw · ${formatKeyCode(keybinds.single.skill)} Skill · ${formatKeyCode(keybinds.single.surge)} Surge`}
         </div>
       )}
@@ -3019,8 +3072,7 @@ export function MatchArena({
           p1Style={hud.p1.style}
           p2Style={hud.p2.style}
           initialMovelistTab={initialMovelistTab}
-          initialTab="general"
-          onClose={closeKeybinds}
+          initialTab="general" onClose={closeKeybinds}
         />
       )}
     </div>

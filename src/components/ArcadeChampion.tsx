@@ -96,10 +96,8 @@ export function ArcadeChampion({
           Arcade Gauntlet Complete · {difficultyLabel} AI · Void Master Defeated
         </span>
         <button
-          type="button"
-          onClick={onToggleMute}
-          className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 text-xs font-medium text-amber-100/85 bg-black/50 border border-amber-200/15 rounded-lg hover:bg-black/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          type="button" onClick={onToggleMute}
+          className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 text-xs font-medium text-amber-100/85 bg-black/50 border border-amber-200/15 rounded-lg hover:bg-black/70 transition-colors cursor-pointer whitespace-nowrap shrink-0" aria-label={muted ? 'Unmute audio' : 'Mute audio'}
         >
           {muted ? (
             <VolumeX className="w-4 h-4" />
@@ -113,7 +111,7 @@ export function ArcadeChampion({
       {/* Champion Card */}
       <main className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 pb-6 my-auto">
         <div
-          className={`relative bg-[#130b10]/92 rounded-2xl p-5 sm:p-8 text-center backdrop-blur-md overflow-hidden border ${
+          className={`relative bg-[#130b10]/92 rounded-2xl p-5 sm:p-8 text-center overflow-hidden border ${
             isGrandmasterClear
               ? 'border-fuchsia-400/50 shadow-[0_0_65px_rgba(232,121,249,0.26)]'
               : 'border-amber-300/35 shadow-[0_0_60px_rgba(245,158,11,0.2)]'
@@ -126,7 +124,7 @@ export function ArcadeChampion({
             <span>All 5 Stages Conquered</span>
           </div>
 
-          <h1 className="mt-2 font-display text-3xl sm:text-5xl font-extrabold tracking-wider text-amber-50 drop-shadow-[0_4px_20px_rgba(251,191,36,0.35)]">
+          <h1 className="mt-2 font-display text-3xl sm:text-5xl font-extrabold tracking-wider text-amber-50">
             ARCADE CHAMPION
           </h1>
           {isGrandmasterClear && (
@@ -152,8 +150,7 @@ export function ArcadeChampion({
             {spec.name}
           </div>
           <div
-            className="text-sm font-semibold"
-            style={{color: spec.accentSecondary}}
+            className="text-sm font-semibold" style={{color: spec.accentSecondary}}
           >
             {spec.characterTitle}
           </div>
@@ -173,8 +170,7 @@ export function ArcadeChampion({
               </div>
               <div className="mt-0.5 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-50">
                 <span
-                  className="w-2 h-2 rotate-45 shrink-0"
-                  style={{backgroundColor: enchSpec.color}}
+                  className="w-2 h-2 rotate-45 shrink-0" style={{backgroundColor: enchSpec.color}}
                 />
                 <span>{enchSpec.name}</span>
                 <span className="text-[11px] font-normal text-amber-100/65">
@@ -194,16 +190,14 @@ export function ArcadeChampion({
 
           <div className="mt-6 flex flex-col sm:flex-row gap-3">
             <button
-              type="button"
-              onClick={onPlayAgain}
+              type="button" onClick={onPlayAgain}
               className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-6 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Play Again</span>
             </button>
             <button
-              type="button"
-              onClick={onExitToMenu}
+              type="button" onClick={onExitToMenu}
               className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-6 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-4 h-4" />

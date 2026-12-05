@@ -186,9 +186,9 @@ export function BattleRecordsContent({
                   <Crown
                     className={`w-4 h-4 shrink-0 ${
                       grandmasterCleared
-                        ? 'text-fuchsia-300 fill-fuchsia-400/40 drop-shadow-[0_0_8px_rgba(232,121,249,0.95)]'
+                        ? 'text-fuchsia-300 fill-fuchsia-400/40'
                         : cleared
-                          ? 'text-amber-300 fill-amber-300/35 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+                          ? 'text-amber-300 fill-amber-300/35'
                           : 'text-amber-100/20'
                     }`}
                   />
@@ -251,9 +251,9 @@ export function BattleRecordsContent({
                   <Trophy
                     className={`w-4 h-4 shrink-0 ${
                       gmWon
-                        ? 'text-fuchsia-300 fill-fuchsia-400/35 drop-shadow-[0_0_8px_rgba(232,121,249,0.95)]'
+                        ? 'text-fuchsia-300 fill-fuchsia-400/35'
                         : won
-                          ? 'text-amber-300 fill-amber-300/30 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+                          ? 'text-amber-300 fill-amber-300/30'
                           : 'text-amber-100/20'
                     }`}
                   />
@@ -291,8 +291,7 @@ export function BattleRecordsContent({
                 Erase all battle records?
               </span>
               <button
-                type="button"
-                onClick={() => {
+                type="button" onClick={() => {
                   onResetStats();
                   setConfirmingReset(false);
                 }}
@@ -301,8 +300,7 @@ export function BattleRecordsContent({
                 Confirm Reset
               </button>
               <button
-                type="button"
-                onClick={() => setConfirmingReset(false)}
+                type="button" onClick={() => setConfirmingReset(false)}
                 className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-amber-100/75 hover:text-amber-50 bg-white/5 border border-amber-100/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 Cancel
@@ -310,8 +308,7 @@ export function BattleRecordsContent({
             </div>
           ) : (
             <button
-              type="button"
-              onClick={() => setConfirmingReset(true)}
+              type="button" onClick={() => setConfirmingReset(true)}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-200/85 hover:text-rose-100 bg-rose-950/35 hover:bg-rose-950/60 border border-rose-400/25 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -321,8 +318,7 @@ export function BattleRecordsContent({
 
           {onDone && (
             <button
-              type="button"
-              onClick={onDone}
+              type="button" onClick={onDone}
               className="min-h-[40px] px-5 py-2 text-xs font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 rounded-lg transition-all cursor-pointer whitespace-nowrap"
             >
               Done
@@ -357,15 +353,10 @@ export function BattleRecordsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="battle-records-title"
-      onClick={onClose}
+      className="fixed inset-0 z-50 bg-[#07080d]/88 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="battle-records-title" onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-y-contain bg-[#120b0f]/96 border border-amber-200/25 rounded-2xl p-5 sm:p-7 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-y-contain bg-[#120b0f]/96 border border-amber-200/25 rounded-2xl p-5 sm:p-7 shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <span className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-fuchsia-500" />
 
@@ -377,8 +368,7 @@ export function BattleRecordsModal({
               <span>Shadow Elements</span>
             </div>
             <h2
-              id="battle-records-title"
-              className="mt-1 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50"
+              id="battle-records-title" className="mt-1 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50"
             >
               Battle Records
             </h2>
@@ -387,10 +377,8 @@ export function BattleRecordsModal({
             </p>
           </div>
           <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/75 bg-black/50 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            aria-label="Close battle records"
+            type="button" onClick={onClose}
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/75 bg-black/50 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0" aria-label="Close battle records"
           >
             <X className="w-4 h-4" />
           </button>

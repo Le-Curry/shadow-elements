@@ -130,10 +130,8 @@ export function GauntletLadder({
         </span>
         <div className="flex items-center gap-2 shrink-0">
           <button
-            type="button"
-            onClick={onToggleMute}
-            className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 text-xs font-medium text-amber-100/85 bg-black/50 border border-amber-200/15 rounded-lg hover:bg-black/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            type="button" onClick={onToggleMute}
+            className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 text-xs font-medium text-amber-100/85 bg-black/50 border border-amber-200/15 rounded-lg hover:bg-black/70 transition-colors cursor-pointer whitespace-nowrap shrink-0" aria-label={muted ? 'Unmute audio' : 'Mute audio'}
           >
             {muted ? (
               <VolumeX className="w-4 h-4" />
@@ -143,9 +141,8 @@ export function GauntletLadder({
             <span>{muted ? 'Sound Off' : 'Sound On'}</span>
           </button>
           <button
-            type="button"
-            onClick={onExitToMenu}
-            className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-lg hover:bg-black/75 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            type="button" onClick={onExitToMenu}
+            className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-lg hover:bg-black/75 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Exit to Menu</span>
@@ -235,7 +232,7 @@ export function GauntletLadder({
             return (
               <div
                 key={stage.stageNumber}
-                className={`relative rounded-xl p-4 border backdrop-blur-md flex flex-col justify-between overflow-hidden transition-all ${
+                className={`relative rounded-xl p-4 border flex flex-col justify-between overflow-hidden transition-all ${
                   stage.isBoss
                     ? isCurrent
                       ? 'bg-[#170921]/92 border-fuchsia-400/85 shadow-[0_0_28px_rgba(192,38,211,0.34)]'
@@ -312,8 +309,7 @@ export function GauntletLadder({
                           {spec.name}
                         </h2>
                         <div
-                          className="text-xs font-semibold"
-                          style={{color: spec.accentSecondary}}
+                          className="text-xs font-semibold" style={{color: spec.accentSecondary}}
                         >
                           {spec.characterTitle}
                         </div>
@@ -352,8 +348,7 @@ export function GauntletLadder({
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 font-medium text-amber-100/85">
                           <span
-                            className="w-1.5 h-1.5 rotate-45 shrink-0"
-                            style={{backgroundColor: enchSpec.color}}
+                            className="w-1.5 h-1.5 rotate-45 shrink-0" style={{backgroundColor: enchSpec.color}}
                           />
                           <span>{enchSpec.name}</span>
                         </span>
@@ -372,8 +367,7 @@ export function GauntletLadder({
         {/* Next Match CTA */}
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <button
-            type="button"
-            onClick={onStartNextMatch}
+            type="button" onClick={onStartNextMatch}
             className={`inline-flex items-center justify-center gap-2.5 py-3 px-10 text-sm font-bold tracking-wide text-[#0b0709] rounded-lg active:scale-[0.98] transition-all cursor-pointer shadow-xl whitespace-nowrap shrink-0 ${
               isBossNext
                 ? 'bg-gradient-to-r from-fuchsia-400 via-purple-300 to-amber-300 hover:brightness-110 shadow-fuchsia-950/50'

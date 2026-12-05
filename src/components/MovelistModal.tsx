@@ -213,8 +213,7 @@ function MoveCard({
 
   return (
     <button
-      type="button"
-      onClick={onSelect}
+      type="button" onClick={onSelect}
       className={`w-full min-h-[44px] text-left rounded-xl border px-3.5 py-3 transition-all cursor-pointer ${
         selected
           ? isSignature && accent
@@ -230,8 +229,7 @@ function MoveCard({
           <div className="flex items-center gap-2">
             {auraColor && (
               <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{backgroundColor: auraColor}}
+                className="w-2.5 h-2.5 rounded-full shrink-0" style={{backgroundColor: auraColor}}
                 aria-hidden="true"
               />
             )}
@@ -341,7 +339,7 @@ function PlayerMovelistPane({
     const start = performance.now();
 
     const frame = (now: number) => {
-      syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, 2);
+      syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, 1.5);
       const elapsed = (now - start) / 1000;
       renderMovePreview(
         ctx,
@@ -428,9 +426,7 @@ function PlayerMovelistPane({
 
       {/* Fighter & Universal Tabs (Horizontally scrollable on narrow screens) */}
       <div
-        className="flex items-center gap-1.5 dojo-scroll-x pb-1.5"
-        role="tablist"
-        aria-label={`${playerLabel} Fighter Movelist Tabs`}
+        className="flex items-center gap-1.5 dojo-scroll-x pb-1.5" role="tablist" aria-label={`${playerLabel} Fighter Movelist Tabs`}
       >
         {PLAYABLE_STYLES.map((style) => {
           const spec = FIGHTER_SPECS[style];
@@ -439,9 +435,7 @@ function PlayerMovelistPane({
           return (
             <button
               key={style}
-              type="button"
-              role="tab"
-              aria-selected={selected}
+              type="button" role="tab" aria-selected={selected}
               onClick={() => handleTabClick(style)}
               className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
                 selected
@@ -468,9 +462,7 @@ function PlayerMovelistPane({
         })}
 
         <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'universal'}
+          type="button" role="tab" aria-selected={activeTab === 'universal'}
           onClick={() => handleTabClick('universal')}
           className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'universal'
@@ -536,18 +528,15 @@ function PlayerMovelistPane({
               )}
               <div className="mt-2.5 pt-2 border-t border-amber-100/10 space-y-1.5">
                 <StatBar
-                  label="Speed"
-                  value={activeFighterProfile.stats.speed}
+                  label="Speed" value={activeFighterProfile.stats.speed}
                   fillClass={TAB_ACCENTS[activeFighterProfile.style].barFill}
                 />
                 <StatBar
-                  label="Reach"
-                  value={activeFighterProfile.stats.reach}
+                  label="Reach" value={activeFighterProfile.stats.reach}
                   fillClass={TAB_ACCENTS[activeFighterProfile.style].barFill}
                 />
                 <StatBar
-                  label="Power"
-                  value={activeFighterProfile.stats.power}
+                  label="Power" value={activeFighterProfile.stats.power}
                   fillClass={TAB_ACCENTS[activeFighterProfile.style].barFill}
                 />
               </div>
@@ -570,8 +559,7 @@ function PlayerMovelistPane({
                 {PLAYABLE_STYLES.map((style) => (
                   <button
                     key={style}
-                    type="button"
-                    onClick={() => onSelectPreviewStyle(style)}
+                    type="button" onClick={() => onSelectPreviewStyle(style)}
                     className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       previewStyle === style
                         ? TAB_ACCENTS[style].activeTab
@@ -586,7 +574,7 @@ function PlayerMovelistPane({
           )}
 
           {/* Live HTML5 Canvas Move Preview */}
-          <div className="bg-black/55 border border-amber-200/20 rounded-xl p-2.5">
+          <div className="bg-[#0e1118]/90 border border-amber-200/24 rounded-xl p-2.5">
             <canvas
               ref={canvasRef}
               width={PREVIEW_WIDTH}
@@ -715,8 +703,7 @@ function PlayerMovelistPane({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{backgroundColor: perk.accent}}
+                            className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: perk.accent}}
                             aria-hidden="true"
                           />
                           <span className="font-display text-sm font-bold text-amber-50 truncate">
@@ -812,14 +799,10 @@ export function MovelistContent({
           <div className="flex flex-wrap items-center gap-2">
             {!isSplitActive && (
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/60 border border-amber-100/15"
-                role="tablist"
-                aria-label="Player Movelist View"
+                className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/60 border border-amber-100/15" role="tablist" aria-label="Player Movelist View"
               >
                 <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activePlayer === 'p1'}
+                  type="button" role="tab" aria-selected={activePlayer === 'p1'}
                   onClick={() => setActivePlayer('p1')}
                   className={`min-h-[36px] px-3.5 py-1.5 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activePlayer === 'p1'
@@ -830,9 +813,7 @@ export function MovelistContent({
                   Player 1
                 </button>
                 <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activePlayer === 'p2'}
+                  type="button" role="tab" aria-selected={activePlayer === 'p2'}
                   onClick={() => setActivePlayer('p2')}
                   className={`min-h-[36px] px-3.5 py-1.5 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activePlayer === 'p2'
@@ -847,8 +828,7 @@ export function MovelistContent({
 
             {isLocalPvP && (
               <button
-                type="button"
-                onClick={toggleSplitView}
+                type="button" onClick={toggleSplitView}
                 className={`hidden lg:inline-flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   splitView
                     ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
@@ -868,8 +848,7 @@ export function MovelistContent({
           <PlayerMovelistPane
             playerLabel={`Player 1 · ${FIGHTER_SPECS[p1PreviewStyle].name}`}
             keybindLabel={p1KeybindLabel}
-            keycapTone="amber"
-            activeTab={p1Tab}
+            keycapTone="amber" activeTab={p1Tab}
             onSelectTab={setP1Tab}
             previewStyle={p1PreviewStyle}
             onSelectPreviewStyle={setP1PreviewStyle}
@@ -881,8 +860,7 @@ export function MovelistContent({
           <PlayerMovelistPane
             playerLabel={`Player 2 · ${FIGHTER_SPECS[p2PreviewStyle].name}`}
             keybindLabel={p2KeybindLabel}
-            keycapTone="cyan"
-            activeTab={p2Tab}
+            keycapTone="cyan" activeTab={p2Tab}
             onSelectTab={setP2Tab}
             previewStyle={p2PreviewStyle}
             onSelectPreviewStyle={setP2PreviewStyle}
@@ -894,10 +872,8 @@ export function MovelistContent({
         </div>
       ) : activePlayer === 'p1' ? (
         <PlayerMovelistPane
-          playerLabel="Player 1"
-          keybindLabel={p1KeybindLabel}
-          keycapTone="amber"
-          activeTab={p1Tab}
+          playerLabel="Player 1" keybindLabel={p1KeybindLabel}
+          keycapTone="amber" activeTab={p1Tab}
           onSelectTab={setP1Tab}
           previewStyle={p1PreviewStyle}
           onSelectPreviewStyle={setP1PreviewStyle}
@@ -907,10 +883,8 @@ export function MovelistContent({
         />
       ) : (
         <PlayerMovelistPane
-          playerLabel="Player 2"
-          keybindLabel={p2KeybindLabel}
-          keycapTone="cyan"
-          activeTab={p2Tab}
+          playerLabel="Player 2" keybindLabel={p2KeybindLabel}
+          keycapTone="cyan" activeTab={p2Tab}
           onSelectTab={setP2Tab}
           previewStyle={p2PreviewStyle}
           onSelectPreviewStyle={setP2PreviewStyle}
@@ -949,11 +923,7 @@ export function MovelistModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="movelist-modal-title"
-      onClick={onClose}
+      className="fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="movelist-modal-title" onClick={onClose}
     >
       <div
         className={`relative w-full ${
@@ -971,18 +941,15 @@ export function MovelistModal({
               <span>Shadow Elements Dojo Scroll</span>
             </div>
             <h2
-              id="movelist-modal-title"
-              className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50"
+              id="movelist-modal-title" className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50"
             >
               Movelist &amp; Combos Guide
             </h2>
           </div>
 
           <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            aria-label="Close movelist"
+            type="button" onClick={onClose}
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0" aria-label="Close movelist"
           >
             <X className="w-4 h-4" />
           </button>

@@ -1,3 +1,4 @@
+import {memo, MutableRefObject} from 'react';
 import {Crown, Shield, Sparkles, Swords} from 'lucide-react';
 import {
   ENCHANTMENT_SPECS,
@@ -23,11 +24,25 @@ import {
   WeaponEnchantment,
 } from '../game/types';
 
+export interface MatchHUDLiveRefs {
+  p1HpBar: HTMLDivElement | null;
+  p1TrailBar: HTMLDivElement | null;
+  p1EnergyBar: HTMLDivElement | null;
+  p2HpBar: HTMLDivElement | null;
+  p2TrailBar: HTMLDivElement | null;
+  p2EnergyBar: HTMLDivElement | null;
+  p1ComboRoot: HTMLDivElement | null;
+  p1ComboBar: HTMLDivElement | null;
+  p2ComboRoot: HTMLDivElement | null;
+  p2ComboBar: HTMLDivElement | null;
+}
+
 interface MatchHUDProps {
   hud: HUDStateSnapshot;
   keybinds?: KeybindConfig;
   comboHudMode?: ComboHudMode;
   touchControlsVisible?: boolean;
+  liveRefs?: MutableRefObject<MatchHUDLiveRefs>;
 }
 
 const ELEMENT_COMBO_THEMES: Record<
@@ -139,6 +154,8 @@ function LiveComboMeter({
   fighterLabel,
   comboHudMode,
   touchControlsVisible,
+  onRootRef,
+  onBarRef,
 }: {
   tracker: ComboTracker;
   style: ElementStyle;
@@ -147,6 +164,8 @@ function LiveComboMeter({
   fighterLabel: string;
   comboHudMode: ComboHudMode;
   touchControlsVisible: boolean;
+  onRootRef?: (el: HTMLDivElement | null) => void;
+  onBarRef?: (el: HTMLDivElement | null) => void;
 }) {
   if (comboHudMode === 'off') return null;
   if (tracker.hits < 2) return null;
@@ -162,21 +181,15 @@ function LiveComboMeter({
   const elementTheme = ELEMENT_COMBO_THEMES[style];
   const rank = getComboRankLabel(tracker.hits);
   const rankStyle = COMBO_RANK_STYLES[rank];
-  const linkPct = tracker.isActive
+  const linkRatio = tracker.isActive
     ? Math.max(
         0,
         Math.min(
-          100,
-          (tracker.linkTimer / Math.max(0.01, tracker.linkMaxDuration)) * 100,
+          1,
+          tracker.linkTimer / Math.max(0.01, tracker.linkMaxDuration),
         ),
       )
     : 0;
-  const barColor =
-    linkPct > 42
-      ? elementTheme.barClass
-      : linkPct > 20
-        ? 'bg-amber-400'
-        : 'bg-rose-500';
 
   const posClass =
     align === 'left'
@@ -189,11 +202,12 @@ function LiveComboMeter({
 
   return (
     <div
+      ref={onRootRef}
       className={`pointer-events-none absolute ${
         touchControlsVisible
           ? 'top-[116px] sm:top-[132px]'
           : 'top-[120px] sm:top-[132px]'
-      } ${posClass} z-20 transition-opacity duration-100`}
+      } ${posClass} z-20 will-change-[opacity]`}
       style={{opacity}}
     >
       <div
@@ -203,7 +217,7 @@ function LiveComboMeter({
           isCompact
             ? 'px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-[134px] sm:min-w-[172px] max-w-[170px] sm:max-w-[230px]'
             : 'px-2.5 py-2 sm:px-3.5 sm:py-2.5 min-w-[154px] sm:min-w-[224px] max-w-[184px] sm:max-w-[320px]'
-        } backdrop-blur-md ${align === 'right' ? 'text-right' : 'text-left'}`}
+        } ${align === 'right' ? 'text-right' : 'text-left'}`}
         style={{
           boxShadow: tracker.isNewRecord
             ? '0 8px 30px rgba(250, 204, 21, 0.35)'
@@ -244,16 +258,19 @@ function LiveComboMeter({
         {/* Animated Hit Counter */}
         <div
           key={tracker.hitPulseId}
-          className={`animate-combo-pop mt-1 font-display text-combo-hits font-black tracking-wide whitespace-nowrap ${rankStyle.hitColor} drop-shadow-[0_2px_10px_rgba(245,158,11,0.35)]`}
+          className={`animate-combo-pop mt-1 font-display text-combo-hits font-black tracking-wide whitespace-nowrap ${rankStyle.hitColor}`}
         >
           {tracker.hits} HITS!
         </div>
 
-        {/* Combo Link Timer Bar */}
+        {/* Combo Link Timer Bar (GPU-composited scaleX updated directly via ref) */}
         <div className="mt-1.5 sm:mt-2 h-1.5 w-full bg-black/80 border border-amber-100/15 rounded-xs overflow-hidden">
           <div
-            className={`h-full ${barColor} ${align === 'right' ? 'ml-auto' : ''}`}
-            style={{width: `${linkPct}%`}}
+            ref={onBarRef}
+            className={`h-full w-full will-change-transform ${elementTheme.barClass} ${
+              align === 'right' ? 'origin-right' : 'origin-left'
+            }`}
+            style={{transform: `scaleX(${linkRatio})`}}
           />
         </div>
 
@@ -306,8 +323,7 @@ function LiveComboMeter({
               >
                 {idx > 0 && (
                   <span
-                    className="text-[9px] font-bold text-amber-300/65 select-none"
-                    aria-hidden="true"
+                    className="text-[9px] font-bold text-amber-300/65 select-none" aria-hidden="true"
                   >
                     →
                   </span>
@@ -533,11 +549,12 @@ function RoundPips({
   );
 }
 
-export function MatchHUD({
+export const MatchHUD = memo(function MatchHUD({
   hud,
   keybinds,
   comboHudMode = 'full',
   touchControlsVisible = false,
+  liveRefs,
 }: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
   const isLocalPvP = hud.mode === 'local_pvp';
@@ -557,26 +574,28 @@ export function MatchHUD({
   const p1SkillSpec = SIGNATURE_SKILL_SPECS[hud.p1.style];
   const p2SkillSpec = SIGNATURE_SKILL_SPECS[hud.p2.style];
 
-  const p1HpPct = Math.max(0, Math.min(100, (hud.p1.hp / hud.p1.maxHp) * 100));
-  const p1TrailPct = Math.max(
+  const p1HpRatio = Math.max(0, Math.min(1, hud.p1.hp / hud.p1.maxHp));
+  const p1TrailRatio = Math.max(
     0,
-    Math.min(100, (hud.p1.displayHp / hud.p1.maxHp) * 100),
+    Math.min(1, hud.p1.displayHp / hud.p1.maxHp),
   );
-  const p1EnergyPct = Math.max(
+  const p1EnergyRatio = Math.max(
     0,
-    Math.min(100, (hud.p1.energy / hud.p1.maxEnergy) * 100),
+    Math.min(1, hud.p1.energy / hud.p1.maxEnergy),
   );
+  const p1EnergyPct = p1EnergyRatio * 100;
   const p1SurgeReady = hud.p1.energy >= hud.p1.maxEnergy;
 
-  const p2HpPct = Math.max(0, Math.min(100, (hud.p2.hp / hud.p2.maxHp) * 100));
-  const p2TrailPct = Math.max(
+  const p2HpRatio = Math.max(0, Math.min(1, hud.p2.hp / hud.p2.maxHp));
+  const p2TrailRatio = Math.max(
     0,
-    Math.min(100, (hud.p2.displayHp / hud.p2.maxHp) * 100),
+    Math.min(1, hud.p2.displayHp / hud.p2.maxHp),
   );
-  const p2EnergyPct = Math.max(
+  const p2EnergyRatio = Math.max(
     0,
-    Math.min(100, (hud.p2.energy / hud.p2.maxEnergy) * 100),
+    Math.min(1, hud.p2.energy / hud.p2.maxEnergy),
   );
+  const p2EnergyPct = p2EnergyRatio * 100;
   const p2SurgeReady = hud.p2.energy >= hud.p2.maxEnergy;
 
   return (
@@ -618,26 +637,35 @@ export function MatchHUD({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-5 w-full bg-black/70 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
+            <div className="relative h-4 sm:h-5 w-full bg-black/80 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
               <div
-                className="absolute inset-y-0 left-0 bg-amber-100/85 transition-[width] duration-75"
-                style={{width: `${p1TrailPct}%`}}
+                ref={(el) => {
+                  if (liveRefs) liveRefs.current.p1TrailBar = el;
+                }}
+                className="absolute inset-0 origin-left will-change-transform bg-amber-100/85"
+                style={{transform: `scaleX(${p1TrailRatio})`}}
               />
               <div
-                className={`absolute inset-y-0 left-0 ${getHpGradient(hud.p1.style, 'left')}`}
-                style={{width: `${p1HpPct}%`}}
+                ref={(el) => {
+                  if (liveRefs) liveRefs.current.p1HpBar = el;
+                }}
+                className={`absolute inset-0 origin-left will-change-transform ${getHpGradient(hud.p1.style, 'left')}`}
+                style={{transform: `scaleX(${p1HpRatio})`}}
               />
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="relative h-2.5 flex-1 bg-black/65 border border-amber-100/15 rounded-sm overflow-hidden">
+              <div className="relative h-2.5 flex-1 bg-black/75 border border-amber-100/15 rounded-sm overflow-hidden">
                 <div
-                  className={`absolute inset-y-0 left-0 transition-[width] duration-75 ${getEnergyGradient(
+                  ref={(el) => {
+                    if (liveRefs) liveRefs.current.p1EnergyBar = el;
+                  }}
+                  className={`absolute inset-0 origin-left will-change-transform ${getEnergyGradient(
                     hud.p1.style,
                     'left',
                     p1SurgeReady,
                   )}`}
-                  style={{width: `${p1EnergyPct}%`}}
+                  style={{transform: `scaleX(${p1EnergyRatio})`}}
                 />
               </div>
               <span
@@ -714,8 +742,7 @@ export function MatchHUD({
                 title={`${p1SkillSpec.name} (${p1SkillKey})`}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{backgroundColor: p1SkillSpec.accent}}
+                  className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: p1SkillSpec.accent}}
                 />
                 <span>
                   {hud.p1.counterStanceTimer > 0
@@ -755,7 +782,7 @@ export function MatchHUD({
 
           {/* Center Timer & Round / Stage / Survival Streak / Training Badge */}
           {isTraining ? (
-            <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-black/65 border border-amber-200/20 rounded-lg backdrop-blur-sm shadow-lg min-w-[70px] sm:min-w-[100px]">
+            <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border border-amber-200/24 rounded-lg shadow-lg min-w-[70px] sm:min-w-[100px]">
               <span className="text-hud-badge font-semibold tracking-widest uppercase text-amber-300/85 whitespace-nowrap">
                 Dojo
               </span>
@@ -765,7 +792,7 @@ export function MatchHUD({
             </div>
           ) : (
             <div
-              className={`flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-black/65 border rounded-lg backdrop-blur-sm shadow-lg min-w-[76px] sm:min-w-[116px] ${
+              className={`flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border rounded-lg shadow-lg min-w-[76px] sm:min-w-[116px] ${
                 hud.isBossMatch
                   ? 'border-fuchsia-400/35'
                   : isSurvival
@@ -835,26 +862,35 @@ export function MatchHUD({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-5 w-full bg-black/70 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
+            <div className="relative h-4 sm:h-5 w-full bg-black/80 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
               <div
-                className="absolute inset-y-0 right-0 bg-amber-100/85 transition-[width] duration-75"
-                style={{width: `${p2TrailPct}%`}}
+                ref={(el) => {
+                  if (liveRefs) liveRefs.current.p2TrailBar = el;
+                }}
+                className="absolute inset-0 origin-right will-change-transform bg-amber-100/85"
+                style={{transform: `scaleX(${p2TrailRatio})`}}
               />
               <div
-                className={`absolute inset-y-0 right-0 ${getHpGradient(hud.p2.style, 'right')}`}
-                style={{width: `${p2HpPct}%`}}
+                ref={(el) => {
+                  if (liveRefs) liveRefs.current.p2HpBar = el;
+                }}
+                className={`absolute inset-0 origin-right will-change-transform ${getHpGradient(hud.p2.style, 'right')}`}
+                style={{transform: `scaleX(${p2HpRatio})`}}
               />
             </div>
 
             <div className="flex items-center gap-2 flex-row-reverse">
-              <div className="relative h-2.5 flex-1 bg-black/65 border border-amber-100/15 rounded-sm overflow-hidden">
+              <div className="relative h-2.5 flex-1 bg-black/75 border border-amber-100/15 rounded-sm overflow-hidden">
                 <div
-                  className={`absolute inset-y-0 right-0 transition-[width] duration-75 ${getEnergyGradient(
+                  ref={(el) => {
+                    if (liveRefs) liveRefs.current.p2EnergyBar = el;
+                  }}
+                  className={`absolute inset-0 origin-right will-change-transform ${getEnergyGradient(
                     hud.p2.style,
                     'right',
                     p2SurgeReady,
                   )}`}
-                  style={{width: `${p2EnergyPct}%`}}
+                  style={{transform: `scaleX(${p2EnergyRatio})`}}
                 />
               </div>
               <span
@@ -909,8 +945,7 @@ export function MatchHUD({
                 title={`${p2SkillSpec.name}${isLocalPvP ? ` (${p2SkillKey})` : ''}`}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{backgroundColor: p2SkillSpec.accent}}
+                  className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: p2SkillSpec.accent}}
                 />
                 <span>
                   {hud.p2.counterStanceTimer > 0
@@ -1002,6 +1037,12 @@ export function MatchHUD({
         fighterLabel={isLocalPvP ? `P1 · ${hud.p1.name}` : hud.p1.name}
         comboHudMode={comboHudMode}
         touchControlsVisible={touchControlsVisible}
+        onRootRef={(el) => {
+          if (liveRefs) liveRefs.current.p1ComboRoot = el;
+        }}
+        onBarRef={(el) => {
+          if (liveRefs) liveRefs.current.p1ComboBar = el;
+        }}
       />
       <LiveComboMeter
         tracker={hud.p2Combo}
@@ -1011,7 +1052,13 @@ export function MatchHUD({
         fighterLabel={isLocalPvP ? `P2 · ${hud.p2.name}` : hud.p2.name}
         comboHudMode={comboHudMode}
         touchControlsVisible={touchControlsVisible}
+        onRootRef={(el) => {
+          if (liveRefs) liveRefs.current.p2ComboRoot = el;
+        }}
+        onBarRef={(el) => {
+          if (liveRefs) liveRefs.current.p2ComboBar = el;
+        }}
       />
     </>
   );
-}
+});

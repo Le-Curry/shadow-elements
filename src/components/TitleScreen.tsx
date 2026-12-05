@@ -103,7 +103,7 @@ export function TitleScreen({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2);
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
       renderTitleBackdrop(
         ctx,
         (now - start) / 1000,
@@ -133,7 +133,7 @@ export function TitleScreen({
       <main className="title-stack-compact relative z-10 w-full max-w-3xl flex flex-col items-center text-center gap-8 sm:gap-11 md:gap-12 px-2">
         {/* 1. Stylized Game Title */}
         <header className="w-full">
-          <h1 className="font-display text-title-logo font-extrabold tracking-[0.1em] sm:tracking-[0.12em] uppercase text-amber-50 drop-shadow-[0_8px_32px_rgba(0,0,0,0.9)] text-balance">
+          <h1 className="font-display text-title-logo font-extrabold tracking-[0.1em] sm:tracking-[0.12em] uppercase text-amber-50 text-balance">
             SHADOW ELEMENTS
           </h1>
           <div className="mt-3 sm:mt-4 mx-auto w-44 sm:w-64 md:w-80 h-[2px] bg-gradient-to-r from-orange-500/0 via-amber-300/85 to-cyan-400/0" />
@@ -142,8 +142,7 @@ export function TitleScreen({
         {/* 2 & 3. Primary PLAY + Secondary SETTINGS */}
         <div className="w-full max-w-[240px] sm:max-w-[280px] md:max-w-[300px] flex flex-col gap-3 sm:gap-3.5">
           <button
-            type="button"
-            onClick={onPlay}
+            type="button" onClick={onPlay}
             className="w-full min-h-[52px] sm:min-h-[58px] px-6 sm:px-8 py-3 sm:py-3.5 rounded-xl font-display text-title-cta font-extrabold tracking-[0.2em] sm:tracking-[0.22em] uppercase text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_32px_rgba(245,158,11,0.42)] hover:brightness-110 hover:shadow-[0_0_44px_rgba(251,191,36,0.58)] active:scale-[0.985] transition-all duration-150 cursor-pointer inline-flex items-center justify-center gap-2.5 sm:gap-3 whitespace-nowrap"
           >
             <Swords className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
@@ -151,12 +150,11 @@ export function TitleScreen({
           </button>
 
           <button
-            type="button"
-            onClick={() => {
+            type="button" onClick={() => {
               setSettingsInitialTab('general');
               setSettingsOpen(true);
             }}
-            className="w-full min-h-[46px] sm:min-h-[50px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-xl font-display text-title-secondary font-bold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-amber-100 bg-[#100a0e]/78 border border-amber-200/28 backdrop-blur-md hover:text-white hover:bg-[#1a1016]/88 hover:border-amber-300/55 active:scale-[0.985] transition-all duration-150 cursor-pointer inline-flex items-center justify-center gap-2 sm:gap-2.5 whitespace-nowrap"
+            className="w-full min-h-[46px] sm:min-h-[50px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-xl font-display text-title-secondary font-bold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-amber-100 bg-[#110c12]/92 border border-amber-200/28 hover:text-white hover:bg-[#1a1016]/88 hover:border-amber-300/55 active:scale-[0.985] transition-all duration-150 cursor-pointer inline-flex items-center justify-center gap-2 sm:gap-2.5 whitespace-nowrap"
           >
             <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" />
             <span>SETTINGS</span>
@@ -185,8 +183,7 @@ export function TitleScreen({
           replays={replays}
           onWatchReplay={onWatchReplay}
           onDeleteReplay={onDeleteReplay}
-          mode="versus"
-          p1Style={selectedStyle}
+          mode="versus" p1Style={selectedStyle}
           p2Style={p2Style}
           initialMovelistTab={selectedStyle}
           initialTab={settingsInitialTab}

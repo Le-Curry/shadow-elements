@@ -5903,16 +5903,22 @@ export function stepGame(
     state.cameraTargetZoom = 1.18;
     state.cameraZoom += (1.18 - state.cameraZoom) * Math.min(1, realDt * 14);
 
-    if (Math.random() < 0.72) {
+    if (sf.particles.length < 64 && Math.random() < 0.72) {
       spawnFreezeAuraParticle(sf, actor);
     }
-    sf.particles.forEach((p) => {
+    let sfWrite = 0;
+    const sfArr = sf.particles;
+    for (let i = 0; i < sfArr.length; i++) {
+      const p = sfArr[i];
       p.life -= realDt;
-      p.x += p.vx * realDt;
-      p.y += p.vy * realDt;
-      p.vy += p.gravity * realDt;
-    });
-    sf.particles = sf.particles.filter((p) => p.life > 0);
+      if (p.life > 0) {
+        p.x += p.vx * realDt;
+        p.y += p.vy * realDt;
+        p.vy += p.gravity * realDt;
+        sfArr[sfWrite++] = p;
+      }
+    }
+    sfArr.length = sfWrite > 64 ? 64 : sfWrite;
 
     if (sf.elapsed >= sf.duration) {
       if (sf.queuedActorIds.length > 0) {
@@ -5997,30 +6003,56 @@ export function stepGame(
     return;
   }
 
-  state.particles.forEach((p) => {
+  // Zero-allocation in-place compaction + bounded pools for locked 60 FPS on mobile
+  const MAX_COMBAT_PARTICLES = 110;
+  const pArr = state.particles;
+  const pStart = pArr.length > MAX_COMBAT_PARTICLES ? pArr.length - MAX_COMBAT_PARTICLES : 0;
+  let pWrite = 0;
+  for (let i = pStart; i < pArr.length; i++) {
+    const p = pArr[i];
     p.life -= dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vy += p.gravity * dt;
-    if (p.y > FLOOR_Y && p.gravity > 0) {
-      p.y = FLOOR_Y;
-      p.vy *= -0.35;
-      p.vx *= 0.7;
+    if (p.life > 0) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += p.gravity * dt;
+      if (p.y > FLOOR_Y && p.gravity > 0) {
+        p.y = FLOOR_Y;
+        p.vy *= -0.35;
+        p.vx *= 0.7;
+      }
+      pArr[pWrite++] = p;
     }
-  });
-  state.particles = state.particles.filter((p) => p.life > 0);
+  }
+  pArr.length = pWrite;
 
-  state.afterimages.forEach((img) => {
+  const MAX_AFTERIMAGES = 16;
+  const imgArr = state.afterimages;
+  const imgStart = imgArr.length > MAX_AFTERIMAGES ? imgArr.length - MAX_AFTERIMAGES : 0;
+  let imgWrite = 0;
+  for (let i = imgStart; i < imgArr.length; i++) {
+    const img = imgArr[i];
     img.alpha -= dt * 3.8;
-  });
-  state.afterimages = state.afterimages.filter((img) => img.alpha > 0.02);
+    if (img.alpha > 0.02) {
+      imgArr[imgWrite++] = img;
+    }
+  }
+  imgArr.length = imgWrite;
 
-  state.floatingTexts.forEach((ft) => {
+  const MAX_FLOATING_TEXTS = 18;
+  const ftArr = state.floatingTexts;
+  const ftStart = ftArr.length > MAX_FLOATING_TEXTS ? ftArr.length - MAX_FLOATING_TEXTS : 0;
+  const ftDrag = Math.pow(0.25, dt);
+  let ftWrite = 0;
+  for (let i = ftStart; i < ftArr.length; i++) {
+    const ft = ftArr[i];
     ft.life -= dt;
-    ft.y += ft.vy * dt;
-    ft.vy *= Math.pow(0.25, dt);
-  });
-  state.floatingTexts = state.floatingTexts.filter((ft) => ft.life > 0);
+    if (ft.life > 0) {
+      ft.y += ft.vy * dt;
+      ft.vy *= ftDrag;
+      ftArr[ftWrite++] = ft;
+    }
+  }
+  ftArr.length = ftWrite;
 
   if (state.disarmBannerTimer > 0) {
     state.disarmBannerTimer = Math.max(0, state.disarmBannerTimer - realDt);

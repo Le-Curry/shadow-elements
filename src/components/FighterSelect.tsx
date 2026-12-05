@@ -146,7 +146,7 @@ function SilhouettePortrait({
     const start = performance.now();
 
     const frame = (now: number) => {
-      syncCanvasDpr(canvas, ctx, 180, 144, 2);
+      syncCanvasDpr(canvas, ctx, 180, 144, 1.5);
       const elapsed = (now - start) / 1000;
       renderFighterPreview(ctx, style, elapsed, 180, 144);
       rafId = requestAnimationFrame(frame);
@@ -183,7 +183,7 @@ function ArenaPreviewThumb({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    syncCanvasDpr(canvas, ctx, 192, 108, 2);
+    syncCanvasDpr(canvas, ctx, 192, 108, 1.5);
     renderArenaThumbnail(ctx, arenaId, 192, 108, 2.3);
   }, [arenaId]);
 
@@ -478,7 +478,7 @@ export function FighterSelect({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2);
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
       drawBackdrop(
         ctx,
         (now - start) / 1000,
@@ -577,10 +577,8 @@ export function FighterSelect({
           </span>
           {aiOptions && (
             <button
-              type="button"
-              onClick={() => onPick(pickRandomUnlocked())}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border border-violet-300/35 text-[10px] font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65 transition-colors cursor-pointer"
-              title={`Pick random unlocked fighter for ${title}`}
+              type="button" onClick={() => onPick(pickRandomUnlocked())}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border border-violet-300/35 text-[10px] font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65 transition-colors cursor-pointer" title={`Pick random unlocked fighter for ${title}`}
             >
               <Shuffle className="w-3 h-3" />
               <span>Random</span>
@@ -601,8 +599,7 @@ export function FighterSelect({
             return (
               <button
                 key={opt.id}
-                type="button"
-                onClick={() => aiOptions.onSelectDifficulty(opt.id)}
+                type="button" onClick={() => aiOptions.onSelectDifficulty(opt.id)}
                 className={`min-h-[30px] px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? opt.id === 'grandmaster'
@@ -640,8 +637,7 @@ export function FighterSelect({
           return (
             <button
               key={style}
-              type="button"
-              disabled={locked}
+              type="button" disabled={locked}
               title={
                 locked
                   ? 'Clear Arcade Gauntlet to Unlock Kage'
@@ -678,8 +674,8 @@ export function FighterSelect({
                     <Crown
                       className={`w-3.5 h-3.5 shrink-0 ${
                         hasGmCrown
-                          ? 'text-fuchsia-300 fill-fuchsia-400/40 drop-shadow-[0_0_8px_rgba(232,121,249,0.9)]'
-                          : 'text-amber-300 fill-amber-300/35 drop-shadow-[0_0_7px_rgba(251,191,36,0.85)]'
+                          ? 'text-fuchsia-300 fill-fuchsia-400/40'
+                          : 'text-amber-300 fill-amber-300/35'
                       }`}
                       aria-label={
                         hasGmCrown
@@ -737,12 +733,11 @@ export function FighterSelect({
       <div className="fixed inset-0 bg-gradient-to-b from-[#09070a]/80 via-[#09070a]/62 to-[#09070a]/92 pointer-events-none" />
 
       {/* Pinned Top Navigation Bar */}
-      <header className="relative z-10 shrink-0 w-full bg-[#09070a]/72 backdrop-blur-md border-b border-amber-100/12">
+      <header className="relative z-10 shrink-0 w-full bg-[#09080c]/92 border-b border-amber-100/12">
         <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <button
-            type="button"
-            onClick={onBackToTitle}
-            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-xl backdrop-blur-md hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            type="button" onClick={onBackToTitle}
+            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-xl hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4 text-amber-300" />
             <span>Back to Modes</span>
@@ -785,7 +780,7 @@ export function FighterSelect({
 
             {/* Compact AI Opponent / Training Dummy Selector Row */}
             {((isVersus && !tournamentSetup) || isTraining) && (
-              <div className="bg-[#120b0f]/82 border border-amber-100/14 rounded-xl px-3.5 py-2.5 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5">
+              <div className="bg-[#120d13]/92 border border-amber-100/14 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-200/85">
                   <span>{isTraining ? 'Training Dummy:' : 'AI Opponent:'}</span>
                   {isVersus && (
@@ -811,7 +806,7 @@ export function FighterSelect({
                           locked: s === 'void' && !voidUnlocked,
                         })),
                         {
-                          id: 'random' as OpponentChoice,
+                          id: 'random'as OpponentChoice,
                           label: 'Random',
                           locked: false,
                         },
@@ -825,8 +820,7 @@ export function FighterSelect({
                     return (
                       <button
                         key={opt.id}
-                        type="button"
-                        disabled={opt.locked}
+                        type="button" disabled={opt.locked}
                         title={
                           opt.locked
                             ? 'Clear Arcade Gauntlet to Unlock'
@@ -869,17 +863,13 @@ export function FighterSelect({
         )}
 
         {/* 3-Tab Loadout & Match Drawer */}
-        <section className="bg-[#120b0f]/86 border border-amber-100/16 rounded-2xl backdrop-blur-md overflow-hidden shadow-xl">
+        <section className="bg-[#120d13]/93 border border-amber-100/16 rounded-2xl overflow-hidden shadow-xl">
           {/* Drawer Tabs */}
           <div
-            className="px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 dojo-scroll-x"
-            role="tablist"
-            aria-label="Pre-Match Loadout & Rules"
+            className="px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 dojo-scroll-x" role="tablist" aria-label="Pre-Match Loadout & Rules"
           >
             <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'loadout'}
+              type="button" role="tab" aria-selected={activeTab === 'loadout'}
               onClick={() => setActiveTab('loadout')}
               className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'loadout'
@@ -892,9 +882,7 @@ export function FighterSelect({
             </button>
 
             <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'arena'}
+              type="button" role="tab" aria-selected={activeTab === 'arena'}
               onClick={() => setActiveTab('arena')}
               className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'arena'
@@ -907,9 +895,7 @@ export function FighterSelect({
             </button>
 
             <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'controls'}
+              type="button" role="tab" aria-selected={activeTab === 'controls'}
               onClick={() => setActiveTab('controls')}
               className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'controls'
@@ -921,8 +907,7 @@ export function FighterSelect({
               <span>Active Controls</span>
               {hasModeKeybindConflicts(keybinds, mode) && (
                 <AlertTriangle
-                  className="w-3.5 h-3.5 text-amber-400 shrink-0"
-                  aria-label="Keybind conflict detected"
+                  className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Keybind conflict detected"
                 />
               )}
             </button>
@@ -942,8 +927,7 @@ export function FighterSelect({
                     </span>
                     <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/55 border border-amber-100/15">
                       <button
-                        type="button"
-                        onClick={() => setLoadoutOwner('p1')}
+                        type="button" onClick={() => setLoadoutOwner('p1')}
                         className={`min-h-[36px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           loadoutOwner === 'p1'
                             ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50'
@@ -953,8 +937,7 @@ export function FighterSelect({
                         {isAiVsAi ? 'AI 1 (Left)' : isLocalPvP ? 'Player 1' : 'Your Fighter'}
                       </button>
                       <button
-                        type="button"
-                        onClick={() => setLoadoutOwner('p2')}
+                        type="button" onClick={() => setLoadoutOwner('p2')}
                         className={`min-h-[36px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           loadoutOwner === 'p2'
                             ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/50'
@@ -986,8 +969,7 @@ export function FighterSelect({
                       return (
                         <button
                           key={enchId}
-                          type="button"
-                          title={spec.summary}
+                          type="button" title={spec.summary}
                           onClick={() => onChangeActiveEnchantment(enchId)}
                           className={`relative rounded-xl p-3 border text-left transition-all cursor-pointer overflow-hidden ${
                             active
@@ -1043,8 +1025,7 @@ export function FighterSelect({
                       return (
                         <button
                           key={perkId}
-                          type="button"
-                          title={perk.summary}
+                          type="button" title={perk.summary}
                           onClick={() =>
                             onChangeActivePerks(togglePerkSlot(activePerks, perkId))
                           }
@@ -1063,8 +1044,7 @@ export function FighterSelect({
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{backgroundColor: perk.accent}}
+                                className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: perk.accent}}
                               />
                               <span
                                 className={`text-xs font-bold truncate ${
@@ -1114,8 +1094,7 @@ export function FighterSelect({
                             return (
                               <button
                                 key={opt.id}
-                                type="button"
-                                onClick={() => onSelectAiDifficultyLevel(opt.id)}
+                                type="button" onClick={() => onSelectAiDifficultyLevel(opt.id)}
                                 className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                   active
                                     ? opt.id === 'grandmaster'
@@ -1179,8 +1158,7 @@ export function FighterSelect({
                                   return (
                                     <button
                                       key={opt.id}
-                                      type="button"
-                                      onClick={() => side.set(opt.id)}
+                                      type="button" onClick={() => side.set(opt.id)}
                                       className={`min-h-[32px] px-1 py-1 text-[10px] font-bold rounded transition-colors cursor-pointer ${
                                         active
                                           ? opt.id === 'grandmaster'
@@ -1225,8 +1203,7 @@ export function FighterSelect({
                               return (
                                 <button
                                   key={opt.id}
-                                  type="button"
-                                  onClick={() => onSelectTournamentRoundFormat(opt.id)}
+                                  type="button" onClick={() => onSelectTournamentRoundFormat(opt.id)}
                                   className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                     active
                                       ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
@@ -1245,8 +1222,7 @@ export function FighterSelect({
                               return (
                                 <button
                                   key={opt.id}
-                                  type="button"
-                                  onClick={() => onSelectRoundFormat(opt.id)}
+                                  type="button" onClick={() => onSelectRoundFormat(opt.id)}
                                   className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                     active
                                       ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
@@ -1316,8 +1292,7 @@ export function FighterSelect({
                         return (
                           <button
                             key={stageId}
-                            type="button"
-                            disabled={locked}
+                            type="button" disabled={locked}
                             onClick={() => !locked && onSelectArena(stageId)}
                             title={
                               locked
@@ -1358,8 +1333,7 @@ export function FighterSelect({
                       })}
 
                       <button
-                        type="button"
-                        onClick={() => onSelectArena('random')}
+                        type="button" onClick={() => onSelectArena('random')}
                         className={`rounded-xl p-2 border text-left transition-all flex flex-col gap-1.5 cursor-pointer ${
                           arenaSelection === 'random'
                             ? 'bg-[#1a100c]/90 border-amber-400/80 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
@@ -1422,8 +1396,7 @@ export function FighterSelect({
                   </div>
 
                   <button
-                    type="button"
-                    onClick={() =>
+                    type="button" onClick={() =>
                       openKeybindsEditor(isLocalPvP ? 'p1' : 'single')
                     }
                     className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/18 border border-amber-300/45 text-xs font-bold text-amber-100 hover:bg-amber-500/28 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -1432,8 +1405,7 @@ export function FighterSelect({
                     <span>Edit Keybinds</span>
                     {hasModeKeybindConflicts(keybinds, mode) && (
                       <AlertTriangle
-                        className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                        aria-label="Keybind conflict detected"
+                        className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-label="Keybind conflict detected"
                       />
                     )}
                   </button>
@@ -1502,11 +1474,10 @@ export function FighterSelect({
       </main>
 
       {/* Pinned Bottom FIGHT! Action Bar */}
-      <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/86 backdrop-blur-md border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
+      <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/86 border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
         <div className="w-full max-w-5xl mx-auto flex justify-center">
           <button
-            type="button"
-            onClick={onStartMatch}
+            type="button" onClick={onStartMatch}
             className={`w-full max-w-md min-h-[48px] sm:min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl font-display text-fight-cta font-extrabold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
           >
             {tournamentSetup ? (
@@ -1549,8 +1520,7 @@ export function FighterSelect({
           p1Style={selectedStyle}
           p2Style={p2Style}
           initialMovelistTab={selectedStyle}
-          initialTab="controls"
-          initialKeybindProfile={settingsProfile}
+          initialTab="controls" initialKeybindProfile={settingsProfile}
           onClose={() => setSettingsOpen(false)}
         />
       )}

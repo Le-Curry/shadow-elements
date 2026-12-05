@@ -334,11 +334,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      onClick={() => {
+      className="fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={() => {
         if (listeningAction) {
           setListeningAction(null);
         } else {
@@ -360,8 +356,7 @@ export function SettingsModal({
               <span>Shadow Elements</span>
             </div>
             <h2
-              id="settings-modal-title"
-              className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50 text-balance"
+              id="settings-modal-title" className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50 text-balance"
             >
               Settings
             </h2>
@@ -370,10 +365,8 @@ export function SettingsModal({
             </p>
           </div>
           <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[42px] min-h-[42px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            aria-label="Close settings"
+            type="button" onClick={onClose}
+            className="min-w-[42px] min-h-[42px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0" aria-label="Close settings"
           >
             <X className="w-4 h-4" />
           </button>
@@ -381,9 +374,7 @@ export function SettingsModal({
 
         {/* 5 Unified Top Tabs (Horizontally scrollable on narrow screens) */}
         <div
-          className="modal-tabs-compact px-4 sm:px-6 py-2.5 border-b border-amber-100/10 flex items-center gap-2 dojo-scroll-x shrink-0 bg-black/30"
-          role="tablist"
-          aria-label="Settings Categories"
+          className="modal-tabs-compact px-4 sm:px-6 py-2.5 border-b border-amber-100/10 flex items-center gap-2 dojo-scroll-x shrink-0 bg-black/30" role="tablist" aria-label="Settings Categories"
         >
           {SETTINGS_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -392,9 +383,7 @@ export function SettingsModal({
             return (
               <button
                 key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
+                type="button" role="tab" aria-selected={active}
                 onClick={() => handleSelectTab(tab.id)}
                 className={`min-h-[40px] sm:min-h-[42px] px-3 sm:px-3.5 py-2 rounded-lg border text-modal-tab font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 ${
                   active
@@ -415,8 +404,7 @@ export function SettingsModal({
                 )}
                 {showConflict && (
                   <AlertTriangle
-                    className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                    aria-label="Key conflict detected"
+                    className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-label="Key conflict detected"
                   />
                 )}
               </button>
@@ -440,8 +428,7 @@ export function SettingsModal({
                     </p>
                   </div>
                   <button
-                    type="button"
-                    onClick={onToggleMute}
+                    type="button" onClick={onToggleMute}
                     className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       muted
                         ? 'bg-rose-950/50 border-rose-400/45 text-rose-200 hover:bg-rose-900/60'
@@ -462,8 +449,7 @@ export function SettingsModal({
                 <div className="pt-3 border-t border-amber-100/10">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <label
-                      htmlFor="settings-sfx-volume"
-                      className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-200/85"
+                      htmlFor="settings-sfx-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-200/85"
                     >
                       <Volume2 className="w-3.5 h-3.5 text-amber-300" />
                       <span>SFX Volume</span>
@@ -473,9 +459,7 @@ export function SettingsModal({
                     </span>
                   </div>
                   <input
-                    id="settings-sfx-volume"
-                    type="range"
-                    min={0}
+                    id="settings-sfx-volume" type="range" min={0}
                     max={100}
                     step={1}
                     value={muted ? 0 : Math.round(sfxVolume * 100)}
@@ -491,8 +475,7 @@ export function SettingsModal({
                 <div className="pt-3 border-t border-amber-100/10">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <label
-                      htmlFor="settings-music-volume"
-                      className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-200/85"
+                      htmlFor="settings-music-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-200/85"
                     >
                       <Music className="w-3.5 h-3.5 text-cyan-300" />
                       <span>Music Volume</span>
@@ -502,9 +485,7 @@ export function SettingsModal({
                     </span>
                   </div>
                   <input
-                    id="settings-music-volume"
-                    type="range"
-                    min={0}
+                    id="settings-music-volume" type="range" min={0}
                     max={100}
                     step={1}
                     value={muted ? 0 : Math.round(musicVolume * 100)}
@@ -530,18 +511,14 @@ export function SettingsModal({
                 </div>
 
                 <div
-                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
-                  role="radiogroup"
-                  aria-label="On-Screen Touch Controls Mode"
+                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12" role="radiogroup" aria-label="On-Screen Touch Controls Mode"
                 >
                   {TOUCH_OPTIONS.map((opt) => {
                     const active = touchUiMode === opt.id;
                     return (
                       <button
                         key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
+                        type="button" role="radio" aria-checked={active}
                         onClick={() => {
                           sound.unlock();
                           onChangeTouchUiMode(opt.id);
@@ -572,18 +549,14 @@ export function SettingsModal({
                 </div>
 
                 <div
-                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
-                  role="radiogroup"
-                  aria-label="Combo HUD Display Mode"
+                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12" role="radiogroup" aria-label="Combo HUD Display Mode"
                 >
                   {COMBO_HUD_OPTIONS.map((opt) => {
                     const active = comboHudMode === opt.id;
                     return (
                       <button
                         key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
+                        type="button" role="radio" aria-checked={active}
                         onClick={() => {
                           sound.unlock();
                           onChangeComboHudMode(opt.id);
@@ -616,9 +589,7 @@ export function SettingsModal({
                 </div>
 
                 <div
-                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
-                  role="radiogroup"
-                  aria-label="Show AI Input Display"
+                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12" role="radiogroup" aria-label="Show AI Input Display"
                 >
                   {[
                     {id: true, label: 'ON'},
@@ -628,9 +599,7 @@ export function SettingsModal({
                     return (
                       <button
                         key={opt.label}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
+                        type="button" role="radio" aria-checked={active}
                         onClick={() => {
                           sound.unlock();
                           onChangeShowAiInputDisplay(opt.id);
@@ -654,9 +623,7 @@ export function SettingsModal({
             <>
               {/* Profile Sub-Tabs: 1P Modes | 2P - Player 1 | 2P - Player 2 */}
               <div
-                className="flex sm:grid sm:grid-cols-3 items-center gap-1.5 p-1 rounded-xl bg-black/55 border border-amber-100/14 dojo-scroll-x"
-                role="tablist"
-                aria-label="Keybind Profiles"
+                className="flex sm:grid sm:grid-cols-3 items-center gap-1.5 p-1 rounded-xl bg-black/55 border border-amber-100/14 dojo-scroll-x" role="tablist" aria-label="Keybind Profiles"
               >
                 {KEYBIND_SUBTABS.map((sub) => {
                   const active = activeProfile === sub.id;
@@ -664,9 +631,7 @@ export function SettingsModal({
                   return (
                     <button
                       key={sub.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
+                      type="button" role="tab" aria-selected={active}
                       onClick={() => handleSelectProfile(sub.id)}
                       className={`min-h-[40px] px-3 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 ${
                         active
@@ -679,8 +644,7 @@ export function SettingsModal({
                       <span>{sub.label}</span>
                       {subConflict && (
                         <AlertTriangle
-                          className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                          aria-label="Key conflict detected"
+                          className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-label="Key conflict detected"
                         />
                       )}
                     </button>
@@ -732,8 +696,7 @@ export function SettingsModal({
                       </div>
 
                       <button
-                        type="button"
-                        onClick={() =>
+                        type="button" onClick={() =>
                           setListeningAction((prev) =>
                             prev === item.action ? null : item.action,
                           )
@@ -796,14 +759,13 @@ export function SettingsModal({
 
         {/* Pinned Footer */}
         <div
-          className={`modal-footer-compact px-4 sm:px-6 py-3 sm:py-3.5 border-t border-amber-100/14 bg-black/55 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center gap-3 shrink-0 ${
+          className={`modal-footer-compact px-4 sm:px-6 py-3 sm:py-3.5 border-t border-amber-100/14 bg-black/55 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center gap-3 shrink-0 ${
             isControlsTab ? 'justify-between' : 'justify-end'
           }`}
         >
           {isControlsTab && (
             <button
-              type="button"
-              onClick={handleResetProfile}
+              type="button" onClick={handleResetProfile}
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-100/85 bg-white/5 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -812,8 +774,7 @@ export function SettingsModal({
           )}
 
           <button
-            type="button"
-            onClick={onClose}
+            type="button" onClick={onClose}
             className="min-h-[44px] px-6 py-2 text-xs font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 rounded-lg transition-all cursor-pointer whitespace-nowrap"
           >
             Done

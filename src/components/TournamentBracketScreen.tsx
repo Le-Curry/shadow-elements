@@ -104,7 +104,7 @@ function ChampionShowcase({
     let rafId = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      syncCanvasDpr(canvas, ctx, 240, 180, 2);
+      syncCanvasDpr(canvas, ctx, 240, 180, 1.5);
       renderFighterPreview(
         ctx,
         champion.style,
@@ -141,9 +141,11 @@ function ChampionShowcase({
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      syncCanvasDpr(canvas, ctx, 800, 220, 2);
+      syncCanvasDpr(canvas, ctx, 800, 220, 1.5);
       ctx.clearRect(0, 0, 800, 220);
 
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       for (const p of particles) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -153,16 +155,18 @@ function ChampionShowcase({
         }
         if (p.x < -10) p.x = 810;
         if (p.x > 810) p.x = -10;
-        ctx.save();
+        const color = p.primary ? spec.accentPrimary : spec.accentSecondary;
+        ctx.fillStyle = color;
+        ctx.globalAlpha = p.alpha * 0.24;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * 2.5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.globalAlpha = p.alpha;
-        ctx.fillStyle = p.primary ? spec.accentPrimary : spec.accentSecondary;
-        ctx.shadowColor = spec.accentPrimary;
-        ctx.shadowBlur = 12;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.restore();
 
       rafId = requestAnimationFrame(tick);
     };
@@ -172,8 +176,7 @@ function ChampionShowcase({
 
   return (
     <section
-      className="relative overflow-hidden rounded-2xl border bg-[#130a11]/92 backdrop-blur-md p-5 sm:p-6 shadow-2xl"
-      style={{
+      className="relative overflow-hidden rounded-2xl border bg-[#130a11]/92 p-5 sm:p-6 shadow-2xl" style={{
         borderColor: `${spec.accentPrimary}88`,
         boxShadow: `0 0 44px ${spec.accentPrimary}33`,
       }}
@@ -187,8 +190,7 @@ function ChampionShowcase({
       <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6">
         <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
           <div
-            className="rounded-xl border bg-black/55 p-1.5 shrink-0"
-            style={{borderColor: `${spec.accentSecondary}66`}}
+            className="rounded-xl border bg-black/55 p-1.5 shrink-0" style={{borderColor: `${spec.accentSecondary}66`}}
           >
             <canvas
               ref={previewRef}
@@ -233,8 +235,7 @@ function ChampionShowcase({
 
         <div className="flex flex-col sm:items-end gap-2 shrink-0 w-full sm:w-auto">
           <button
-            type="button"
-            onClick={onNewTournament}
+            type="button" onClick={onNewTournament}
             className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-display text-sm font-extrabold tracking-[0.16em] uppercase text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_24px_rgba(245,158,11,0.4)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-4 h-4 shrink-0" />
@@ -242,8 +243,7 @@ function ChampionShowcase({
           </button>
           {champion.isHuman && grandFinalReplay && onSaveGrandFinalReplay && (
             <button
-              type="button"
-              disabled={grandFinalReplaySaved}
+              type="button" disabled={grandFinalReplaySaved}
               onClick={onSaveGrandFinalReplay}
               className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap ${
                 grandFinalReplaySaved
@@ -313,8 +313,7 @@ function CompetitorRow({
     >
       <div className="flex items-center gap-2 min-w-0">
         <span
-          className="w-1.5 h-5 rounded-full shrink-0"
-          style={{
+          className="w-1.5 h-5 rounded-full shrink-0" style={{
             backgroundColor: spec.accentPrimary,
             boxShadow:
               isWinner || isHuman ? `0 0 8px ${spec.accentPrimary}` : undefined,
@@ -327,8 +326,7 @@ function CompetitorRow({
             </span>
             {isHuman && (
               <span
-                className="px-1.5 py-[1px] rounded text-[8.5px] font-black tracking-wider uppercase text-[#0b0709] whitespace-nowrap shrink-0"
-                style={{
+                className="px-1.5 py-[1px] rounded text-[8.5px] font-black tracking-wider uppercase text-[#0b0709] whitespace-nowrap shrink-0" style={{
                   backgroundColor: spec.accentSecondary,
                   boxShadow: `0 0 8px ${spec.accentPrimary}88`,
                 }}
@@ -400,7 +398,7 @@ function BracketMatchCard({
 
   return (
     <div
-      className={`rounded-xl border backdrop-blur-md overflow-hidden transition-all ${
+      className={`rounded-xl border overflow-hidden transition-all ${
         isPlayableHumanMatch
           ? 'bg-[#1a1012]/95 border-amber-300/85 shadow-[0_0_28px_rgba(245,158,11,0.34)]'
           : isNext
@@ -408,7 +406,7 @@ function BracketMatchCard({
             : hasHuman
               ? 'bg-[#150d11]/90 border-amber-300/42'
               : match.completed
-                ? 'bg-[#100a0e]/84 border-amber-100/18'
+                ? 'bg-[#110c12]/92 border-amber-100/18'
                 : 'bg-[#0e080c]/74 border-amber-100/12'
       }`}
       style={
@@ -472,8 +470,7 @@ function BracketMatchCard({
       {isPlayableHumanMatch && onPlay && (
         <div className="p-2 bg-black/55 border-t border-amber-300/30">
           <button
-            type="button"
-            onClick={onPlay}
+            type="button" onClick={onPlay}
             className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shadow-[0_0_18px_rgba(245,158,11,0.32)]"
           >
             <Swords className="w-3.5 h-3.5 shrink-0" />
@@ -485,8 +482,7 @@ function BracketMatchCard({
       {showCpuActions && (
         <div className="p-2 bg-black/50 border-t border-amber-100/14 grid grid-cols-2 gap-1.5">
           <button
-            type="button"
-            onClick={onWatch}
+            type="button" onClick={onWatch}
             className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
               tournamentKind === 'ai'
                 ? 'text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110'
@@ -497,8 +493,7 @@ function BracketMatchCard({
             <span>Watch Live</span>
           </button>
           <button
-            type="button"
-            onClick={onSimulate}
+            type="button" onClick={onSimulate}
             className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200/25 bg-white/5 hover:bg-white/12 text-[11px] font-bold uppercase tracking-wider text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
           >
             <FastForward className="w-3 h-3 text-amber-300 shrink-0" />
@@ -548,7 +543,7 @@ export function TournamentBracketScreen({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2);
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
       renderTitleBackdrop(
         ctx,
         (now - start) / 1000,
@@ -605,12 +600,11 @@ export function TournamentBracketScreen({
       <div className="fixed inset-0 bg-gradient-to-b from-[#09070a]/82 via-[#09070a]/64 to-[#09070a]/92 pointer-events-none" />
 
       {/* Pinned Top Bar */}
-      <header className="relative z-10 shrink-0 w-full bg-[#09070a]/72 backdrop-blur-md border-b border-amber-100/12">
+      <header className="relative z-10 shrink-0 w-full bg-[#09080c]/92 border-b border-amber-100/12">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-xl backdrop-blur-md hover:text-amber-50 hover:bg-black/80 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            type="button" onClick={onBack}
+            className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-xl hover:text-amber-50 hover:bg-black/80 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4 text-amber-300" />
             <span>Back to Modes</span>
@@ -635,13 +629,12 @@ export function TournamentBracketScreen({
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-4">
         {/* Compact Setup / Contestant Info Bar */}
         {isPlayerMode ? (
-          <section className="rounded-xl border border-amber-300/24 bg-[#120b0f]/86 backdrop-blur-md p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <section className="rounded-xl border border-amber-300/24 bg-[#120d13]/93 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-amber-100/80">
               {humanSeed && (
                 <div className="inline-flex items-center gap-2">
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{
+                    className="w-2.5 h-2.5 rounded-full shrink-0" style={{
                       backgroundColor: FIGHTER_SPECS[humanSeed.style].accentPrimary,
                       boxShadow: `0 0 8px ${FIGHTER_SPECS[humanSeed.style].accentPrimary}`,
                     }}
@@ -670,8 +663,7 @@ export function TournamentBracketScreen({
             <div className="flex flex-wrap items-center gap-2">
               {!setupLocked && (
                 <button
-                  type="button"
-                  onClick={onShuffle}
+                  type="button" onClick={onShuffle}
                   className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300/35 bg-amber-500/14 hover:bg-amber-500/25 text-xs font-bold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -679,8 +671,7 @@ export function TournamentBracketScreen({
                 </button>
               )}
               <button
-                type="button"
-                onClick={onNewTournament}
+                type="button" onClick={onNewTournament}
                 className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200/25 bg-white/5 hover:bg-white/12 text-xs font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -689,7 +680,7 @@ export function TournamentBracketScreen({
             </div>
           </section>
         ) : (
-          <section className="rounded-xl border border-amber-100/16 bg-[#120b0f]/86 backdrop-blur-md p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <section className="rounded-xl border border-amber-100/16 bg-[#120d13]/93 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               {/* AI Difficulty */}
               <div className="flex items-center gap-1.5">
@@ -706,8 +697,7 @@ export function TournamentBracketScreen({
                   ).map((opt) => (
                     <button
                       key={opt.id}
-                      type="button"
-                      disabled={setupLocked}
+                      type="button" disabled={setupLocked}
                       onClick={() => onChangeDifficultyPreset(opt.id)}
                       className={`min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
                         tournament.difficultyPreset === opt.id
@@ -735,8 +725,7 @@ export function TournamentBracketScreen({
                   ).map((opt) => (
                     <button
                       key={opt.id}
-                      type="button"
-                      disabled={setupLocked}
+                      type="button" disabled={setupLocked}
                       onClick={() => onChangeRoundFormat(opt.id)}
                       className={`min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
                         tournament.roundFormat === opt.id
@@ -764,8 +753,7 @@ export function TournamentBracketScreen({
                   ).map((opt) => (
                     <button
                       key={opt.id}
-                      type="button"
-                      disabled={setupLocked}
+                      type="button" disabled={setupLocked}
                       onClick={() => onChangeLoadoutPreset(opt.id)}
                       className={`min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
                         tournament.loadoutPreset === opt.id
@@ -783,8 +771,7 @@ export function TournamentBracketScreen({
             <div className="flex items-center gap-2">
               {!setupLocked ? (
                 <button
-                  type="button"
-                  onClick={onShuffle}
+                  type="button" onClick={onShuffle}
                   className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300/35 bg-amber-500/14 hover:bg-amber-500/25 text-xs font-bold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -792,8 +779,7 @@ export function TournamentBracketScreen({
                 </button>
               ) : (
                 <button
-                  type="button"
-                  onClick={onNewTournament}
+                  type="button" onClick={onNewTournament}
                   className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200/25 bg-white/5 hover:bg-white/12 text-xs font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -806,7 +792,7 @@ export function TournamentBracketScreen({
 
         {/* Elimination Banner when Player 1 loses in Player Tournament */}
         {isPlayerMode && tournament.playerEliminatedRound && (
-          <section className="rounded-xl border border-rose-400/55 bg-gradient-to-r from-[#1f0b12]/94 via-[#160a10]/94 to-[#1b0b12]/94 backdrop-blur-md px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_28px_rgba(244,63,94,0.22)]">
+          <section className="rounded-xl border border-rose-400/55 bg-gradient-to-r from-[#1f0b12]/94 via-[#160a10]/94 to-[#1b0b12]/94 px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_28px_rgba(244,63,94,0.22)]">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-lg bg-rose-500/18 border border-rose-400/40 flex items-center justify-center shrink-0">
                 <Skull className="w-5 h-5 text-rose-300" />
@@ -825,8 +811,7 @@ export function TournamentBracketScreen({
             <div className="flex flex-wrap items-center gap-2">
               {!tournament.champion && onSimulateRestOfBracket && (
                 <button
-                  type="button"
-                  onClick={onSimulateRestOfBracket}
+                  type="button" onClick={onSimulateRestOfBracket}
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-amber-300/45 bg-amber-500/18 hover:bg-amber-500/28 text-xs font-bold uppercase tracking-wider text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FastForward className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -834,16 +819,14 @@ export function TournamentBracketScreen({
                 </button>
               )}
               <button
-                type="button"
-                onClick={onNewTournament}
+                type="button" onClick={onNewTournament}
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-display text-xs font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>New Tournament</span>
               </button>
               <button
-                type="button"
-                onClick={onExitToMenu ?? onBack}
+                type="button" onClick={onExitToMenu ?? onBack}
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-amber-100/20 bg-white/5 hover:bg-white/12 text-xs font-semibold text-amber-100/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>Exit to Menu</span>
@@ -869,7 +852,7 @@ export function TournamentBracketScreen({
           !tournament.champion &&
           !tournament.playerEliminatedRound &&
           (playerActiveMatch || pendingRivals.length > 0) && (
-            <section className="rounded-xl border border-amber-300/45 bg-gradient-to-r from-[#1a1014]/92 via-[#150c12]/94 to-[#1a1014]/92 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(245,158,11,0.16)]">
+            <section className="rounded-xl border border-amber-300/45 bg-gradient-to-r from-[#1a1014]/92 via-[#150c12]/94 to-[#1a1014]/92 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(245,158,11,0.16)]">
               {playerActiveMatch && playerActiveMatch.p1 && playerActiveMatch.p2 ? (
                 <>
                   <div className="min-w-0">
@@ -887,8 +870,7 @@ export function TournamentBracketScreen({
                   <div className="flex flex-wrap items-center gap-2">
                     {onPlayMatch && (
                       <button
-                        type="button"
-                        onClick={() => onPlayMatch(playerActiveMatch)}
+                        type="button" onClick={() => onPlayMatch(playerActiveMatch)}
                         className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Swords className="w-4 h-4 shrink-0" />
@@ -897,8 +879,7 @@ export function TournamentBracketScreen({
                     )}
                     {pendingRivals.length > 0 && onSimulateRoundRivals && (
                       <button
-                        type="button"
-                        onClick={onSimulateRoundRivals}
+                        type="button" onClick={onSimulateRoundRivals}
                         className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -920,8 +901,7 @@ export function TournamentBracketScreen({
                   </div>
                   {onSimulateRoundRivals && (
                     <button
-                      type="button"
-                      onClick={onSimulateRoundRivals}
+                      type="button" onClick={onSimulateRoundRivals}
                       className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <FastForward className="w-4 h-4 shrink-0" />
@@ -936,7 +916,7 @@ export function TournamentBracketScreen({
           nextMatch &&
           nextMatch.p1 &&
           nextMatch.p2 && (
-            <section className="rounded-xl border border-amber-300/45 bg-gradient-to-r from-[#1a1014]/92 via-[#150c12]/94 to-[#1a1014]/92 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(245,158,11,0.16)]">
+            <section className="rounded-xl border border-amber-300/45 bg-gradient-to-r from-[#1a1014]/92 via-[#150c12]/94 to-[#1a1014]/92 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(245,158,11,0.16)]">
               <div className="min-w-0">
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
                   Up Next · {nextMatch.label} ·{' '}
@@ -950,16 +930,14 @@ export function TournamentBracketScreen({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  type="button"
-                  onClick={() => onWatchMatch(nextMatch)}
+                  type="button" onClick={() => onWatchMatch(nextMatch)}
                   className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Watch Match Live</span>
                 </button>
                 <button
-                  type="button"
-                  onClick={() => onQuickSimulate(nextMatch)}
+                  type="button" onClick={() => onQuickSimulate(nextMatch)}
                   className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -972,7 +950,7 @@ export function TournamentBracketScreen({
 
         {/* 3-Column Single-Elimination Tournament Tree (Horizontally scrollable on narrow phones) */}
         <section className="w-full dojo-scroll-x [touch-action:pan-x_pan-y] pb-3">
-          <div className="lg:hidden mb-2 text-[11px] font-medium text-amber-200/60 flex items-center justify-between gap-2">
+          <div className=" lg:hidden mb-2 text-[11px] font-medium text-amber-200/60 flex items-center justify-between gap-2">
             <span>Swipe horizontally to pan Quarterfinals → Semifinals → Grand Final</span>
           </div>
           <div className="min-w-[840px] lg:min-w-0 grid grid-cols-3 gap-5 lg:gap-7 items-stretch">
@@ -1050,7 +1028,7 @@ export function TournamentBracketScreen({
 
       {/* Pinned Bottom Tournament Action Bar */}
       {(nextMatch?.p1 && nextMatch?.p2) || tournament.champion ? (
-        <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/88 backdrop-blur-md border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
+        <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/88 border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
           <div className="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
             {isPlayerMode ? (
               playerActiveMatch && playerActiveMatch.p1 && playerActiveMatch.p2 && onPlayMatch ? (
@@ -1066,8 +1044,7 @@ export function TournamentBracketScreen({
                   </div>
                   <div className="w-full sm:w-auto flex items-center gap-2">
                     <button
-                      type="button"
-                      onClick={() => onPlayMatch(playerActiveMatch)}
+                      type="button" onClick={() => onPlayMatch(playerActiveMatch)}
                       className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <Swords className="w-4 h-4 shrink-0" />
@@ -1075,8 +1052,7 @@ export function TournamentBracketScreen({
                     </button>
                     {pendingRivals.length > 0 && onSimulateRoundRivals && (
                       <button
-                        type="button"
-                        onClick={onSimulateRoundRivals}
+                        type="button" onClick={onSimulateRoundRivals}
                         className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -1090,8 +1066,7 @@ export function TournamentBracketScreen({
                 onSimulateRoundRivals ? (
                 <div className="w-full flex justify-center">
                   <button
-                    type="button"
-                    onClick={onSimulateRoundRivals}
+                    type="button" onClick={onSimulateRoundRivals}
                     className="w-full max-w-md min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-display text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <FastForward className="w-4 h-4 shrink-0" />
@@ -1103,16 +1078,14 @@ export function TournamentBracketScreen({
                 onSimulateRestOfBracket ? (
                 <div className="w-full flex flex-wrap justify-center gap-2">
                   <button
-                    type="button"
-                    onClick={onSimulateRestOfBracket}
+                    type="button" onClick={onSimulateRestOfBracket}
                     className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl border border-amber-300/45 bg-amber-500/18 hover:bg-amber-500/28 text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
                     <span>Simulate Rest of Bracket</span>
                   </button>
                   <button
-                    type="button"
-                    onClick={onNewTournament}
+                    type="button" onClick={onNewTournament}
                     className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
@@ -1122,8 +1095,7 @@ export function TournamentBracketScreen({
               ) : (
                 <div className="w-full flex flex-wrap justify-center gap-2">
                   <button
-                    type="button"
-                    onClick={onNewTournament}
+                    type="button" onClick={onNewTournament}
                     className="w-full sm:w-auto min-w-[220px] min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-display text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
@@ -1133,8 +1105,7 @@ export function TournamentBracketScreen({
                     grandFinalReplay &&
                     onSaveGrandFinalReplay && (
                       <button
-                        type="button"
-                        disabled={grandFinalReplaySaved}
+                        type="button" disabled={grandFinalReplaySaved}
                         onClick={onSaveGrandFinalReplay}
                         className={`min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold uppercase tracking-wider transition-colors whitespace-nowrap ${
                           grandFinalReplaySaved
@@ -1170,8 +1141,7 @@ export function TournamentBracketScreen({
                 </div>
                 <div className="w-full sm:w-auto flex items-center gap-2">
                   <button
-                    type="button"
-                    onClick={() => onWatchMatch(nextMatch)}
+                    type="button" onClick={() => onWatchMatch(nextMatch)}
                     className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
@@ -1180,8 +1150,7 @@ export function TournamentBracketScreen({
                     </span>
                   </button>
                   <button
-                    type="button"
-                    onClick={() => onQuickSimulate(nextMatch)}
+                    type="button" onClick={() => onQuickSimulate(nextMatch)}
                     className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -1192,8 +1161,7 @@ export function TournamentBracketScreen({
             ) : (
               <div className="w-full flex justify-center">
                 <button
-                  type="button"
-                  onClick={onNewTournament}
+                  type="button" onClick={onNewTournament}
                   className="w-full max-w-md min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-display text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-4 h-4 shrink-0" />

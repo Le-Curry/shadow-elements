@@ -160,8 +160,7 @@ export function AIInputVisualizer({
     <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
       {/* Live 8-Way Directional Pad */}
       <div
-        className="grid grid-cols-3 grid-rows-3 gap-[3px] shrink-0"
-        aria-label={`${slotLabel} directional pad`}
+        className="grid grid-cols-3 grid-rows-3 gap-[3px] shrink-0" aria-label={`${slotLabel} directional pad`}
       >
         {/* Up-Left diag pip */}
         <div className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] flex items-center justify-center">
@@ -218,8 +217,7 @@ export function AIInputVisualizer({
         {/* Center dot */}
         <div className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] rounded-[4px] bg-black/45 border border-amber-100/10 flex items-center justify-center">
           <span
-            className="w-1.5 h-1.5 rounded-full"
-            style={{
+            className="w-1.5 h-1.5 rounded-full" style={{
               backgroundColor:
                 upActive || downActive || leftActive || rightActive
                   ? accent
@@ -238,8 +236,7 @@ export function AIInputVisualizer({
           style={dirCellStyle(rightActive, isDodgeRight)}
         >
           <ChevronRight
-            className="w-3 h-3 sm:w-3.5 sm:h-3.5"
-            strokeWidth={2.8}
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5" strokeWidth={2.8}
           />
         </div>
 
@@ -304,7 +301,7 @@ export function AIInputVisualizer({
                 : undefined
             }
           >
-            <span className="sm:hidden">{btn.shortLabel}</span>
+            <span className=" sm:hidden">{btn.shortLabel}</span>
             <span className="hidden sm:inline">{btn.label}</span>
           </div>
         ))}
@@ -342,8 +339,7 @@ export function AIInputVisualizer({
             }`}
           >
             <span
-              className="w-1 h-2.5 rounded-full shrink-0"
-              style={{
+              className="w-1 h-2.5 rounded-full shrink-0" style={{
                 backgroundColor: color,
                 boxShadow: isFresh ? `0 0 6px ${color}` : undefined,
               }}
@@ -357,7 +353,7 @@ export function AIInputVisualizer({
 
   return (
     <div
-      className={`pointer-events-none rounded-xl bg-[#0a070c]/80 border backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.55)] ${
+      className={`pointer-events-none rounded-xl bg-[#0e1118]/92 border shadow-[0_8px_24px_rgba(0,0,0,0.55)] ${
         compact ? 'px-2 py-1.5' : 'px-2.5 py-2 sm:px-3 sm:py-2'
       }`}
       style={{borderColor: `${accent}44`}}
@@ -374,8 +370,7 @@ export function AIInputVisualizer({
           }`}
         >
           <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{backgroundColor: accent, boxShadow: `0 0 6px ${accent}`}}
+            className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: accent, boxShadow: `0 0 6px ${accent}`}}
           />
           <span className="font-display text-hud-badge font-bold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate">
             {slotLabel} · {fighterName}
@@ -413,7 +408,7 @@ export function AIInputVisualizer({
       </div>
 
       {/* Compact single-line history ticker on small screens */}
-      <div className="md:hidden mt-1 pt-1 border-t border-amber-100/10 flex items-center gap-1.5 overflow-hidden h-[14px]">
+      <div className=" md:hidden mt-1 pt-1 border-t border-amber-100/10 flex items-center gap-1.5 overflow-hidden h-[14px]">
         {input.history.length === 0 ? (
           <span className="font-mono text-[8px] text-amber-100/25 tracking-wider">
             WAITING FOR INPUT

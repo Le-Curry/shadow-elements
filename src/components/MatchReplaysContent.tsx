@@ -122,16 +122,14 @@ export function MatchReplaysContent({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-display text-modal-row font-extrabold tracking-wide uppercase text-amber-50 inline-flex items-center gap-1.5 whitespace-nowrap">
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{backgroundColor: p1.accentPrimary}}
+                        className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: p1.accentPrimary}}
                       />
                       <span className={p1Won ? 'text-amber-200' : ''}>
                         {p1.name}
                       </span>
                       {p1Won && (
                         <Crown
-                          className="w-3.5 h-3.5 text-amber-300 fill-amber-300/35 shrink-0"
-                          aria-label={`${p1.name} won`}
+                          className="w-3.5 h-3.5 text-amber-300 fill-amber-300/35 shrink-0" aria-label={`${p1.name} won`}
                         />
                       )}
                     </span>
@@ -142,16 +140,14 @@ export function MatchReplaysContent({
 
                     <span className="font-display text-modal-row font-extrabold tracking-wide uppercase text-amber-50 inline-flex items-center gap-1.5 whitespace-nowrap">
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{backgroundColor: p2.accentPrimary}}
+                        className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: p2.accentPrimary}}
                       />
                       <span className={p2Won ? 'text-amber-200' : ''}>
                         {p2.name}
                       </span>
                       {p2Won && (
                         <Crown
-                          className="w-3.5 h-3.5 text-amber-300 fill-amber-300/35 shrink-0"
-                          aria-label={`${p2.name} won`}
+                          className="w-3.5 h-3.5 text-amber-300 fill-amber-300/35 shrink-0" aria-label={`${p2.name} won`}
                         />
                       )}
                     </span>
@@ -194,16 +190,14 @@ export function MatchReplaysContent({
                 {/* Actions */}
                 <div className="flex items-center gap-2 shrink-0">
                   <button
-                    type="button"
-                    onClick={() => onWatchReplay(replay)}
+                    type="button" onClick={() => onWatchReplay(replay)}
                     className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                     <span>Watch Replay</span>
                   </button>
                   <button
-                    type="button"
-                    onClick={() => onDeleteReplay(replay.id)}
+                    type="button" onClick={() => onDeleteReplay(replay.id)}
                     aria-label={`Delete replay ${p1.name} vs ${p2.name}`}
                     className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center px-2.5 py-2 rounded-lg border border-rose-400/25 bg-rose-950/35 text-rose-200/85 hover:text-rose-100 hover:bg-rose-950/65 hover:border-rose-400/50 transition-colors cursor-pointer shrink-0"
                   >

@@ -121,7 +121,7 @@ export function ModeSelectScreen({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2);
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
       renderTitleBackdrop(
         ctx,
         (now - start) / 1000,
@@ -159,12 +159,11 @@ export function ModeSelectScreen({
       <div className="fixed inset-0 bg-[radial-gradient(circle_at_center,rgba(9,7,10,0.42)_0%,rgba(9,7,10,0.14)_60%,rgba(9,7,10,0.68)_100%)] pointer-events-none" />
 
       {/* Pinned Top-Left Back Header */}
-      <header className="relative z-10 shrink-0 w-full bg-[#09070a]/62 backdrop-blur-md border-b border-amber-100/10">
+      <header className="relative z-10 shrink-0 w-full bg-[#09080c]/92 border-b border-amber-100/10">
         <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-3">
           <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-xl backdrop-blur-md hover:text-amber-50 hover:bg-black/80 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap"
+            type="button" onClick={onBack}
+            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-xl hover:text-amber-50 hover:bg-black/80 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4 text-amber-300" />
             <span>Back</span>
@@ -179,24 +178,22 @@ export function ModeSelectScreen({
       <main className="relative z-10 flex-1 min-h-0 dojo-scroll-y px-4 sm:px-6">
         <div className="w-full max-w-3xl lg:max-w-4xl min-h-full mx-auto py-5 sm:py-8 pb-8 sm:pb-12 flex flex-col items-center justify-center">
           <div className="text-center mb-5 sm:mb-7">
-            <h1 className="font-display text-mode-heading font-extrabold tracking-[0.12em] sm:tracking-[0.14em] uppercase text-amber-50 drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]">
+            <h1 className="font-display text-mode-heading font-extrabold tracking-[0.12em] sm:tracking-[0.14em] uppercase text-amber-50">
               Select Mode
             </h1>
             <div className="mt-2.5 mx-auto w-32 sm:w-40 h-[2px] bg-gradient-to-r from-orange-500/0 via-amber-300/80 to-cyan-400/0" />
           </div>
 
           <nav
-            aria-label="Game Modes"
-            className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5 lg:gap-4"
+            aria-label="Game Modes" className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5 lg:gap-4"
           >
             {MODE_CARDS.map((card) => {
               const Icon = card.icon;
               return (
                 <button
                   key={card.id}
-                  type="button"
-                  onClick={() => onSelectMode(card.id)}
-                  className={`group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-[#100a0e]/84 border border-amber-100/16 backdrop-blur-md flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] ${card.accentBorder}`}
+                  type="button" onClick={() => onSelectMode(card.id)}
+                  className={`group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-[#110c12]/92 border border-amber-100/16 flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] ${card.accentBorder}`}
                 >
                   <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                     <div
@@ -220,9 +217,8 @@ export function ModeSelectScreen({
 
             {/* 8-Fighter Playable Player vs. AI Tournament Bracket Card */}
             <button
-              type="button"
-              onClick={onOpenPlayerTournament}
-              className="group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#19100a]/90 to-[#140b10]/90 border border-amber-300/35 backdrop-blur-md flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-amber-300/85 hover:shadow-[0_0_30px_rgba(245,158,11,0.28)]"
+              type="button" onClick={onOpenPlayerTournament}
+              className="group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#19100a]/90 to-[#140b10]/90 border border-amber-300/35 flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-amber-300/85 hover:shadow-[0_0_30px_rgba(245,158,11,0.28)]"
             >
               <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                 <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg border bg-gradient-to-br from-amber-500/28 to-orange-500/20 border-amber-300/50 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
@@ -242,9 +238,8 @@ export function ModeSelectScreen({
 
             {/* 8-Fighter AI vs. AI Tournament Bracket Card */}
             <button
-              type="button"
-              onClick={onOpenTournament}
-              className="group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#140c18]/90 to-[#120b0f]/90 border border-fuchsia-300/28 backdrop-blur-md flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-fuchsia-300/75 hover:shadow-[0_0_30px_rgba(192,38,211,0.25)]"
+              type="button" onClick={onOpenTournament}
+              className="group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#140c18]/90 to-[#120b0f]/90 border border-fuchsia-300/28 flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-fuchsia-300/75 hover:shadow-[0_0_30px_rgba(192,38,211,0.25)]"
             >
               <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                 <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg border bg-gradient-to-br from-violet-500/25 to-fuchsia-500/20 border-fuchsia-300/40 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
