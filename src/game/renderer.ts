@@ -1562,6 +1562,8 @@ export function drawFighterSilhouette(
     isDisarmFlash?: boolean;
     enchantment?: WeaponEnchantment;
     action?: FighterAction;
+    actionTime?: number;
+    actionDuration?: number;
     voidStance?: VoidStance;
     voidStanceFlashTimer?: number;
     isCounterStance?: boolean;
@@ -1582,6 +1584,10 @@ export function drawFighterSilhouette(
   const isEnergized = options?.isEnergized ?? false;
   const isAttackGlow = options?.isAttackGlow ?? false;
   const isSuperFreeze = options?.isSuperFreeze ?? false;
+  const introP =
+    options?.action === 'intro'
+      ? Math.max(0, Math.min(1, (options.actionTime ?? 0) / Math.max(0.01, options.actionDuration ?? 1.8)))
+      : 0;
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -1695,6 +1701,196 @@ export function drawFighterSilhouette(
                     ? voidRim
                     : 'rgba(167, 243, 208, 0.24)';
   ctx.lineWidth = isSuperFreeze ? 2.4 : style === 'void' ? 1.6 : 1.2;
+
+  // Round 1 Silhouette Entrance elemental canvas effects
+  if (options?.action === 'intro' && !options?.tint) {
+    const baseY = FLOOR_Y;
+    const baseX = pose.pelvis.x;
+    ctx.save();
+    ctx.globalAlpha = 1;
+    if (style === 'fire' && introP < 0.78) {
+      const fade = introP < 0.14 ? introP / 0.14 : Math.max(0, 1 - (introP - 0.42) / 0.36);
+      const glow = ctx.createRadialGradient(baseX, baseY - 26, 8, baseX, baseY - 38, 108);
+      glow.addColorStop(0, `rgba(255, 115, 36, ${0.34 * fade})`);
+      glow.addColorStop(0.6, `rgba(234, 88, 12, ${0.14 * fade})`);
+      glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(baseX, baseY - 38, 108, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rising ember swirl arcs
+      ctx.strokeStyle = `rgba(255, 175, 85, ${0.65 * fade})`;
+      ctx.shadowColor = '#f97316';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 3; i++) {
+        const yOff = ((introP * 190 + i * 52) % 150);
+        const w = 44 - yOff * 0.18;
+        ctx.beginPath();
+        ctx.ellipse(baseX, baseY - 12 - yOff, Math.max(12, w), 8, 0, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.stroke();
+      }
+    } else if (style === 'earth' && introP >= 0.27 && introP < 0.68) {
+      const t = (introP - 0.27) / 0.41;
+      const fade = 1 - t;
+      const rx = 28 + t * 145;
+      const ry = 8 + t * 22;
+      ctx.strokeStyle = `rgba(245, 158, 11, ${0.72 * fade})`;
+      ctx.shadowColor = '#d97706';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = Math.max(1.2, 5.2 * fade);
+      ctx.beginPath();
+      ctx.ellipse(baseX, baseY - 2, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(214, 192, 156, ${0.26 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(baseX, baseY - 4, rx * 0.85, ry * 0.72, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'water' && introP < 0.66) {
+      const fade = introP < 0.12 ? introP / 0.12 : Math.max(0, 1 - (introP - 0.36) / 0.3);
+      ctx.strokeStyle = `rgba(34, 211, 238, ${0.62 * fade})`;
+      ctx.shadowColor = '#06b6d4';
+      ctx.shadowBlur = 14;
+      for (let i = 0; i < 3; i++) {
+        const rise = introP * 165;
+        const ry = 10 + i * 3;
+        const y = baseY - 18 - ((rise + i * 44) % 155);
+        const rx = 46 - i * 8 + Math.sin(elapsed * 8 + i) * 5;
+        ctx.lineWidth = 2.8 - i * 0.5;
+        ctx.beginPath();
+        ctx.ellipse(baseX, y, rx, ry, (i - 1) * 0.14 * facing, Math.PI * 0.05, Math.PI * 1.15);
+        ctx.stroke();
+      }
+    } else if (style === 'wind' && introP < 0.62) {
+      const fade = introP < 0.1 ? introP / 0.1 : Math.max(0, 1 - (introP - 0.3) / 0.32);
+      ctx.strokeStyle = `rgba(110, 231, 183, ${0.68 * fade})`;
+      ctx.shadowColor = '#10b981';
+      ctx.shadowBlur = 12;
+      for (let i = 0; i < 5; i++) {
+        const y = baseY - 26 - i * 28;
+        const shift = ((introP * 240 + i * 38) % 160) - 90;
+        const x1 = baseX + (shift - 65) * facing;
+        const x2 = baseX + (shift + 55) * facing;
+        ctx.lineWidth = i % 2 === 0 ? 2.6 : 1.7;
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.quadraticCurveTo((x1 + x2) * 0.5, y - 8 + (i % 2) * 16, x2, y);
+        ctx.stroke();
+      }
+    } else if (style === 'lightning') {
+      if (introP < 0.36) {
+        const t = introP / 0.36;
+        const fade = t < 0.18 ? t / 0.18 : Math.max(0, 1 - (t - 0.18) / 0.82);
+        const flash = ctx.createLinearGradient(baseX, baseY - 420, baseX, baseY);
+        flash.addColorStop(0, `rgba(167, 139, 250, ${0.1 * fade})`);
+        flash.addColorStop(0.55, `rgba(196, 181, 253, ${0.42 * fade})`);
+        flash.addColorStop(1, `rgba(224, 242, 254, ${0.58 * fade})`);
+        ctx.fillStyle = flash;
+        ctx.fillRect(baseX - 38 * fade, baseY - 420, 76 * fade, 420);
+
+        ctx.strokeStyle = `rgba(245, 243, 255, ${0.95 * fade})`;
+        ctx.shadowColor = '#8b5cf6';
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 5.5 * fade + 1.5;
+        ctx.beginPath();
+        ctx.moveTo(baseX - 18 * facing, baseY - 430);
+        const segs = 8;
+        for (let s = 1; s < segs; s++) {
+          const sy = baseY - 430 + (430 * s) / segs;
+          const jitter = Math.sin(s * 17.3 + Math.floor(introP * 26) * 3.1) * 26;
+          ctx.lineTo(baseX + jitter, sy);
+        }
+        ctx.lineTo(baseX, baseY - 2);
+        ctx.stroke();
+      }
+      if (introP >= 0.65 && introP < 0.9) {
+        const t = (introP - 0.65) / 0.25;
+        const fade = 1 - t;
+        const sx = baseX + 28 * facing;
+        ctx.strokeStyle = `rgba(196, 181, 253, ${0.85 * fade})`;
+        ctx.shadowColor = '#a855f7';
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 2.4 * fade + 0.8;
+        ctx.beginPath();
+        ctx.ellipse(sx, baseY - 2, 16 + t * 52, 5 + t * 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (style === 'ice' && introP < 0.78) {
+      const fade = introP < 0.1 ? introP / 0.1 : Math.max(0, 1 - (introP - 0.45) / 0.33);
+      const trailLen = 175 * Math.min(1, introP * 2.1);
+      const startX = baseX - trailLen * facing;
+      const grad = ctx.createLinearGradient(startX, baseY, baseX + 18 * facing, baseY);
+      grad.addColorStop(0, 'rgba(125, 211, 252, 0)');
+      grad.addColorStop(0.7, `rgba(186, 230, 253, ${0.52 * fade})`);
+      grad.addColorStop(1, `rgba(224, 242, 254, ${0.78 * fade})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(Math.min(startX, baseX), baseY - 7, Math.abs(baseX - startX) + 14, 7);
+
+      // Shimmering frost diamond shards
+      ctx.fillStyle = `rgba(224, 242, 254, ${0.78 * fade})`;
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 10;
+      for (let i = 0; i < 6; i++) {
+        const cx = baseX - (18 + i * 24) * facing;
+        const cy = baseY - 5 - (i % 3) * 7;
+        const sz = 4.5 - i * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - sz);
+        ctx.lineTo(cx + sz * 0.65, cy);
+        ctx.lineTo(cx, cy + sz);
+        ctx.lineTo(cx - sz * 0.65, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (style === 'light' && introP < 0.9) {
+      const fade = introP < 0.14 ? introP / 0.14 : Math.max(0, 1 - (introP - 0.56) / 0.34);
+      const beamGrad = ctx.createLinearGradient(baseX - 30 * facing, baseY - 410, baseX, baseY);
+      beamGrad.addColorStop(0, `rgba(254, 249, 195, ${0.06 * fade})`);
+      beamGrad.addColorStop(0.45, `rgba(254, 240, 138, ${0.24 * fade})`);
+      beamGrad.addColorStop(1, `rgba(250, 204, 21, ${0.34 * fade})`);
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(baseX - 58 * facing - 36, baseY - 410);
+      ctx.lineTo(baseX - 58 * facing + 36, baseY - 410);
+      ctx.lineTo(baseX + 76, baseY);
+      ctx.lineTo(baseX - 76, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(254, 240, 138, ${0.35 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(baseX, baseY - 2, 74, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'void' && introP < 0.72) {
+      const fade = introP < 0.12 ? introP / 0.12 : Math.max(0, 1 - (introP - 0.44) / 0.28);
+      const riftY = baseY - 236;
+      const openScale = introP < 0.18 ? 0.35 + (introP / 0.18) * 0.65 : Math.max(0.15, fade);
+      const rx = 68 * openScale;
+      const ry = 22 * openScale;
+
+      const outer = ctx.createRadialGradient(baseX, riftY, rx * 0.18, baseX, riftY, rx * 1.45);
+      outer.addColorStop(0, `rgba(12, 4, 24, ${0.94 * fade})`);
+      outer.addColorStop(0.55, `rgba(147, 51, 234, ${0.42 * fade})`);
+      outer.addColorStop(1, 'rgba(88, 28, 135, 0)');
+      ctx.fillStyle = outer;
+      ctx.beginPath();
+      ctx.ellipse(baseX, riftY, rx * 1.45, ry * 1.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(6, 2, 14, ${0.96 * fade})`;
+      ctx.strokeStyle = `rgba(232, 121, 249, ${0.88 * fade})`;
+      ctx.shadowColor = '#c026d3';
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.ellipse(baseX, riftY, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // Victory Pose background elemental halos (Kage Eclipse & Sora Temple Halo)
   if (options?.action === 'victory' && !options?.tint) {
@@ -2060,16 +2256,18 @@ export function drawFighterSilhouette(
     ctx.fill();
   }
 
-  // 6. Glowing elemental eye (piercing crimson flare for Kazan during Super Freeze)
+  // 6. Glowing elemental eye (crimson flare for Kazan during Super Freeze, magenta flare for Kage intro)
   if (!options?.tint && options?.action !== 'ko') {
     ctx.save();
     const fireFreezeEye = isSuperFreeze && style === 'fire';
-    ctx.fillStyle = fireFreezeEye ? '#ff2a1f' : spec.eyeColor;
-    ctx.shadowColor = fireFreezeEye ? '#ff3b1f' : spec.accentPrimary;
-    ctx.shadowBlur = isSuperFreeze ? 22 : 11;
+    const kageIntroEye =
+      options?.action === 'intro' && style === 'void' && introP >= 0.56 && introP <= 0.94;
+    ctx.fillStyle = fireFreezeEye ? '#ff2a1f' : kageIntroEye ? '#e879f9' : spec.eyeColor;
+    ctx.shadowColor = fireFreezeEye ? '#ff3b1f' : kageIntroEye ? '#d946ef' : spec.accentPrimary;
+    ctx.shadowBlur = kageIntroEye ? 24 : isSuperFreeze ? 22 : 11;
     const eyeX = pose.head.x + 7.5 * facing;
     const eyeY = pose.head.y - 1.5;
-    const eyeScale = fireFreezeEye ? 1.38 : 1;
+    const eyeScale = kageIntroEye ? 1.45 : fireFreezeEye ? 1.38 : 1;
     ctx.beginPath();
     ctx.moveTo(eyeX - 3.5 * facing * eyeScale, eyeY - 1.2 * eyeScale);
     ctx.lineTo(eyeX + 4.8 * facing * eyeScale, eyeY - 2.9 * eyeScale);
@@ -2079,11 +2277,21 @@ export function drawFighterSilhouette(
     ctx.restore();
   }
 
-  // 7. Kazan Victory Scabbard + Front Weapon
-  if (style === 'fire' && options?.action === 'victory' && !options?.tint && !options?.isDisarmed) {
+  // 7. Kazan Victory / Intro Scabbard + Front Weapon
+  const showKazanIntroScabbard =
+    style === 'fire' && options?.action === 'intro' && introP < 0.78;
+  if (
+    style === 'fire' &&
+    (options?.action === 'victory' || showKazanIntroScabbard) &&
+    !options?.tint &&
+    !options?.isDisarmed
+  ) {
     const sayaMouth = {x: pose.pelvis.x + 8 * facing, y: pose.pelvis.y - 4};
     const sayaTip = {x: sayaMouth.x - 74 * facing, y: sayaMouth.y + 32};
+    const scabbardAlpha =
+      showKazanIntroScabbard && introP > 0.62 ? Math.max(0, 1 - (introP - 0.62) / 0.16) : 1;
     ctx.save();
+    ctx.globalAlpha = alpha * scabbardAlpha;
     ctx.strokeStyle = '#070609';
     ctx.lineWidth = 6.2;
     ctx.lineCap = 'round';
@@ -2103,6 +2311,22 @@ export function drawFighterSilhouette(
 
   if (!options?.tint && !options?.isDisarmed) {
     drawWeapon(ctx, style, pose, facing, elapsed, isEnergized, isAttackGlow);
+    // Brief flame edge glow along Kazan's katana during Round 1 draw
+    if (style === 'fire' && options?.action === 'intro' && introP >= 0.36 && introP <= 0.74) {
+      const fAlpha = Math.sin(((introP - 0.36) / 0.38) * Math.PI);
+      ctx.save();
+      ctx.globalAlpha = alpha * fAlpha * 0.9;
+      ctx.strokeStyle = '#fde047';
+      ctx.shadowColor = '#f97316';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pose.weaponBase.x, pose.weaponBase.y);
+      ctx.lineTo(pose.weaponTip.x, pose.weaponTip.y);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // 8. Front arm
@@ -2425,17 +2649,43 @@ function renderSingleFighter(
     action === 'knockdown' ? f.knockdownPhase : 'none',
     (f.knockdownRollDir * f.facing) as -1 | 1,
   );
+  const introNorm =
+    action === 'intro' ? Math.max(0, Math.min(1, actionTime / Math.max(0.01, actionDuration))) : 1;
+  const introAlpha =
+    action !== 'intro'
+      ? 1
+      : f.style === 'wind'
+        ? Math.min(1, introNorm / 0.25)
+        : f.style === 'lightning'
+          ? introNorm < 0.06
+            ? 0
+            : 1
+          : f.style === 'void'
+            ? Math.min(1, introNorm / 0.22)
+            : f.style === 'water'
+              ? Math.min(1, 0.15 + (introNorm / 0.2) * 0.85)
+              : 1;
+  const introGlow =
+    action === 'intro' &&
+    ((f.style === 'fire' && introNorm >= 0.38 && introNorm <= 0.72) ||
+      (f.style === 'lightning' &&
+        ((introNorm >= 0.06 && introNorm <= 0.32) || (introNorm >= 0.65 && introNorm <= 0.84))) ||
+      (f.style === 'water' && introNorm >= 0.72 && introNorm <= 0.88));
+
   drawFighterSilhouette(ctx, f.style, pose, f.facing, animElapsed, {
     alpha: isSuperFreezeActor
       ? 1
-      : f.voidPhaseTimer > 0
-        ? 0.36
-        : f.invulnTimer > 0
-          ? 0.58
-          : 1,
+      : action === 'intro'
+        ? introAlpha
+        : f.voidPhaseTimer > 0
+          ? 0.36
+          : f.invulnTimer > 0
+            ? 0.58
+            : 1,
     isEnergized: f.energy >= f.maxEnergy || Boolean(isSuperFreezeActor),
     isAttackGlow:
       Boolean(isSuperFreezeActor) ||
+      introGlow ||
       f.attackPhase === 'active' ||
       f.attackPhase === 'windup' ||
       f.action === 'surge' ||
@@ -2449,6 +2699,8 @@ function renderSingleFighter(
     isDisarmFlash: !isSuperFreezeActor && f.disarmFlashTimer > 0,
     enchantment: f.enchantment,
     action,
+    actionTime,
+    actionDuration,
     voidStance: f.voidStance,
     voidStanceFlashTimer: f.voidStanceFlashTimer,
     isCounterStance: !isSuperFreezeActor && f.counterStanceTimer > 0,
@@ -3020,25 +3272,43 @@ function drawSuperFreezeScreenOverlay(
   ctx.stroke();
 
   // Subtle fighter subtitle
-  const playerLabel = actor.id === 'p1' ? 'PLAYER 1' : state.mode === 'local_pvp' ? 'PLAYER 2' : spec.title.toUpperCase();
+  const playerLabel =
+    state.mode === 'ai_vs_ai'
+      ? actor.id === 'p1'
+        ? 'AI 1'
+        : 'AI 2'
+      : actor.id === 'p1'
+        ? 'PLAYER 1'
+        : state.mode === 'local_pvp'
+          ? 'PLAYER 2'
+          : spec.title.toUpperCase();
   ctx.shadowBlur = 8;
   ctx.font = '700 12px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = callout.secondary;
-  ctx.fillText(`${spec.name.toUpperCase()}  •  ${playerLabel}  •  ELEMENTAL SURGE`, 0, -10);
+  ctx.fillText(
+    `${spec.name.toUpperCase()}  •  ${playerLabel}  •  ELEMENTAL SURGE`,
+    0,
+    -10,
+    520,
+  );
 
-  // Main cut-in Surge Callout
+  // Main cut-in Surge Callout (maxWidth prevents clipping on any viewport)
   ctx.font = '900 32px "Cinzel", Georgia, serif';
   ctx.shadowColor = callout.glow;
   ctx.shadowBlur = 20;
   ctx.fillStyle = '#050307';
-  ctx.fillText(callout.text, 2, 21);
+  ctx.fillText(callout.text, 2, 21, 520);
   ctx.fillStyle = callout.secondary;
-  ctx.fillText(callout.text, 0, 19);
+  ctx.fillText(callout.text, 0, 19, 520);
   ctx.restore();
 }
 
-export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState) {
+export function renderGameFrame(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  textScale = 1,
+) {
   const sf = state.superFreeze;
   const worldElapsed = sf ? state.stageElapsed : state.elapsed;
 
@@ -3585,17 +3855,21 @@ export function renderGameFrame(ctx: CanvasRenderingContext2D, state: GameState)
     ctx.restore();
   });
 
-  // Floating damage numbers
+  // Floating damage & combat callout numbers (viewport-aware scale + edge clamping)
+  const clampedTextScale = Math.max(0.95, Math.min(1.24, textScale));
   state.floatingTexts.forEach((ft) => {
     const t = ft.life / ft.maxLife;
+    const fontSize = Math.round(22 * ft.scale * clampedTextScale);
+    const drawX = Math.max(92, Math.min(ARENA_WIDTH - 92, ft.x));
+    const drawY = Math.max(76, ft.y);
     ctx.save();
     ctx.globalAlpha = Math.min(1, t * 2);
-    ctx.font = `700 ${Math.round(22 * ft.scale)}px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#070508';
-    ctx.fillText(ft.text, ft.x + 2, ft.y + 2);
+    ctx.fillText(ft.text, drawX + 2, drawY + 2, 340);
     ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.fillText(ft.text, drawX, drawY, 340);
     ctx.restore();
   });
 
@@ -3672,6 +3946,7 @@ export function renderFighterPreview(
   elapsed: number,
   width: number,
   height: number,
+  action: 'idle' | 'victory' = 'idle',
 ) {
   ctx.clearRect(0, 0, width, height);
 
@@ -3723,19 +3998,23 @@ export function renderFighterPreview(
   ctx.fillStyle = 'rgba(255, 195, 120, 0.2)';
   ctx.fillRect(24, floorY, width - 48, 1.5);
 
+  const isVictory = action === 'victory';
+  const actionTimer = isVictory ? elapsed % 3.2 : 0;
+  const actionProgress = isVictory ? Math.min(1, actionTimer / 0.85) : 0;
+
   const pose = solveWorldPose(
     width * 0.48,
     floorY,
     1,
     style,
-    'idle',
-    0,
-    0,
+    action,
+    actionTimer,
+    actionProgress,
     elapsed,
   );
   drawFighterSilhouette(ctx, style, pose, 1, elapsed, {
     isEnergized: true,
-    action: 'idle',
+    action,
   });
 }
 

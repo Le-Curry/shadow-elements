@@ -230,12 +230,12 @@ function LiveComboMeter({
           }`}
         >
           <span
-            className={`inline-flex items-center px-1.5 py-0.5 rounded-xs border font-display text-[9px] sm:text-[10px] font-extrabold tracking-[0.2em] uppercase ${rankStyle.rankBadge}`}
+            className={`inline-flex items-center px-1.5 py-0.5 rounded-xs border font-display text-combo-meta font-extrabold tracking-[0.18em] uppercase whitespace-nowrap ${rankStyle.rankBadge}`}
           >
             {rank}
           </span>
           <span
-            className={`text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider truncate max-w-[84px] sm:max-w-[120px] ${elementTheme.fighterTint}`}
+            className={`text-combo-meta font-semibold uppercase tracking-wider truncate max-w-[90px] sm:max-w-[130px] ${elementTheme.fighterTint}`}
           >
             {fighterLabel}
           </span>
@@ -244,9 +244,7 @@ function LiveComboMeter({
         {/* Animated Hit Counter */}
         <div
           key={tracker.hitPulseId}
-          className={`animate-combo-pop mt-1 font-display ${
-            isCompact ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-3xl'
-          } leading-none font-black tracking-wide ${rankStyle.hitColor} drop-shadow-[0_2px_10px_rgba(245,158,11,0.35)]`}
+          className={`animate-combo-pop mt-1 font-display text-combo-hits font-black tracking-wide whitespace-nowrap ${rankStyle.hitColor} drop-shadow-[0_2px_10px_rgba(245,158,11,0.35)]`}
         >
           {tracker.hits} HITS!
         </div>
@@ -261,12 +259,12 @@ function LiveComboMeter({
 
         {/* Total Damage, Latest Hit & Live Scaling Readout */}
         <div
-          className={`mt-1.5 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono-tabular ${
+          className={`mt-1.5 flex items-center justify-between gap-2 text-combo-meta font-mono-tabular ${
             align === 'right' ? 'flex-row-reverse' : ''
           }`}
         >
           <div
-            className={`flex items-baseline gap-1.5 ${
+            className={`flex items-baseline gap-1.5 whitespace-nowrap ${
               align === 'right' ? 'flex-row-reverse' : ''
             }`}
           >
@@ -543,6 +541,7 @@ export function MatchHUD({
 }: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
   const isLocalPvP = hud.mode === 'local_pvp';
+  const isAiVsAi = hud.mode === 'ai_vs_ai';
   const isSurvival = hud.mode === 'survival';
   const kb = keybinds ?? DEFAULT_KEYBINDS;
   const p1SurgeKey = formatKeyCode(isLocalPvP ? kb.p1.surge : kb.single.surge);
@@ -594,15 +593,19 @@ export function MatchHUD({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-display text-xs sm:text-sm font-extrabold tracking-wider uppercase text-amber-50 truncate">
-                  {isLocalPvP ? `P1 — ${hud.p1.name}` : hud.p1.name}
+                <span className="font-display text-hud-name font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate">
+                  {isLocalPvP
+                    ? `P1 — ${hud.p1.name}`
+                    : isAiVsAi
+                      ? `AI 1 — ${hud.p1.name}`
+                      : hud.p1.name}
                 </span>
-                <span className="hidden sm:inline text-[11px] text-amber-200/65 whitespace-nowrap">
+                <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {p1Spec.weaponName}
                 </span>
               </div>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <span className="font-mono-tabular text-xs font-semibold text-amber-100/85">
+              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/85 whitespace-nowrap">
                   {Math.ceil(hud.p1.hp)}/{hud.p1.maxHp}
                 </span>
                 {!isTraining && (
@@ -643,7 +646,9 @@ export function MatchHUD({
                 }`}
               >
                 {p1SurgeReady
-                  ? `${p1Spec.surgeName} Ready (${p1SurgeKey})`
+                  ? isAiVsAi
+                    ? 'Surge Ready'
+                    : `${p1Spec.surgeName} Ready (${p1SurgeKey})`
                   : `${Math.floor(p1EnergyPct)}%`}
               </span>
             </div>
@@ -654,6 +659,24 @@ export function MatchHUD({
                 ironWillCooldown={hud.p1.ironWillCooldown}
                 align="left"
               />
+              {isAiVsAi &&
+                (() => {
+                  const badge = AI_DIFFICULTY_BADGES[hud.ai1DifficultyLevel];
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-semibold tracking-wide whitespace-nowrap ${badge.border} ${badge.text}`}
+                    >
+                      {hud.ai1DifficultyLevel === 'grandmaster' ? (
+                        <Crown className="w-3 h-3 shrink-0" />
+                      ) : hud.ai1DifficultyLevel === 'master' ? (
+                        <Swords className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Shield className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{badge.label}</span>
+                    </span>
+                  );
+                })()}
               {hud.p1.isDisarmed && (
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm border border-rose-400/55 bg-rose-950/75 text-rose-200 text-[10px] font-bold tracking-wider uppercase whitespace-nowrap">
                   <span>DISARMED</span>
@@ -733,10 +756,10 @@ export function MatchHUD({
           {/* Center Timer & Round / Stage / Survival Streak / Training Badge */}
           {isTraining ? (
             <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-black/65 border border-amber-200/20 rounded-lg backdrop-blur-sm shadow-lg min-w-[70px] sm:min-w-[100px]">
-              <span className="text-[9px] sm:text-[10px] font-semibold tracking-widest uppercase text-amber-300/85">
+              <span className="text-hud-badge font-semibold tracking-widest uppercase text-amber-300/85 whitespace-nowrap">
                 Dojo
               </span>
-              <span className="font-display text-[11px] sm:text-sm font-bold tracking-wider uppercase text-amber-50">
+              <span className="font-display text-hud-name font-bold tracking-wider uppercase text-amber-50 whitespace-nowrap">
                 Training
               </span>
             </div>
@@ -751,7 +774,7 @@ export function MatchHUD({
               }`}
             >
               <span
-                className={`text-[9px] sm:text-[10px] font-semibold tracking-widest uppercase whitespace-nowrap ${
+                className={`text-hud-badge font-semibold tracking-widest uppercase whitespace-nowrap ${
                   hud.isBossMatch
                     ? 'text-fuchsia-300/90'
                     : isSurvival
@@ -766,7 +789,7 @@ export function MatchHUD({
                     : `Round ${hud.roundNumber}`}
               </span>
               <span
-                className={`font-mono-tabular text-xl sm:text-3xl font-bold leading-tight ${
+                className={`font-mono-tabular text-hud-timer font-bold whitespace-nowrap ${
                   hud.roundTimer <= 10 ? 'text-orange-400' : 'text-amber-50'
                 }`}
               >
@@ -780,13 +803,17 @@ export function MatchHUD({
             <div className="flex items-center justify-between gap-2 flex-row-reverse">
               <div className="flex items-center gap-2 flex-row-reverse min-w-0">
                 <span
-                  className={`font-display text-xs sm:text-sm font-extrabold tracking-wider uppercase truncate ${
+                  className={`font-display text-hud-name font-extrabold tracking-wider uppercase whitespace-nowrap truncate ${
                     hud.p2.isBoss ? 'text-fuchsia-200' : 'text-amber-50'
                   }`}
                 >
-                  {isLocalPvP ? `P2 — ${hud.p2.name}` : hud.p2.name}
+                  {isLocalPvP
+                    ? `P2 — ${hud.p2.name}`
+                    : isAiVsAi
+                      ? `AI 2 — ${hud.p2.name}`
+                      : hud.p2.name}
                 </span>
-                <span className="hidden sm:inline text-[11px] text-amber-200/65 whitespace-nowrap">
+                <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {isTraining
                     ? `Dummy · ${p2Spec.weaponName}`
                     : hud.p2.isBoss
@@ -794,8 +821,8 @@ export function MatchHUD({
                       : p2Spec.weaponName}
                 </span>
               </div>
-              <div className="flex items-center gap-2.5 flex-row-reverse shrink-0">
-                <span className="font-mono-tabular text-xs font-semibold text-amber-100/85">
+              <div className="flex items-center gap-2 sm:gap-2.5 flex-row-reverse shrink-0">
+                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/85 whitespace-nowrap">
                   {Math.ceil(hud.p2.hp)}/{hud.p2.maxHp}
                 </span>
                 {!isTraining && (
@@ -933,16 +960,21 @@ export function MatchHUD({
               )}
               {(hud.mode === 'versus' ||
                 hud.mode === 'arcade' ||
-                hud.mode === 'survival') &&
+                hud.mode === 'survival' ||
+                hud.mode === 'ai_vs_ai') &&
                 (() => {
-                  const badge = AI_DIFFICULTY_BADGES[hud.aiDifficultyLevel];
+                  const diff =
+                    hud.mode === 'ai_vs_ai'
+                      ? hud.ai2DifficultyLevel
+                      : hud.aiDifficultyLevel;
+                  const badge = AI_DIFFICULTY_BADGES[diff];
                   return (
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-semibold tracking-wide whitespace-nowrap ${badge.border} ${badge.text}`}
                     >
-                      {hud.aiDifficultyLevel === 'grandmaster' ? (
+                      {diff === 'grandmaster' ? (
                         <Crown className="w-3 h-3 shrink-0" />
-                      ) : hud.aiDifficultyLevel === 'master' ? (
+                      ) : diff === 'master' ? (
                         <Swords className="w-3 h-3 shrink-0" />
                       ) : (
                         <Shield className="w-3 h-3 shrink-0" />

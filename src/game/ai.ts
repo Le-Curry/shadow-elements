@@ -1,5 +1,11 @@
 import {FIGHTER_SPECS, FLOOR_Y, GRAPPLE_SPECS} from './constants';
-import {AIState, Fighter, GameState, InputState} from './types';
+import {
+  AIDifficultyLevel,
+  AIState,
+  Fighter,
+  GameState,
+  InputState,
+} from './types';
 
 export function createInitialAIState(): AIState {
   return {
@@ -23,8 +29,10 @@ export function computeAIInput(
   aiFighter: Fighter,
   player: Fighter,
   dt: number,
+  aiStateOverride?: AIState,
+  difficultyLevelOverride?: AIDifficultyLevel,
 ): InputState {
-  const ai = state.ai;
+  const ai = aiStateOverride ?? state.ai;
   const input: InputState = {
     left: false,
     right: false,
@@ -121,11 +129,19 @@ export function computeAIInput(
   ai.reactionCooldown -= dt;
 
   const level =
-    state.mode === 'training' ? 'master' : state.aiDifficultyLevel;
+    difficultyLevelOverride ??
+    (state.mode === 'training' ? 'master' : state.aiDifficultyLevel);
   const isNovice = level === 'novice';
   const isGrandmaster = level === 'grandmaster';
 
-  const diff = Math.max(1, Math.min(5, state.aiDifficulty));
+  const diff =
+    difficultyLevelOverride !== undefined
+      ? level === 'novice'
+        ? 1
+        : level === 'grandmaster'
+          ? 4
+          : 2
+      : Math.max(1, Math.min(5, state.aiDifficulty));
   const isBoss = aiFighter.isBoss || diff >= 5;
   const diffScale = (diff - 1) / 4; // 0.0 (Stage 1) -> 1.0 (Stage 5 Boss)
 

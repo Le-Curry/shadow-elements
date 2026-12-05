@@ -19,6 +19,9 @@ export function createDefaultStats(): PlayerStats {
     bestSurvivalStreak: 0,
     arcadeClears: [],
     grandmasterArcadeClears: [],
+    tournamentWins: 0,
+    tournamentClears: [],
+    grandmasterTournamentClears: [],
   };
 }
 
@@ -51,6 +54,11 @@ function sanitizeStats(raw: unknown): PlayerStats {
     bestSurvivalStreak: toCount(obj.bestSurvivalStreak),
     arcadeClears: sanitizeStylesList(obj.arcadeClears),
     grandmasterArcadeClears: sanitizeStylesList(obj.grandmasterArcadeClears),
+    tournamentWins: toCount(obj.tournamentWins),
+    tournamentClears: sanitizeStylesList(obj.tournamentClears),
+    grandmasterTournamentClears: sanitizeStylesList(
+      obj.grandmasterTournamentClears,
+    ),
   };
 }
 
@@ -120,6 +128,30 @@ export function recordArcadeClearStat(
       isGrandmaster && !hasGrandmasterClear
         ? [...current.grandmasterArcadeClears, style]
         : current.grandmasterArcadeClears,
+  };
+  return saveStats(next);
+}
+
+export function recordTournamentWinStat(
+  current: PlayerStats,
+  style: PlayableElementStyle,
+  difficultyLevel: AIDifficultyLevel = 'master',
+): PlayerStats {
+  const hasClear = current.tournamentClears.includes(style);
+  const isGrandmaster = difficultyLevel === 'grandmaster';
+  const hasGrandmasterClear =
+    current.grandmasterTournamentClears.includes(style);
+
+  const next: PlayerStats = {
+    ...current,
+    tournamentWins: current.tournamentWins + 1,
+    tournamentClears: hasClear
+      ? current.tournamentClears
+      : [...current.tournamentClears, style],
+    grandmasterTournamentClears:
+      isGrandmaster && !hasGrandmasterClear
+        ? [...current.grandmasterTournamentClears, style]
+        : current.grandmasterTournamentClears,
   };
   return saveStats(next);
 }

@@ -8,7 +8,10 @@ import {ArcadeChampion} from './components/ArcadeChampion';
 import {FighterSelect, OpponentChoice} from './components/FighterSelect';
 import {GauntletLadder} from './components/GauntletLadder';
 import {MatchArena} from './components/MatchArena';
+import {ModeSelectScreen} from './components/ModeSelectScreen';
+import {SettingsTabId} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
+import {TournamentBracketScreen} from './components/TournamentBracketScreen';
 import {
   loadTouchUiPreference,
   saveTouchUiPreference,
@@ -30,15 +33,39 @@ import {
   KeybindConfig,
   loadComboHudMode,
   loadKeybinds,
+  loadShowAiInputDisplay,
   saveComboHudMode,
   saveKeybinds,
+  saveShowAiInputDisplay,
 } from './game/keybinds';
+import {
+  deleteReplayFromStorage,
+  loadReplays,
+  SavedReplay,
+  saveReplayToStorage,
+} from './game/replay';
 import {
   applyMatchStatDeltas,
   loadStats,
   recordArcadeClearStat,
+  recordTournamentWinStat,
   resetAllStats,
 } from './game/stats';
+import {
+  createPlayerTournamentState,
+  createTournamentState,
+  isHumanMatch,
+  quickSimulateTournamentMatch,
+  recordTournamentMatchResult,
+  simulateRemainingTournament,
+  simulateRivalMatchesInRound,
+  TournamentDifficultyPreset,
+  TournamentKind,
+  TournamentLoadoutPreset,
+  TournamentMatchNode,
+  TournamentRoundFormat,
+  TournamentState,
+} from './game/tournament';
 import {
   AIDifficultyLevel,
   ArcadeRunState,
@@ -117,7 +144,9 @@ function buildArcadeStages(playerStyle: PlayableElementStyle): ArcadeStage[] {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<'title' | 'select' | 'match'>('title');
+  const [screen, setScreen] = useState<
+    'title' | 'modes' | 'select' | 'tournament' | 'match'
+  >('title');
   const [matchMode, setMatchMode] = useState<MatchMode>('versus');
   const [playerStyle, setPlayerStyle] = useState<PlayableElementStyle>('fire');
   const [playerEnchantment, setPlayerEnchantment] =
@@ -147,6 +176,11 @@ export default function App() {
   const [roundFormat, setRoundFormat] = useState<RoundFormat>(3);
   const [aiDifficultyLevel, setAiDifficultyLevel] =
     useState<AIDifficultyLevel>('master');
+  const [ai1DifficultyLevel, setAi1DifficultyLevel] =
+    useState<AIDifficultyLevel>('master');
+  const [ai2DifficultyLevel, setAi2DifficultyLevel] =
+    useState<AIDifficultyLevel>('master');
+  const [spectatorMatchKey, setSpectatorMatchKey] = useState(0);
   const [activeOpponentStyle, setActiveOpponentStyle] =
     useState<PlayableElementStyle>('water');
   const [arcadeRun, setArcadeRun] = useState<ArcadeRunState | null>(null);
@@ -163,6 +197,30 @@ export default function App() {
   const [comboHudMode, setComboHudMode] = useState<ComboHudMode>(() =>
     loadComboHudMode(),
   );
+  const [showAiInputDisplay, setShowAiInputDisplay] = useState<boolean>(() =>
+    loadShowAiInputDisplay(),
+  );
+  const [replays, setReplays] = useState<SavedReplay[]>(() => loadReplays());
+  const [activeReplay, setActiveReplay] = useState<SavedReplay | null>(null);
+  const [autoOpenSettingsTab, setAutoOpenSettingsTab] =
+    useState<SettingsTabId | null>(null);
+  const [tournament, setTournament] = useState<TournamentState>(() =>
+    createTournamentState(),
+  );
+  const [playerTournament, setPlayerTournament] =
+    useState<TournamentState | null>(null);
+  const [activeTournamentKind, setActiveTournamentKind] =
+    useState<TournamentKind>('ai');
+  const [tournamentSetupActive, setTournamentSetupActive] = useState(false);
+  const [tournamentRoundFormat, setTournamentRoundFormat] =
+    useState<TournamentRoundFormat>(3);
+  const [grandFinalReplay, setGrandFinalReplay] = useState<SavedReplay | null>(
+    null,
+  );
+  const [grandFinalReplaySaved, setGrandFinalReplaySaved] = useState(false);
+  const [activeTournamentMatchId, setActiveTournamentMatchId] = useState<
+    string | null
+  >(null);
 
   const handleUpdateKeybinds = useCallback((next: KeybindConfig) => {
     saveKeybinds(next);
@@ -179,6 +237,11 @@ export default function App() {
     setComboHudMode(next);
   }, []);
 
+  const handleChangeShowAiInputDisplay = useCallback((enabled: boolean) => {
+    saveShowAiInputDisplay(enabled);
+    setShowAiInputDisplay(enabled);
+  }, []);
+
   const handleSelectModeFromTitle = useCallback(
     (mode: MatchMode) => {
       sound.unlock();
@@ -187,6 +250,7 @@ export default function App() {
         setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
         setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
       }
+      setTournamentSetupActive(false);
       setMatchMode(mode);
       setScreen('select');
     },
@@ -200,6 +264,289 @@ export default function App() {
   const handleResetStats = useCallback(() => {
     setStats(resetAllStats());
   }, []);
+
+  const handleSaveReplay = useCallback((replay: SavedReplay) => {
+    setReplays((prev) => saveReplayToStorage(prev, replay));
+  }, []);
+
+  const handleDeleteReplay = useCallback((id: string) => {
+    setReplays((prev) => deleteReplayFromStorage(prev, id));
+  }, []);
+
+  const handleWatchReplay = useCallback((replay: SavedReplay) => {
+    sound.unlock();
+    setAutoOpenSettingsTab(null);
+    setActiveReplay(replay);
+  }, []);
+
+  const handleExitReplay = useCallback(() => {
+    setActiveReplay(null);
+    setScreen('title');
+    setAutoOpenSettingsTab('replays');
+  }, []);
+
+  const handleConsumeAutoOpenSettings = useCallback(() => {
+    setAutoOpenSettingsTab(null);
+  }, []);
+
+  const handleOpenTournament = useCallback(() => {
+    sound.unlock();
+    setTournamentSetupActive(false);
+    setActiveTournamentKind('ai');
+    setActiveTournamentMatchId(null);
+    setScreen('tournament');
+  }, []);
+
+  const handleOpenPlayerTournamentSetup = useCallback(() => {
+    sound.unlock();
+    setActiveTournamentMatchId(null);
+    if (stats.arcadeClears.length === 0) {
+      setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
+    }
+    setMatchMode('versus');
+    setTournamentSetupActive(true);
+    setScreen('select');
+  }, [stats.arcadeClears.length]);
+
+  const handleGeneratePlayerTournament = useCallback(() => {
+    sound.unlock();
+    const voidUnlocked = stats.arcadeClears.length > 0;
+    const resolvedStyle: PlayableElementStyle =
+      playerStyle === 'void' && !voidUnlocked ? 'fire' : playerStyle;
+    if (resolvedStyle !== playerStyle) {
+      setPlayerStyle(resolvedStyle);
+    }
+    setPlayerTournament(
+      createPlayerTournamentState({
+        playerStyle: resolvedStyle,
+        playerEnchantment,
+        playerPerks: p1Perks,
+        aiDifficulty: aiDifficultyLevel,
+        roundFormat: tournamentRoundFormat,
+      }),
+    );
+    setGrandFinalReplay(null);
+    setGrandFinalReplaySaved(false);
+    setActiveTournamentKind('player');
+    setActiveTournamentMatchId(null);
+    setTournamentSetupActive(false);
+    setScreen('tournament');
+  }, [
+    aiDifficultyLevel,
+    p1Perks,
+    playerEnchantment,
+    playerStyle,
+    stats.arcadeClears.length,
+    tournamentRoundFormat,
+  ]);
+
+  const handleShufflePlayerTournament = useCallback(() => {
+    sound.unlock();
+    setPlayerTournament((prev) => {
+      if (!prev || prev.started) return prev;
+      const human = prev.matches
+        .filter((m) => m.round === 'qf')
+        .flatMap((m) => [m.p1, m.p2])
+        .find((c): c is NonNullable<typeof c> => Boolean(c?.isHuman));
+      if (!human) return prev;
+      return createPlayerTournamentState({
+        playerStyle: human.style,
+        playerEnchantment: human.enchantment,
+        playerPerks: human.perks,
+        aiDifficulty: prev.playerDifficulty ?? aiDifficultyLevel,
+        roundFormat: prev.roundFormat,
+      });
+    });
+  }, [aiDifficultyLevel]);
+
+  const handleShuffleTournament = useCallback(() => {
+    sound.unlock();
+    setTournament((prev) =>
+      createTournamentState({
+        difficultyPreset: prev.difficultyPreset,
+        roundFormat: prev.roundFormat,
+        loadoutPreset: prev.loadoutPreset,
+      }),
+    );
+  }, []);
+
+  const handleChangeTournamentDifficulty = useCallback(
+    (preset: TournamentDifficultyPreset) => {
+      setTournament((prev) =>
+        createTournamentState({
+          difficultyPreset: preset,
+          roundFormat: prev.roundFormat,
+          loadoutPreset: prev.loadoutPreset,
+        }),
+      );
+    },
+    [],
+  );
+
+  const handleChangeTournamentRoundFormat = useCallback(
+    (format: TournamentRoundFormat) => {
+      setTournament((prev) =>
+        prev.started
+          ? prev
+          : {
+              ...prev,
+              roundFormat: format,
+            },
+      );
+    },
+    [],
+  );
+
+  const handleChangeTournamentLoadout = useCallback(
+    (preset: TournamentLoadoutPreset) => {
+      setTournament((prev) =>
+        createTournamentState({
+          difficultyPreset: prev.difficultyPreset,
+          roundFormat: prev.roundFormat,
+          loadoutPreset: preset,
+        }),
+      );
+    },
+    [],
+  );
+
+  const handleWatchTournamentMatch = useCallback(
+    (match: TournamentMatchNode) => {
+      if (!match.p1 || !match.p2 || match.completed) return;
+      sound.unlock();
+      setActiveTournamentMatchId(match.id);
+      setScreen('match');
+    },
+    [],
+  );
+
+  const handleQuickSimulateTournamentMatch = useCallback(
+    (match: TournamentMatchNode) => {
+      if (!match.p1 || !match.p2 || match.completed) return;
+      sound.unlock();
+      if (activeTournamentKind === 'player') {
+        if (isHumanMatch(match)) return;
+        setPlayerTournament((prev) => {
+          if (!prev) return prev;
+          const result = quickSimulateTournamentMatch(match, prev.roundFormat);
+          return recordTournamentMatchResult(
+            prev,
+            match.id,
+            result.winnerSide,
+            result.p1Score,
+            result.p2Score,
+            true,
+          );
+        });
+        return;
+      }
+      setTournament((prev) => {
+        const result = quickSimulateTournamentMatch(match, prev.roundFormat);
+        return recordTournamentMatchResult(
+          prev,
+          match.id,
+          result.winnerSide,
+          result.p1Score,
+          result.p2Score,
+          true,
+        );
+      });
+    },
+    [activeTournamentKind],
+  );
+
+  const handleSimulateRivalMatches = useCallback(() => {
+    sound.unlock();
+    setPlayerTournament((prev) =>
+      prev ? simulateRivalMatchesInRound(prev) : prev,
+    );
+  }, []);
+
+  const handleSimulateRestOfBracket = useCallback(() => {
+    sound.unlock();
+    setPlayerTournament((prev) =>
+      prev ? simulateRemainingTournament(prev) : prev,
+    );
+  }, []);
+
+  const handleSaveGrandFinalReplay = useCallback(() => {
+    if (!grandFinalReplay || grandFinalReplaySaved) return;
+    setReplays((prev) => saveReplayToStorage(prev, grandFinalReplay));
+    setGrandFinalReplaySaved(true);
+  }, [grandFinalReplay, grandFinalReplaySaved]);
+
+  const handleCompleteTournamentMatch = useCallback(
+    (
+      winnerSide: 'p1' | 'p2',
+      p1Score: number,
+      p2Score: number,
+      replay?: SavedReplay | null,
+      alreadySaved?: boolean,
+    ) => {
+      if (activeTournamentMatchId) {
+        if (activeTournamentKind === 'player') {
+          const currentTourney = playerTournament;
+          const tMatch = currentTourney?.matches.find(
+            (m) => m.id === activeTournamentMatchId,
+          );
+          if (currentTourney && tMatch && tMatch.p1 && tMatch.p2) {
+            const humanOnRight = Boolean(tMatch.p2.isHuman);
+            const mappedWinner: 'p1' | 'p2' = humanOnRight
+              ? winnerSide === 'p1'
+                ? 'p2'
+                : 'p1'
+              : winnerSide;
+            const mappedP1Score = humanOnRight ? p2Score : p1Score;
+            const mappedP2Score = humanOnRight ? p1Score : p2Score;
+
+            if (
+              tMatch.id === 'final-0' &&
+              isHumanMatch(tMatch) &&
+              winnerSide === 'p1'
+            ) {
+              const human = tMatch.p1.isHuman ? tMatch.p1 : tMatch.p2;
+              setStats((prev) =>
+                recordTournamentWinStat(
+                  prev,
+                  human.style,
+                  currentTourney.playerDifficulty ?? 'master',
+                ),
+              );
+              setGrandFinalReplay(replay ?? null);
+              setGrandFinalReplaySaved(Boolean(alreadySaved));
+            }
+
+            setPlayerTournament((prev) =>
+              prev
+                ? recordTournamentMatchResult(
+                    prev,
+                    activeTournamentMatchId,
+                    mappedWinner,
+                    mappedP1Score,
+                    mappedP2Score,
+                    false,
+                  )
+                : prev,
+            );
+          }
+        } else {
+          setTournament((prev) =>
+            recordTournamentMatchResult(
+              prev,
+              activeTournamentMatchId,
+              winnerSide,
+              p1Score,
+              p2Score,
+              false,
+            ),
+          );
+        }
+      }
+      setActiveTournamentMatchId(null);
+      setScreen('tournament');
+    },
+    [activeTournamentKind, activeTournamentMatchId, playerTournament],
+  );
 
   // Safely unlock Web Audio API on the player's very first keypress, touch, or click
   useEffect(() => {
@@ -303,7 +650,7 @@ export default function App() {
       setScreen('match');
       return;
     }
-    if (matchMode === 'local_pvp') {
+    if (matchMode === 'local_pvp' || matchMode === 'ai_vs_ai') {
       if (p2Style === 'void' && !voidUnlocked) {
         setP2Style('wind');
       }
@@ -332,6 +679,29 @@ export default function App() {
     setActiveOpponentStyle(resolved);
     setScreen('match');
   };
+
+  const handleRandomizeSpectatorRematch = useCallback(() => {
+    sound.unlock();
+    const voidUnlocked = stats.arcadeClears.length > 0;
+    const nextP1 = pickRandomStyle(voidUnlocked);
+    const pool = (voidUnlocked ? PLAYABLE_STYLES : ELEMENTAL_MASTER_STYLES).filter(
+      (s) => s !== nextP1,
+    );
+    const nextP2 =
+      pool.length > 0
+        ? pool[Math.floor(Math.random() * pool.length)]
+        : pickRandomStyle(voidUnlocked);
+    setPlayerStyle(nextP1);
+    setP2Style(nextP2);
+    setPlayerEnchantment(pickRandomEnchantment());
+    setP2Enchantment(pickRandomEnchantment());
+    setP1Perks(pickRandomPerks());
+    setP2Perks(pickRandomPerks());
+    if (arenaSelection === 'random') {
+      setActiveArena(pickRandomArena(voidUnlocked));
+    }
+    setSpectatorMatchKey((k) => k + 1);
+  }, [arenaSelection, stats.arcadeClears.length]);
 
   const handleExitToSelect = useCallback(() => {
     if (matchMode === 'versus' || matchMode === 'survival') {
@@ -410,6 +780,201 @@ export default function App() {
     playerStyle,
   ]);
 
+  // Replay Theater (never writes to Battle Records)
+  if (activeReplay) {
+    return (
+      <MatchArena
+        key={`replay-${activeReplay.id}`}
+        mode={activeReplay.mode}
+        arena={activeReplay.arena}
+        p1Style={activeReplay.p1Style}
+        p2Style={activeReplay.p2Style}
+        p1Enchantment={activeReplay.p1Enchantment}
+        p2Enchantment={activeReplay.p2Enchantment}
+        p1Perks={activeReplay.p1Perks}
+        p2Perks={activeReplay.p2Perks}
+        arcadeStage={activeReplay.arcadeStage}
+        isBoss={activeReplay.isBoss}
+        aiDifficulty={activeReplay.aiDifficulty}
+        aiDifficultyLevel={activeReplay.aiDifficultyLevel}
+        ai1DifficultyLevel={activeReplay.ai1DifficultyLevel}
+        ai2DifficultyLevel={activeReplay.ai2DifficultyLevel}
+        roundsToWin={activeReplay.roundsToWin}
+        replayData={activeReplay}
+        onExitReplay={handleExitReplay}
+        onRecordStats={undefined}
+        sfxVolume={sfxVolume}
+        onChangeSfxVolume={handleChangeSfxVolume}
+        musicVolume={musicVolume}
+        onChangeMusicVolume={handleChangeMusicVolume}
+        muted={muted}
+        onToggleMute={toggleMute}
+        touchUiMode="off"
+        onChangeTouchUiMode={handleChangeTouchUiMode}
+        comboHudMode={comboHudMode}
+        onChangeComboHudMode={handleChangeComboHudMode}
+        showAiInputDisplay={showAiInputDisplay}
+        onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        highestComboRecord={0}
+        stats={stats}
+        onResetStats={handleResetStats}
+        replays={replays}
+        onWatchReplay={handleWatchReplay}
+        onDeleteReplay={handleDeleteReplay}
+        keybinds={keybinds}
+        onUpdateKeybinds={handleUpdateKeybinds}
+        onExitToSelect={handleExitReplay}
+      />
+    );
+  }
+
+  // Live Tournament Match (Player vs. AI records personal stats; AI vs. AI never writes to Battle Records)
+  if (screen === 'match' && activeTournamentMatchId) {
+    const activeTourney =
+      activeTournamentKind === 'player' ? playerTournament : tournament;
+    const tMatch = activeTourney?.matches.find(
+      (m) => m.id === activeTournamentMatchId,
+    );
+    if (activeTourney && tMatch && tMatch.p1 && tMatch.p2) {
+      const playableHuman =
+        activeTournamentKind === 'player' && isHumanMatch(tMatch);
+      if (playableHuman) {
+        const human = tMatch.p1.isHuman ? tMatch.p1 : tMatch.p2;
+        const cpu = tMatch.p1.isHuman ? tMatch.p2 : tMatch.p1;
+        return (
+          <MatchArena
+            key={`ptourney-${activeTourney.id}-${tMatch.id}`}
+            mode="versus"
+            arena={tMatch.arena}
+            p1Style={human.style}
+            p2Style={cpu.style}
+            p1Enchantment={human.enchantment}
+            p2Enchantment={cpu.enchantment}
+            p1Perks={human.perks}
+            p2Perks={cpu.perks}
+            aiDifficultyLevel={cpu.difficulty}
+            roundsToWin={activeTourney.roundFormat === 1 ? 1 : 2}
+            tournamentMatchLabel={tMatch.label}
+            onTournamentMatchComplete={handleCompleteTournamentMatch}
+            onSaveReplay={handleSaveReplay}
+            onRecordStats={handleRecordMatchStats}
+            sfxVolume={sfxVolume}
+            onChangeSfxVolume={handleChangeSfxVolume}
+            musicVolume={musicVolume}
+            onChangeMusicVolume={handleChangeMusicVolume}
+            muted={muted}
+            onToggleMute={toggleMute}
+            touchUiMode={touchUiMode}
+            onChangeTouchUiMode={handleChangeTouchUiMode}
+            comboHudMode={comboHudMode}
+            onChangeComboHudMode={handleChangeComboHudMode}
+            showAiInputDisplay={showAiInputDisplay}
+            onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+            highestComboRecord={stats.highestCombo}
+            stats={stats}
+            onResetStats={handleResetStats}
+            replays={replays}
+            onWatchReplay={handleWatchReplay}
+            onDeleteReplay={handleDeleteReplay}
+            keybinds={keybinds}
+            onUpdateKeybinds={handleUpdateKeybinds}
+            onExitToSelect={() => {
+              setActiveTournamentMatchId(null);
+              setScreen('tournament');
+            }}
+          />
+        );
+      }
+
+      return (
+        <MatchArena
+          key={`tourney-${activeTourney.id}-${tMatch.id}`}
+          mode="ai_vs_ai"
+          arena={tMatch.arena}
+          p1Style={tMatch.p1.style}
+          p2Style={tMatch.p2.style}
+          p1Enchantment={tMatch.p1.enchantment}
+          p2Enchantment={tMatch.p2.enchantment}
+          p1Perks={tMatch.p1.perks}
+          p2Perks={tMatch.p2.perks}
+          ai1DifficultyLevel={tMatch.p1.difficulty}
+          ai2DifficultyLevel={tMatch.p2.difficulty}
+          roundsToWin={activeTourney.roundFormat === 1 ? 1 : 2}
+          tournamentMatchLabel={tMatch.label}
+          onTournamentMatchComplete={handleCompleteTournamentMatch}
+          onSaveReplay={handleSaveReplay}
+          onRecordStats={undefined}
+          sfxVolume={sfxVolume}
+          onChangeSfxVolume={handleChangeSfxVolume}
+          musicVolume={musicVolume}
+          onChangeMusicVolume={handleChangeMusicVolume}
+          muted={muted}
+          onToggleMute={toggleMute}
+          touchUiMode="off"
+          onChangeTouchUiMode={handleChangeTouchUiMode}
+          comboHudMode={comboHudMode}
+          onChangeComboHudMode={handleChangeComboHudMode}
+          showAiInputDisplay={showAiInputDisplay}
+          onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+          highestComboRecord={stats.highestCombo}
+          stats={stats}
+          onResetStats={handleResetStats}
+          replays={replays}
+          onWatchReplay={handleWatchReplay}
+          onDeleteReplay={handleDeleteReplay}
+          keybinds={keybinds}
+          onUpdateKeybinds={handleUpdateKeybinds}
+          onExitToSelect={() => {
+            setActiveTournamentMatchId(null);
+            setScreen('tournament');
+          }}
+        />
+      );
+    }
+  }
+
+  if (screen === 'tournament') {
+    const isPlayerTourney =
+      activeTournamentKind === 'player' && playerTournament !== null;
+    const shownTournament = isPlayerTourney ? playerTournament : tournament;
+    return (
+      <TournamentBracketScreen
+        tournament={shownTournament}
+        arenaSelection={arenaSelection}
+        voidUnlocked={stats.arcadeClears.length > 0}
+        onBack={() => setScreen('modes')}
+        onExitToMenu={() => setScreen('modes')}
+        onShuffle={
+          isPlayerTourney
+            ? handleShufflePlayerTournament
+            : handleShuffleTournament
+        }
+        onNewTournament={
+          isPlayerTourney
+            ? handleOpenPlayerTournamentSetup
+            : handleShuffleTournament
+        }
+        onChangeDifficultyPreset={handleChangeTournamentDifficulty}
+        onChangeRoundFormat={handleChangeTournamentRoundFormat}
+        onChangeLoadoutPreset={handleChangeTournamentLoadout}
+        onPlayMatch={isPlayerTourney ? handleWatchTournamentMatch : undefined}
+        onWatchMatch={handleWatchTournamentMatch}
+        onQuickSimulate={handleQuickSimulateTournamentMatch}
+        onSimulateRoundRivals={
+          isPlayerTourney ? handleSimulateRivalMatches : undefined
+        }
+        onSimulateRestOfBracket={
+          isPlayerTourney ? handleSimulateRestOfBracket : undefined
+        }
+        grandFinalReplay={isPlayerTourney ? grandFinalReplay : null}
+        grandFinalReplaySaved={isPlayerTourney ? grandFinalReplaySaved : false}
+        onSaveGrandFinalReplay={
+          isPlayerTourney ? handleSaveGrandFinalReplay : undefined
+        }
+      />
+    );
+  }
+
   if (screen === 'match' && matchMode === 'arcade' && arcadeRun) {
     if (arcadeRun.screen === 'champion') {
       return (
@@ -457,6 +1022,10 @@ export default function App() {
         onArcadeUseContinue={handleArcadeUseContinue}
         onArcadeRestartRun={handleArcadeRestartRun}
         onRecordStats={handleRecordMatchStats}
+        onSaveReplay={handleSaveReplay}
+        replays={replays}
+        onWatchReplay={handleWatchReplay}
+        onDeleteReplay={handleDeleteReplay}
         sfxVolume={sfxVolume}
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
@@ -467,7 +1036,11 @@ export default function App() {
         onChangeTouchUiMode={handleChangeTouchUiMode}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
+        showAiInputDisplay={showAiInputDisplay}
+        onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
         highestComboRecord={stats.highestCombo}
+        stats={stats}
+        onResetStats={handleResetStats}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
@@ -476,22 +1049,23 @@ export default function App() {
   }
 
   if (screen === 'match') {
+    const isDualSide = matchMode === 'local_pvp' || matchMode === 'ai_vs_ai';
     const p2MatchStyle =
       matchMode === 'training'
         ? dummyStyle
-        : matchMode === 'local_pvp'
+        : isDualSide
           ? p2Style
           : activeOpponentStyle;
     const p2MatchEnchantment =
       matchMode === 'training'
         ? dummyEnchantment
-        : matchMode === 'local_pvp'
+        : isDualSide
           ? p2Enchantment
           : aiEnchantment;
     const p2MatchPerks =
       matchMode === 'training'
         ? dummyPerks
-        : matchMode === 'local_pvp'
+        : isDualSide
           ? p2Perks
           : aiPerks;
     const resolvedRoundsToWin =
@@ -502,6 +1076,7 @@ export default function App() {
 
     return (
       <MatchArena
+        key={matchMode === 'ai_vs_ai' ? `spectator-${spectatorMatchKey}` : matchMode}
         mode={matchMode}
         arena={activeArena}
         p1Style={playerStyle}
@@ -511,12 +1086,21 @@ export default function App() {
         p1Perks={p1Perks}
         p2Perks={p2MatchPerks}
         aiDifficultyLevel={aiDifficultyLevel}
+        ai1DifficultyLevel={ai1DifficultyLevel}
+        ai2DifficultyLevel={ai2DifficultyLevel}
         roundsToWin={resolvedRoundsToWin}
+        onRandomizeSpectatorRematch={
+          matchMode === 'ai_vs_ai' ? handleRandomizeSpectatorRematch : undefined
+        }
         onRecordStats={
           matchMode === 'versus' || matchMode === 'survival'
             ? handleRecordMatchStats
             : undefined
         }
+        onSaveReplay={matchMode !== 'training' ? handleSaveReplay : undefined}
+        replays={replays}
+        onWatchReplay={handleWatchReplay}
+        onDeleteReplay={handleDeleteReplay}
         sfxVolume={sfxVolume}
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
@@ -527,7 +1111,11 @@ export default function App() {
         onChangeTouchUiMode={handleChangeTouchUiMode}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
+        showAiInputDisplay={showAiInputDisplay}
+        onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
         highestComboRecord={stats.highestCombo}
+        stats={stats}
+        onResetStats={handleResetStats}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
@@ -538,7 +1126,10 @@ export default function App() {
   if (screen === 'title') {
     return (
       <TitleScreen
-        onSelectMode={handleSelectModeFromTitle}
+        onPlay={() => {
+          sound.unlock();
+          setScreen('modes');
+        }}
         arenaSelection={arenaSelection}
         selectedStyle={playerStyle}
         p2Style={p2Style}
@@ -556,6 +1147,26 @@ export default function App() {
         onChangeTouchUiMode={handleChangeTouchUiMode}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
+        showAiInputDisplay={showAiInputDisplay}
+        onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        replays={replays}
+        onWatchReplay={handleWatchReplay}
+        onDeleteReplay={handleDeleteReplay}
+        autoOpenSettingsTab={autoOpenSettingsTab}
+        onConsumeAutoOpenSettings={handleConsumeAutoOpenSettings}
+      />
+    );
+  }
+
+  if (screen === 'modes') {
+    return (
+      <ModeSelectScreen
+        onSelectMode={handleSelectModeFromTitle}
+        onOpenPlayerTournament={handleOpenPlayerTournamentSetup}
+        onOpenTournament={handleOpenTournament}
+        onBack={() => setScreen('title')}
+        arenaSelection={arenaSelection}
+        voidUnlocked={stats.arcadeClears.length > 0}
       />
     );
   }
@@ -563,7 +1174,10 @@ export default function App() {
   return (
     <FighterSelect
       mode={matchMode}
-      onBackToTitle={() => setScreen('title')}
+      onBackToTitle={() => {
+        setTournamentSetupActive(false);
+        setScreen('modes');
+      }}
       selectedStyle={playerStyle}
       onSelectStyle={setPlayerStyle}
       selectedEnchantment={playerEnchantment}
@@ -592,7 +1206,12 @@ export default function App() {
       onSelectRoundFormat={setRoundFormat}
       aiDifficultyLevel={aiDifficultyLevel}
       onSelectAiDifficultyLevel={setAiDifficultyLevel}
+      ai1DifficultyLevel={ai1DifficultyLevel}
+      onSelectAi1DifficultyLevel={setAi1DifficultyLevel}
+      ai2DifficultyLevel={ai2DifficultyLevel}
+      onSelectAi2DifficultyLevel={setAi2DifficultyLevel}
       stats={stats}
+      onResetStats={handleResetStats}
       keybinds={keybinds}
       onUpdateKeybinds={handleUpdateKeybinds}
       sfxVolume={sfxVolume}
@@ -605,7 +1224,19 @@ export default function App() {
       onChangeTouchUiMode={handleChangeTouchUiMode}
       comboHudMode={comboHudMode}
       onChangeComboHudMode={handleChangeComboHudMode}
-      onStartMatch={handleStartMatch}
+      showAiInputDisplay={showAiInputDisplay}
+      onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+      replays={replays}
+      onWatchReplay={handleWatchReplay}
+      onDeleteReplay={handleDeleteReplay}
+      onStartMatch={
+        tournamentSetupActive
+          ? handleGeneratePlayerTournament
+          : handleStartMatch
+      }
+      tournamentSetup={tournamentSetupActive}
+      tournamentRoundFormat={tournamentRoundFormat}
+      onSelectTournamentRoundFormat={setTournamentRoundFormat}
     />
   );
 }

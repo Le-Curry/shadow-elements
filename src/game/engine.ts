@@ -59,6 +59,8 @@ import {
 import {sound} from './sound';
 import {
   AIDifficultyLevel,
+  AIInputCommandKind,
+  AIInputSnapshot,
   AnnouncerKind,
   ArenaStageId,
   AttackPhase,
@@ -130,6 +132,7 @@ function finalizeComboTracker(state: GameState, tracker: ComboTracker) {
     tracker.fadeTimer = COMBO_FADE_DURATION;
     if (
       state.mode !== 'training' &&
+      state.mode !== 'ai_vs_ai' &&
       tracker.attackerId === 'p1' &&
       tracker.hits > state.comboRecordBaseline
     ) {
@@ -238,6 +241,327 @@ function enterWinnerVictoryPose(
   if (winner.style === 'fire' && !state.victoryPosePlayedSfx) {
     state.victoryPosePlayedSfx = true;
     sound.playKatanaSheathe(0.28);
+  }
+}
+
+const AI_INPUT_FLASH_DURATION = 0.2;
+const AI_INPUT_HISTORY_LIMIT = 5;
+
+function createEmptyAIInputSnapshot(): AIInputSnapshot {
+  return {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    guard: false,
+    dodgeDir: 0,
+    lightTimer: 0,
+    heavyTimer: 0,
+    kickTimer: 0,
+    grappleTimer: 0,
+    throwTimer: 0,
+    skillTimer: 0,
+    surgeTimer: 0,
+    dodgeTimer: 0,
+    pulseSeq: 0,
+    history: [],
+  };
+}
+
+function cloneAIInputSnapshot(snap: AIInputSnapshot): AIInputSnapshot {
+  return {
+    ...snap,
+    history: snap.history.map((entry) => ({...entry})),
+  };
+}
+
+function getDirectionArrow(input: InputState): string {
+  if (input.up && input.right) return '↗';
+  if (input.up && input.left) return '↖';
+  if (input.down && input.right) return '↘';
+  if (input.down && input.left) return '↙';
+  if (input.up) return '↑';
+  if (input.down) return '↓';
+  if (input.left) return '←';
+  if (input.right) return '→';
+  return '';
+}
+
+function recordAIInputFrame(
+  state: GameState,
+  log: AIInputSnapshot,
+  input: InputState,
+  fighter: Fighter,
+  dt: number,
+  active: boolean,
+) {
+  log.lightTimer = Math.max(0, log.lightTimer - dt);
+  log.heavyTimer = Math.max(0, log.heavyTimer - dt);
+  log.kickTimer = Math.max(0, log.kickTimer - dt);
+  log.grappleTimer = Math.max(0, log.grappleTimer - dt);
+  log.throwTimer = Math.max(0, log.throwTimer - dt);
+  log.skillTimer = Math.max(0, log.skillTimer - dt);
+  log.surgeTimer = Math.max(0, log.surgeTimer - dt);
+  log.dodgeTimer = Math.max(0, log.dodgeTimer - dt);
+  if (log.dodgeTimer === 0) {
+    log.dodgeDir = 0;
+  }
+
+  for (let i = 0; i < log.history.length; i++) {
+    log.history[i].age += dt;
+  }
+
+  if (!active) {
+    log.left = false;
+    log.right = false;
+    log.up = false;
+    log.down = false;
+    log.guard = false;
+    return;
+  }
+
+  const holdingBack =
+    (fighter.facing === 1 && input.left && !input.right) ||
+    (fighter.facing === -1 && input.right && !input.left);
+  log.left = input.left;
+  log.right = input.right;
+  log.up = input.up;
+  log.down = input.down;
+  log.guard =
+    fighter.action === 'block' ||
+    fighter.blockFlashTimer > 0 ||
+    (holdingBack && input.down && fighter.grounded);
+
+  const pushCmd = (label: string, kind: AIInputCommandKind) => {
+    state.aiInputSeq += 1;
+    log.pulseSeq = state.aiInputSeq;
+    log.history.unshift({
+      id: state.aiInputSeq,
+      label,
+      kind,
+      age: 0,
+    });
+    if (log.history.length > AI_INPUT_HISTORY_LIMIT) {
+      log.history.length = AI_INPUT_HISTORY_LIMIT;
+    }
+  };
+
+  const dirArrow = getDirectionArrow(input);
+  const withDir = (name: string) => (dirArrow ? `${dirArrow} + ${name}` : name);
+
+  if (input.surgePressed) {
+    log.surgeTimer = AI_INPUT_FLASH_DURATION + 0.12;
+    pushCmd('SURGE', 'surge');
+  }
+  if (input.skillPressed) {
+    log.skillTimer = AI_INPUT_FLASH_DURATION + 0.06;
+    pushCmd('SKILL', 'skill');
+  }
+  if (input.throwPressed) {
+    log.throwTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd('WEAPON', 'throw');
+  }
+  if (input.grapplePressed) {
+    log.grappleTimer = AI_INPUT_FLASH_DURATION;
+    const isTech =
+      fighter.action === 'thrown' && fighter.grapplePhase === 'hold';
+    pushCmd(isTech ? 'THROW TECH' : withDir('THROW'), 'grapple');
+  }
+  if (input.heavyPressed) {
+    log.heavyTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd(withDir('HEAVY'), 'heavy');
+  }
+  if (input.kickPressed) {
+    log.kickTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd(withDir('KICK'), 'kick');
+  }
+  if (input.lightPressed) {
+    log.lightTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd(withDir('LIGHT'), 'light');
+  }
+  if (input.dodgeDir !== 0) {
+    log.dodgeDir = input.dodgeDir;
+    log.dodgeTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd(input.dodgeDir === 1 ? 'DODGE →' : 'DODGE ←', 'dodge');
+  }
+}
+
+export function isCinematicMoment(state: GameState): boolean {
+  return (
+    (state.phase === 'ROUND_INTRO' && state.introActive) ||
+    state.superFreeze !== null ||
+    state.slowMoTimer > 0
+  );
+}
+
+const INTRO_ENTRANCE_DURATION = 1.8;
+const ROUND1_POST_INTRO_DURATION = 0.92;
+
+function resetFighterToIntroAnchor(f: Fighter) {
+  f.x = f.id === 'p1' ? 360 : 920;
+  f.y = FLOOR_Y;
+  f.vx = 0;
+  f.vy = 0;
+  f.facing = f.id === 'p1' ? 1 : -1;
+  f.grounded = true;
+  f.action = 'idle';
+  f.actionTime = 0;
+  f.actionDuration = 0;
+  f.attackPhase = 'none';
+  f.buffer = null;
+  f.weaponTrail = [];
+  f.offhandTrail = [];
+  f.kickTrail = [];
+}
+
+function finishRound1IntroPose(state: GameState) {
+  state.introActive = false;
+  state.cameraZoom = 1;
+  state.cameraTargetZoom = 1;
+  state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.cameraFocusY = FLOOR_Y - 120;
+  resetFighterToIntroAnchor(state.p1);
+  resetFighterToIntroAnchor(state.p2);
+}
+
+export function skipRound1Intro(state: GameState): boolean {
+  if (state.phase !== 'ROUND_INTRO' || !state.introActive) {
+    return false;
+  }
+  finishRound1IntroPose(state);
+  state.introElapsed = state.introDuration;
+  state.introSfxTriggered = true;
+  state.introThudDoneP1 = true;
+  state.introThudDoneP2 = true;
+  state.introSparkDoneP1 = true;
+  state.introSparkDoneP2 = true;
+  state.shakeTimer = 0;
+  state.shakeIntensity = 0;
+  state.phase = 'FIGHTING';
+  state.phaseTimer = 0;
+  state.bannerText = '';
+  state.bannerSubtext = '';
+  sound.playGong(false, state.isBossMatch);
+  return true;
+}
+
+function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) {
+  const bx = f.x;
+  const dir = f.facing;
+  if (f.style === 'fire' && p < 0.78) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 72,
+      y: FLOOR_Y - 8 - Math.random() * 90,
+      vx: (Math.random() - 0.5) * 34,
+      vy: -85 - Math.random() * 80,
+      size: 2.2 + Math.random() * 2.4,
+      color: Math.random() < 0.45 ? '#fde047' : '#ff6a1f',
+      alpha: 0.92,
+      life: 0.5 + Math.random() * 0.35,
+      maxLife: 0.85,
+      gravity: -40,
+      kind: 'ember',
+    });
+  } else if (f.style === 'earth' && p >= 0.27 && p < 0.62) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    state.particles.push({
+      x: bx + side * (16 + Math.random() * 44),
+      y: FLOOR_Y - 4,
+      vx: side * (45 + Math.random() * 75),
+      vy: -32 - Math.random() * 45,
+      size: 2.5 + Math.random() * 2.6,
+      color: Math.random() < 0.5 ? '#d97706' : '#d6c09c',
+      alpha: 0.8,
+      life: 0.42 + Math.random() * 0.26,
+      maxLife: 0.68,
+      gravity: 170,
+      kind: 'rock',
+    });
+  } else if (f.style === 'water' && p < 0.74) {
+    const ang = p * Math.PI * 6 + Math.random() * 1.2;
+    state.particles.push({
+      x: bx + Math.cos(ang) * 44,
+      y: FLOOR_Y - 14 - Math.random() * 130,
+      vx: -Math.sin(ang) * 58,
+      vy: -55 - Math.random() * 45,
+      size: 2.4 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#22d3ee' : '#cffafe',
+      alpha: 0.88,
+      life: 0.52 + Math.random() * 0.28,
+      maxLife: 0.8,
+      gravity: 55,
+      kind: 'droplet',
+    });
+  } else if (f.style === 'wind' && p < 0.68) {
+    state.particles.push({
+      x: bx - dir * (65 + Math.random() * 35),
+      y: FLOOR_Y - 22 - Math.random() * 135,
+      vx: dir * (190 + Math.random() * 130),
+      vy: (Math.random() - 0.5) * 42,
+      size: 3.4 + Math.random() * 2.4,
+      color: Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      alpha: 0.88,
+      life: 0.42 + Math.random() * 0.24,
+      maxLife: 0.66,
+      gravity: -18,
+      kind: 'wind',
+    });
+  } else if (f.style === 'lightning' && (p < 0.36 || (p >= 0.64 && p < 0.86))) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 66,
+      y: p < 0.36 ? FLOOR_Y - Math.random() * 240 : FLOOR_Y - 10 - Math.random() * 42,
+      vx: (Math.random() - 0.5) * 140,
+      vy: -40 - Math.random() * 90,
+      size: 2 + Math.random() * 2.1,
+      color: Math.random() < 0.5 ? '#e9d5ff' : '#a855f7',
+      alpha: 0.95,
+      life: 0.24 + Math.random() * 0.2,
+      maxLife: 0.44,
+      gravity: 110,
+      kind: 'spark',
+    });
+  } else if (f.style === 'ice' && p < 0.72) {
+    state.particles.push({
+      x: bx - dir * (12 + Math.random() * 95),
+      y: FLOOR_Y - 4 - Math.random() * 28,
+      vx: -dir * (20 + Math.random() * 35),
+      vy: -18 - Math.random() * 30,
+      size: 2.3 + Math.random() * 2.1,
+      color: Math.random() < 0.5 ? '#e0f2fe' : '#38bdf8',
+      alpha: 0.9,
+      life: 0.5 + Math.random() * 0.28,
+      maxLife: 0.78,
+      gravity: -8,
+      kind: 'droplet',
+    });
+  } else if (f.style === 'light' && p < 0.84) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 92,
+      y: FLOOR_Y - 24 - Math.random() * 220,
+      vx: (Math.random() - 0.5) * 18,
+      vy: 28 + Math.random() * 35,
+      size: 2.1 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#fef9c3' : '#facc15',
+      alpha: 0.82,
+      life: 0.6 + Math.random() * 0.32,
+      maxLife: 0.92,
+      gravity: -12,
+      kind: 'ember',
+    });
+  } else if (f.style === 'void' && p < 0.72) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 86,
+      y: FLOOR_Y - 230 + (Math.random() - 0.5) * 38 + p * 120,
+      vx: (Math.random() - 0.5) * 42,
+      vy: -24 + Math.random() * 58,
+      size: 2.4 + Math.random() * 2.4,
+      color: Math.random() < 0.5 ? '#e879f9' : '#9333ea',
+      alpha: 0.88,
+      life: 0.48 + Math.random() * 0.28,
+      maxLife: 0.76,
+      gravity: -10,
+      kind: 'ember',
+    });
   }
 }
 
@@ -530,6 +854,8 @@ export function createMatchState(
     arcadeStage?: number;
     aiDifficulty?: number;
     aiDifficultyLevel?: AIDifficultyLevel;
+    ai1DifficultyLevel?: AIDifficultyLevel;
+    ai2DifficultyLevel?: AIDifficultyLevel;
     roundsToWin?: number;
     arena?: ArenaStageId;
     p1Perks?: [MartialPerkId, MartialPerkId];
@@ -540,6 +866,7 @@ export function createMatchState(
 ): GameState {
   const isTraining = mode === 'training';
   const isLocalPvP = mode === 'local_pvp';
+  const isAiVsAi = mode === 'ai_vs_ai';
   const isSurvival = mode === 'survival';
   const arcadeStage = options?.arcadeStage ?? 0;
   const isBossMatch = Boolean(
@@ -549,7 +876,15 @@ export function createMatchState(
     ? 'novice'
     : mode === 'versus' || mode === 'arcade'
       ? (options?.aiDifficultyLevel ?? 'master')
-      : 'master';
+      : isAiVsAi
+        ? (options?.ai2DifficultyLevel ?? options?.aiDifficultyLevel ?? 'master')
+        : 'master';
+  const ai1DifficultyLevel: AIDifficultyLevel = isAiVsAi
+    ? (options?.ai1DifficultyLevel ?? 'master')
+    : aiDifficultyLevel;
+  const ai2DifficultyLevel: AIDifficultyLevel = isAiVsAi
+    ? (options?.ai2DifficultyLevel ?? 'master')
+    : aiDifficultyLevel;
   const aiDifficulty = isSurvival
     ? 1
     : (options?.aiDifficulty ?? (isBossMatch ? 5 : 2));
@@ -581,7 +916,7 @@ export function createMatchState(
     'p1',
     p1Style,
     p1Enchantment,
-    false,
+    isAiVsAi,
     360,
     1,
     0,
@@ -604,7 +939,19 @@ export function createMatchState(
           ? `STAGE ${arcadeStage} · ROUND 1`
           : isLocalPvP
             ? 'LOCAL 2-PLAYER · ROUND 1'
-            : 'ROUND 1';
+            : isAiVsAi
+              ? 'AI SPECTATOR · ROUND 1'
+              : 'ROUND 1';
+
+  const hasRound1Intro = !isTraining;
+  if (hasRound1Intro) {
+    p1.action = 'intro';
+    p1.actionTime = 0;
+    p1.actionDuration = INTRO_ENTRANCE_DURATION;
+    p2.action = 'intro';
+    p2.actionTime = 0;
+    p2.actionDuration = INTRO_ENTRANCE_DURATION;
+  }
 
   return {
     mode,
@@ -613,12 +960,14 @@ export function createMatchState(
     survivalStreak: 0,
     aiDifficulty,
     aiDifficultyLevel,
+    ai1DifficultyLevel,
+    ai2DifficultyLevel,
     roundsToWin,
     isBossMatch,
     phase: isTraining ? 'FIGHTING' : 'ROUND_INTRO',
     roundNumber: 1,
     roundTimer: ROUND_TIME_SECONDS,
-    phaseTimer: isTraining ? 0 : 2.1,
+    phaseTimer: isTraining ? 0 : INTRO_ENTRANCE_DURATION + ROUND1_POST_INTRO_DURATION,
     elapsed: 0,
     stageElapsed: 0,
     hitStopTimer: 0,
@@ -626,16 +975,27 @@ export function createMatchState(
     shakeIntensity: 0,
     slowMoTimer: 0,
     slowMoDuration: SLOW_MO_DURATION,
-    cameraZoom: 1,
+    cameraZoom: hasRound1Intro ? 1.06 : 1,
     cameraTargetZoom: 1,
     cameraFocusX: ARENA_WIDTH * 0.5,
     cameraFocusY: FLOOR_Y - 120,
     superFreeze: null,
+    introActive: hasRound1Intro,
+    introElapsed: 0,
+    introDuration: INTRO_ENTRANCE_DURATION,
+    introSfxTriggered: false,
+    introParticleTimer: 0,
+    introThudDoneP1: false,
+    introThudDoneP2: false,
+    introSparkDoneP1: false,
+    introSparkDoneP2: false,
     bannerText: isTraining
       ? ''
       : isLocalPvP
         ? `P1 — ${p1.name} VS P2 — ${p2.name}`
-        : `${p1.name} VS ${p2.name}`,
+        : isAiVsAi
+          ? `AI 1 — ${p1.name} VS AI 2 — ${p2.name}`
+          : `${p1.name} VS ${p2.name}`,
     bannerSubtext: round1Subtext,
     isPerfectRoundBanner: false,
     announcer: null,
@@ -680,6 +1040,10 @@ export function createMatchState(
     p1,
     p2,
     ai: createInitialAIState(),
+    ai1: createInitialAIState(),
+    ai1InputLog: createEmptyAIInputSnapshot(),
+    ai2InputLog: createEmptyAIInputSnapshot(),
+    aiInputSeq: 0,
     shockwaves: [],
     droppedWeapons: [],
     mistZones: [],
@@ -751,11 +1115,12 @@ function resetForNextRound(state: GameState) {
     ];
 
   const isLocalPvP = state.mode === 'local_pvp';
+  const isAiVsAi = state.mode === 'ai_vs_ai';
   state.p1 = createFighter(
     'p1',
     p1Style,
     p1Enchantment,
-    false,
+    isAiVsAi,
     360,
     1,
     p1Wins,
@@ -783,6 +1148,9 @@ function resetForNextRound(state: GameState) {
   state.p1.energy = p1Energy;
   state.p2.energy = p2Energy;
   state.ai = createInitialAIState();
+  state.ai1 = createInitialAIState();
+  state.ai1InputLog = createEmptyAIInputSnapshot();
+  state.ai2InputLog = createEmptyAIInputSnapshot();
   state.shockwaves = [];
   state.droppedWeapons = [];
   state.mistZones = [];
@@ -807,6 +1175,14 @@ function resetForNextRound(state: GameState) {
   state.cameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.superFreeze = null;
+  state.introActive = false;
+  state.introElapsed = 0;
+  state.introSfxTriggered = false;
+  state.introParticleTimer = 0;
+  state.introThudDoneP1 = false;
+  state.introThudDoneP2 = false;
+  state.introSparkDoneP1 = false;
+  state.introSparkDoneP2 = false;
   state.roundTimer = ROUND_TIME_SECONDS;
   state.phase = 'ROUND_INTRO';
   state.phaseTimer = 1.5;
@@ -877,6 +1253,9 @@ function advanceSurvivalBout(state: GameState) {
     false,
   );
   state.ai = createInitialAIState();
+  state.ai1 = createInitialAIState();
+  state.ai1InputLog = createEmptyAIInputSnapshot();
+  state.ai2InputLog = createEmptyAIInputSnapshot();
   state.shockwaves = [];
   state.droppedWeapons = [];
   state.mistZones = [];
@@ -901,6 +1280,14 @@ function advanceSurvivalBout(state: GameState) {
   state.cameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.superFreeze = null;
+  state.introActive = false;
+  state.introElapsed = 0;
+  state.introSfxTriggered = false;
+  state.introParticleTimer = 0;
+  state.introThudDoneP1 = false;
+  state.introThudDoneP2 = false;
+  state.introSparkDoneP1 = false;
+  state.introSparkDoneP2 = false;
   state.roundNumber = state.survivalStreak + 1;
   state.roundTimer = ROUND_TIME_SECONDS;
   state.phase = 'ROUND_INTRO';
@@ -2108,6 +2495,44 @@ function updateFighter(
     bufferInputs(f, input, state.elapsed);
   } else {
     f.buffer = null;
+  }
+
+  if (f.action === 'intro') {
+    f.actionTime = Math.min(f.actionDuration, f.actionTime + dt);
+    f.x = f.id === 'p1' ? 360 : 920;
+    f.y = FLOOR_Y;
+    f.vx = 0;
+    f.vy = 0;
+    f.facing = f.id === 'p1' ? 1 : -1;
+    f.grounded = true;
+
+    const p = f.actionTime / Math.max(0.01, f.actionDuration);
+    const shouldTrail =
+      (f.style === 'fire' && p >= 0.38 && p <= 0.68) ||
+      (f.style === 'water' && p >= 0.28 && p <= 0.76) ||
+      (f.style === 'lightning' && p >= 0.22 && p <= 0.65);
+    if (shouldTrail) {
+      const pose = solveWorldPose(
+        f.x,
+        f.y,
+        f.facing,
+        f.style,
+        'intro',
+        f.actionTime,
+        f.actionDuration,
+        state.elapsed,
+        1,
+        false,
+      );
+      f.weaponTrail.push({
+        x1: pose.weaponBase.x,
+        y1: pose.weaponBase.y,
+        x2: pose.weaponTip.x,
+        y2: pose.weaponTip.y,
+        alpha: f.style === 'fire' ? 0.72 : 0.56,
+      });
+    }
+    return;
   }
 
   if (f.action === 'ko' || f.action === 'victory') {
@@ -5391,9 +5816,17 @@ function awardRound(
         : 1.9;
 
   const p1Label =
-    state.mode === 'local_pvp' ? `P1 — ${state.p1.name}` : state.p1.name;
+    state.mode === 'local_pvp'
+      ? `P1 — ${state.p1.name}`
+      : state.mode === 'ai_vs_ai'
+        ? `AI 1 — ${state.p1.name}`
+        : state.p1.name;
   const p2Label =
-    state.mode === 'local_pvp' ? `P2 — ${state.p2.name}` : state.p2.name;
+    state.mode === 'local_pvp'
+      ? `P2 — ${state.p2.name}`
+      : state.mode === 'ai_vs_ai'
+        ? `AI 2 — ${state.p2.name}`
+        : state.p2.name;
 
   if (winner === 'p1') {
     const isPerfect = state.p1.hp >= state.p1.maxHp;
@@ -5445,11 +5878,17 @@ function awardRound(
   sound.playGong(true, state.isBossMatch);
 }
 
+export interface StepReplayOptions {
+  isReplay?: boolean;
+  onResolvedInputs?: (p1: InputState, p2: InputState) => void;
+}
+
 export function stepGame(
   state: GameState,
   playerInput: InputState,
   rawDt: number,
   p2InputOverride?: InputState,
+  replayOptions?: StepReplayOptions,
 ) {
   const realDt = Math.min(0.033, Math.max(0, rawDt));
 
@@ -5531,6 +5970,16 @@ export function stepGame(
       state.cameraTargetZoom = 1;
       state.cameraZoom += (1 - state.cameraZoom) * Math.min(1, realDt * 4.5);
     }
+  } else if (state.phase === 'ROUND_INTRO' && state.introActive) {
+    const p = Math.max(
+      0,
+      Math.min(1, state.introElapsed / Math.max(0.01, state.introDuration)),
+    );
+    const eased = 1 - Math.pow(1 - p, 3);
+    state.cameraFocusX = ARENA_WIDTH * 0.5;
+    state.cameraFocusY = FLOOR_Y - 120;
+    state.cameraTargetZoom = 1;
+    state.cameraZoom = 1.06 - 0.06 * eased;
   } else {
     state.cameraTargetZoom = 1;
     state.cameraZoom += (1 - state.cameraZoom) * Math.min(1, realDt * 4.5);
@@ -5703,11 +6152,80 @@ export function stepGame(
   // Match phase state machine
   if (state.phase === 'ROUND_INTRO') {
     state.phaseTimer -= realDt;
-    if (state.roundNumber === 1) {
-      if (state.phaseTimer < 0.48) {
+    if (state.introActive) {
+      if (!state.introSfxTriggered) {
+        state.introSfxTriggered = true;
+        sound.playFighterIntro(state.p1.style, 0.04, 0.78);
+        sound.playFighterIntro(state.p2.style, 0.2, 0.72);
+      }
+      state.introElapsed += realDt;
+      const p = Math.min(
+        1,
+        state.introElapsed / Math.max(0.01, state.introDuration),
+      );
+
+      state.introParticleTimer -= realDt;
+      if (state.introParticleTimer <= 0) {
+        state.introParticleTimer = 0.06;
+        spawnIntroParticlesForFighter(state, state.p1, p);
+        spawnIntroParticlesForFighter(state, state.p2, p);
+      }
+
+      // Tetsu heavy drop landing shockwave + subtle camera thud
+      if (p >= 0.27) {
+        if (state.p1.style === 'earth' && !state.introThudDoneP1) {
+          state.introThudDoneP1 = true;
+          spawnSparks(state, state.p1.x, FLOOR_Y - 4, '#f59e0b', 10, 220, 'rock');
+          state.shakeTimer = Math.max(state.shakeTimer, 0.22);
+          state.shakeIntensity = Math.max(state.shakeIntensity, 5.5);
+        }
+        if (state.p2.style === 'earth' && !state.introThudDoneP2) {
+          state.introThudDoneP2 = true;
+          spawnSparks(state, state.p2.x, FLOOR_Y - 4, '#f59e0b', 10, 220, 'rock');
+          state.shakeTimer = Math.max(state.shakeTimer, 0.22);
+          state.shakeIntensity = Math.max(state.shakeIntensity, 5.5);
+        }
+      }
+
+      // Raiden Bo Staff floor plant static spark burst
+      if (p >= 0.67) {
+        if (state.p1.style === 'lightning' && !state.introSparkDoneP1) {
+          state.introSparkDoneP1 = true;
+          spawnSparks(
+            state,
+            state.p1.x + state.p1.facing * 28,
+            FLOOR_Y - 6,
+            '#e9d5ff',
+            10,
+            240,
+            'spark',
+          );
+        }
+        if (state.p2.style === 'lightning' && !state.introSparkDoneP2) {
+          state.introSparkDoneP2 = true;
+          spawnSparks(
+            state,
+            state.p2.x + state.p2.facing * 28,
+            FLOOR_Y - 6,
+            '#e9d5ff',
+            10,
+            240,
+            'spark',
+          );
+        }
+      }
+
+      if (state.introElapsed >= state.introDuration) {
+        finishRound1IntroPose(state);
+        state.phaseTimer = Math.max(state.phaseTimer, ROUND1_POST_INTRO_DURATION);
+        state.bannerText = 'ROUND 1';
+        state.bannerSubtext = state.isBossMatch ? 'FIRE STANCE' : 'READY';
+      }
+    } else if (state.roundNumber === 1) {
+      if (state.phaseTimer < 0.46) {
         state.bannerText = 'FIGHT!';
         state.bannerSubtext = '';
-      } else if (state.phaseTimer < 1.05) {
+      } else {
         state.bannerText = 'ROUND 1';
         state.bannerSubtext = state.isBossMatch ? 'FIRE STANCE' : 'READY';
       }
@@ -5715,7 +6233,7 @@ export function stepGame(
       state.bannerText = 'FIGHT!';
       state.bannerSubtext = '';
     }
-    if (state.phaseTimer <= 0) {
+    if (state.phaseTimer <= 0 && !state.introActive) {
       state.phase = 'FIGHTING';
       state.bannerText = '';
       state.bannerSubtext = '';
@@ -5755,9 +6273,11 @@ export function stepGame(
           state.bannerText =
             state.mode === 'local_pvp'
               ? `P1 — ${winSpec.name.toUpperCase()} WINS`
-              : `${winSpec.name.toUpperCase()} — ${winSpec.characterTitle.toUpperCase()} WINS`;
+              : state.mode === 'ai_vs_ai'
+                ? `AI 1 — ${winSpec.name.toUpperCase()} WINS`
+                : `${winSpec.name.toUpperCase()} — ${winSpec.characterTitle.toUpperCase()} WINS`;
           state.bannerSubtext =
-            state.mode === 'local_pvp'
+            state.mode === 'local_pvp' || state.mode === 'ai_vs_ai'
               ? `${winSpec.characterTitle} claims the Dojo`
               : 'You mastered the Dojo';
           if (
@@ -5775,9 +6295,11 @@ export function stepGame(
           state.bannerText =
             state.mode === 'local_pvp'
               ? `P2 — ${winSpec.name.toUpperCase()} WINS`
-              : `${winSpec.name.toUpperCase()} — ${winSpec.characterTitle.toUpperCase()} WINS`;
+              : state.mode === 'ai_vs_ai'
+                ? `AI 2 — ${winSpec.name.toUpperCase()} WINS`
+                : `${winSpec.name.toUpperCase()} — ${winSpec.characterTitle.toUpperCase()} WINS`;
           state.bannerSubtext =
-            state.mode === 'local_pvp'
+            state.mode === 'local_pvp' || state.mode === 'ai_vs_ai'
               ? `${winSpec.characterTitle} claims the Dojo`
               : 'Your rival claimed the Dojo';
           if (
@@ -5795,10 +6317,6 @@ export function stepGame(
     }
   }
 
-  const p2Input =
-    state.mode === 'local_pvp' && p2InputOverride
-      ? p2InputOverride
-      : computeAIInput(state, state.p2, state.p1, dt);
   const emptyInput: InputState = {
     left: false,
     right: false,
@@ -5814,27 +6332,67 @@ export function stepGame(
     dodgeDir: 0,
   };
 
+  const isReplay = replayOptions?.isReplay === true;
+  const p1Input = isReplay
+    ? playerInput
+    : state.mode === 'ai_vs_ai'
+      ? computeAIInput(
+          state,
+          state.p1,
+          state.p2,
+          dt,
+          state.ai1,
+          state.ai1DifficultyLevel,
+        )
+      : playerInput;
+  const p2Input = isReplay
+    ? (p2InputOverride ?? emptyInput)
+    : state.mode === 'local_pvp' && p2InputOverride
+      ? p2InputOverride
+      : state.mode === 'ai_vs_ai'
+        ? computeAIInput(
+            state,
+            state.p2,
+            state.p1,
+            dt,
+            state.ai,
+            state.ai2DifficultyLevel,
+          )
+        : computeAIInput(state, state.p2, state.p1, dt);
+
+  if (!isReplay) {
+    replayOptions?.onResolvedInputs?.(p1Input, p2Input);
+  }
+
+  const isFighting = state.phase === 'FIGHTING';
+  if (isReplay || state.mode === 'ai_vs_ai') {
+    recordAIInputFrame(state, state.ai1InputLog, p1Input, state.p1, realDt, isFighting);
+  }
+  if (isReplay || state.mode !== 'local_pvp') {
+    recordAIInputFrame(state, state.ai2InputLog, p2Input, state.p2, realDt, isFighting);
+  }
+
   const queuedSurges: Array<'p1' | 'p2'> = [];
   updateFighter(
     state,
     state.p1,
     state.p2,
-    state.phase === 'FIGHTING' ? playerInput : emptyInput,
+    isFighting ? p1Input : emptyInput,
     dt,
-    state.phase === 'FIGHTING' ? p2Input : emptyInput,
+    isFighting ? p2Input : emptyInput,
     queuedSurges,
   );
   updateFighter(
     state,
     state.p2,
     state.p1,
-    state.phase === 'FIGHTING' ? p2Input : emptyInput,
+    isFighting ? p2Input : emptyInput,
     dt,
-    state.phase === 'FIGHTING' ? playerInput : emptyInput,
+    isFighting ? p1Input : emptyInput,
     queuedSurges,
   );
 
-  if (queuedSurges.length > 0 && state.phase === 'FIGHTING') {
+  if (queuedSurges.length > 0 && isFighting) {
     const [firstId, ...restQueue] = queuedSurges;
     startSuperFreezeForActor(state, firstId, restQueue, [...queuedSurges]);
     return;
@@ -5842,13 +6400,13 @@ export function stepGame(
 
   resolvePushboxes(state.p1, state.p2);
 
-  if (state.phase === 'FIGHTING') {
-    checkCombatHits(state, playerInput, p2Input);
+  if (isFighting) {
+    checkCombatHits(state, p1Input, p2Input);
 
     // Tetsu Stone Skin body contact tremor damage
     const tremorPairs: Array<[Fighter, Fighter, InputState]> = [
       [state.p1, state.p2, p2Input],
-      [state.p2, state.p1, playerInput],
+      [state.p2, state.p1, p1Input],
     ];
     for (const [armored, foe, foeInput] of tremorPairs) {
       if (
@@ -6005,6 +6563,8 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
     arcadeStage: state.arcadeStage,
     survivalStreak: state.survivalStreak,
     aiDifficultyLevel: state.aiDifficultyLevel,
+    ai1DifficultyLevel: state.ai1DifficultyLevel,
+    ai2DifficultyLevel: state.ai2DifficultyLevel,
     isBossMatch: state.isBossMatch,
     bannerText: state.bannerText,
     bannerSubtext: state.bannerSubtext,
@@ -6013,6 +6573,7 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
     disarmBannerText: state.disarmBannerText,
     disarmBannerTimer: state.disarmBannerTimer,
     isSuperFreeze: state.superFreeze !== null,
+    isRound1Intro: state.phase === 'ROUND_INTRO' && state.introActive,
     winnerId: state.winnerId,
     winnerX:
       state.winnerId === 'p1'
@@ -6024,6 +6585,8 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
     combo: cloneComboTracker(state.p1Combo),
     p1Combo: cloneComboTracker(state.p1Combo),
     p2Combo: cloneComboTracker(state.p2Combo),
+    p1Input: cloneAIInputSnapshot(state.ai1InputLog),
+    p2Input: cloneAIInputSnapshot(state.ai2InputLog),
     combatStats: {
       p1: {...state.combatStats.p1},
       p2: {...state.combatStats.p2},

@@ -595,7 +595,7 @@ export function TouchControls({
             <span className="w-2.5 h-2.5 rounded-full bg-amber-200/70" />
           </div>
         </div>
-        <span className="text-[10px] font-medium tracking-wide text-amber-100/50">
+        <span className="text-touch-sub font-medium tracking-wide text-amber-100/55 whitespace-nowrap">
           Away Block · 2× Dodge
         </span>
       </div>
@@ -622,7 +622,7 @@ export function TouchControls({
                 type="button"
                 onMouseDown={handleButtonMouseDown('skill')}
                 aria-label="Signature Skill"
-                className={`relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 md:w-[54px] md:h-[54px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+                className={`relative overflow-hidden w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
                   skillReady
                     ? pressedBtns.skill
                       ? 'scale-[0.92] border-amber-200 bg-amber-500/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
@@ -656,11 +656,11 @@ export function TouchControls({
                     strokeOpacity={skillReady ? 0.92 : 0.72}
                   />
                 </svg>
-                <span className="relative font-display text-[9px] sm:text-[10px] font-extrabold tracking-wider">
+                <span className="relative font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center">
                   SKILL
                 </span>
                 {!skillReady && (
-                  <span className="relative font-mono-tabular text-[9px] font-semibold text-amber-200/85">
+                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-amber-200/85 whitespace-nowrap">
                     {skillCooldown.toFixed(1)}s
                   </span>
                 )}
@@ -685,7 +685,7 @@ export function TouchControls({
                 type="button"
                 onMouseDown={handleButtonMouseDown('throw')}
                 aria-label="Throw tactical weapon"
-                className={`relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 md:w-[54px] md:h-[54px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+                className={`relative overflow-hidden w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
                   throwReady
                     ? pressedBtns.throw
                       ? 'scale-[0.92] border-cyan-200 bg-cyan-500/45 text-cyan-50 shadow-[0_0_20px_rgba(34,211,238,0.7)]'
@@ -699,11 +699,11 @@ export function TouchControls({
                     style={{height: `${fillPct}%`}}
                   />
                 )}
-                <span className="relative font-display text-[9px] sm:text-[10px] font-extrabold tracking-wider">
-                  THROW
+                <span className="relative font-display text-touch-secondary font-extrabold tracking-tight whitespace-nowrap text-center">
+                  WEAPON
                 </span>
                 {!throwReady && (
-                  <span className="relative font-mono-tabular text-[9px] font-semibold text-cyan-200/80">
+                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-cyan-200/80 whitespace-nowrap">
                     {throwCooldown.toFixed(1)}s
                   </span>
                 )}
@@ -716,14 +716,14 @@ export function TouchControls({
             type="button"
             onMouseDown={handleButtonMouseDown('grapple')}
             aria-label="Close-range throw or grapple"
-            className={`w-11 h-11 sm:w-12 sm:h-12 md:w-[54px] md:h-[54px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.grapple
                 ? 'scale-[0.92] border-fuchsia-300 bg-fuchsia-500/40 text-fuchsia-50 shadow-[0_0_20px_rgba(217,70,239,0.7)]'
                 : 'border-fuchsia-300/40 bg-[#0d080b]/68 text-fuchsia-100 hover:border-fuchsia-300/75'
             }`}
           >
-            <span className="font-display text-[9px] sm:text-[10px] font-extrabold tracking-wider">
-              GRAB
+            <span className="font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center">
+              THROW
             </span>
           </button>
         </div>
@@ -735,13 +735,13 @@ export function TouchControls({
             type="button"
             onMouseDown={handleButtonMouseDown('kick')}
             aria-label="Kick attack"
-            className={`w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.kick
                 ? 'scale-[0.92] border-rose-300 bg-rose-500/40 text-rose-50 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
                 : 'border-amber-200/25 bg-[#0d080b]/62 text-amber-100/90 hover:border-rose-300/50'
             }`}
           >
-            <span className="font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
               KICK
             </span>
           </button>
@@ -751,7 +751,7 @@ export function TouchControls({
             type="button"
             onMouseDown={handleButtonMouseDown('surge')}
             aria-label="Elemental Surge"
-            className={`w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
               surgeReady
                 ? `${surgeTheme.readyClass} ${pressedBtns.surge ? 'scale-[0.92]' : 'animate-pulse'}`
                 : pressedBtns.surge
@@ -760,14 +760,14 @@ export function TouchControls({
             }`}
           >
             <span
-              className={`font-display text-[9px] sm:text-[10px] font-extrabold tracking-wider ${
+              className={`font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center ${
                 surgeReady ? surgeTheme.labelClass : ''
               }`}
             >
               SURGE
             </span>
             {!surgeReady && (
-              <span className="font-mono-tabular text-[9px] text-amber-100/55">
+              <span className="font-mono-tabular text-touch-sub text-amber-100/60 whitespace-nowrap">
                 {Math.floor(energyPct)}%
               </span>
             )}
@@ -779,13 +779,13 @@ export function TouchControls({
             type="button"
             onMouseDown={handleButtonMouseDown('light')}
             aria-label="Light attack"
-            className={`w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.light
                 ? 'scale-[0.92] border-amber-300 bg-amber-400/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
                 : 'border-amber-300/30 bg-[#0d080b]/65 text-amber-100 hover:border-amber-300/60'
             }`}
           >
-            <span className="font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
               LIGHT
             </span>
           </button>
@@ -795,13 +795,13 @@ export function TouchControls({
             type="button"
             onMouseDown={handleButtonMouseDown('heavy')}
             aria-label="Heavy attack"
-            className={`w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border backdrop-blur-sm flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.heavy
                 ? 'scale-[0.92] border-orange-300 bg-orange-500/45 text-orange-50 shadow-[0_0_20px_rgba(249,115,22,0.7)]'
                 : 'border-orange-300/30 bg-[#0d080b]/65 text-orange-100 hover:border-orange-300/60'
             }`}
           >
-            <span className="font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
               HEAVY
             </span>
           </button>

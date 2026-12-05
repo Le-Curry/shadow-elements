@@ -1,10 +1,16 @@
 import {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
+  BookOpen,
+  Bot,
+  Film,
+  Flame,
   Gamepad2,
+  Keyboard,
   Music,
   RotateCcw,
   SlidersHorizontal,
+  Trophy,
   Volume2,
   VolumeX,
   X,
@@ -19,12 +25,26 @@ import {
   resetProfileKeybinds,
   saveKeybinds,
 } from '../game/keybinds';
-import {Flame} from 'lucide-react';
+import {MovelistTabId} from '../game/movelist';
+import {SavedReplay} from '../game/replay';
 import {sound} from '../game/sound';
-import {ComboHudMode} from '../game/types';
+import {
+  ComboHudMode,
+  ElementStyle,
+  MatchMode,
+  PlayerStats,
+} from '../game/types';
+import {BattleRecordsContent} from './BattleRecordsModal';
+import {MatchReplaysContent} from './MatchReplaysContent';
+import {MovelistContent} from './MovelistModal';
 import {TouchUiPreference} from './TouchControls';
 
-export type SettingsTabId = 'general' | KeybindProfileId;
+export type SettingsTabId =
+  | 'general'
+  | 'controls'
+  | 'movelist'
+  | 'replays'
+  | 'records';
 
 interface SettingsModalProps {
   keybinds: KeybindConfig;
@@ -39,7 +59,19 @@ interface SettingsModalProps {
   onChangeTouchUiMode: (next: TouchUiPreference) => void;
   comboHudMode: ComboHudMode;
   onChangeComboHudMode: (next: ComboHudMode) => void;
-  initialTab?: SettingsTabId;
+  showAiInputDisplay: boolean;
+  onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  stats: PlayerStats;
+  onResetStats: () => void;
+  replays?: SavedReplay[];
+  onWatchReplay?: (replay: SavedReplay) => void;
+  onDeleteReplay?: (id: string) => void;
+  mode?: MatchMode;
+  p1Style?: ElementStyle;
+  p2Style?: ElementStyle;
+  initialMovelistTab?: MovelistTabId;
+  initialTab?: SettingsTabId | KeybindProfileId;
+  initialKeybindProfile?: KeybindProfileId;
   onClose: () => void;
 }
 
@@ -47,26 +79,60 @@ const SETTINGS_TABS: Array<{
   id: SettingsTabId;
   label: string;
   subtitle: string;
+  icon: typeof SlidersHorizontal;
 }> = [
   {
     id: 'general',
     label: 'General & Audio',
-    subtitle: 'Audio mixer, Combo HUD display & touch controls',
+    subtitle: 'Audio mixer, touch controls, Combo HUD & AI input display',
+    icon: SlidersHorizontal,
   },
   {
+    id: 'controls',
+    label: 'Controls & Keybinds',
+    subtitle: 'Click any action row and press a key to rebind for 1P or 2P',
+    icon: Keyboard,
+  },
+  {
+    id: 'movelist',
+    label: 'Movelist & Guide',
+    subtitle: 'All 8 fighters, directional strikes, throws, skills & live previews',
+    icon: BookOpen,
+  },
+  {
+    id: 'replays',
+    label: 'Match Replays',
+    subtitle: 'Deterministic local replays (up to 10 saved) with live input theater',
+    icon: Film,
+  },
+  {
+    id: 'records',
+    label: 'Battle Records',
+    subtitle:
+      'Lifetime Versus AI, Endless Survival & Arcade Gauntlet stats (Training, AI vs. AI & Replays excluded)',
+    icon: Trophy,
+  },
+];
+
+const KEYBIND_SUBTABS: Array<{
+  id: KeybindProfileId;
+  label: string;
+  hint: string;
+}> = [
+  {
     id: 'single',
-    label: '1P Keybinds',
-    subtitle: 'Versus AI, Arcade Gauntlet, Endless Survival & Dojo Training',
+    label: '1P Modes',
+    hint: 'Versus AI, Arcade Gauntlet, Endless Survival & Dojo Training',
   },
   {
     id: 'p1',
     label: '2P - Player 1',
-    subtitle: 'Player 1 (Left Fighter) in Local 2-Player Mode',
+    hint: 'Player 1 (Left Fighter) in Local 2-Player Mode',
   },
   {
     id: 'p2',
     label: '2P - Player 2',
-    subtitle: 'Player 2 (Right Fighter) in Local 2-Player Mode',
+    hint: 'Player 2 (Right Fighter) in Local 2-Player Mode',
   },
 ];
 
@@ -122,6 +188,12 @@ const IGNORED_OS_CODES = new Set([
   'ContextMenu',
 ]);
 
+function isKeybindProfileId(
+  tab: SettingsTabId | KeybindProfileId,
+): tab is KeybindProfileId {
+  return tab === 'single' || tab === 'p1' || tab === 'p2';
+}
+
 export function SettingsModal({
   keybinds,
   onUpdateKeybinds,
@@ -135,13 +207,33 @@ export function SettingsModal({
   onChangeTouchUiMode,
   comboHudMode,
   onChangeComboHudMode,
+  showAiInputDisplay,
+  onChangeShowAiInputDisplay,
+  stats,
+  onResetStats,
+  replays = [],
+  onWatchReplay,
+  onDeleteReplay,
+  mode = 'versus',
+  p1Style = 'fire',
+  p2Style = 'wind',
+  initialMovelistTab,
   initialTab = 'general',
+  initialKeybindProfile,
   onClose,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(() =>
+    isKeybindProfileId(initialTab) ? 'controls' : initialTab,
+  );
+  const [activeProfile, setActiveProfile] = useState<KeybindProfileId>(() => {
+    if (initialKeybindProfile) return initialKeybindProfile;
+    if (isKeybindProfileId(initialTab)) return initialTab;
+    return mode === 'local_pvp' ? 'p1' : 'single';
+  });
   const [listeningAction, setListeningAction] = useState<KeybindAction | null>(
     null,
   );
+  const [movelistSplitView, setMovelistSplitView] = useState(false);
 
   const conflictsByProfile = useMemo(
     () => ({
@@ -152,16 +244,22 @@ export function SettingsModal({
     [keybinds],
   );
 
-  const isKeybindTab = activeTab !== 'general';
-  const activeProfile: KeybindProfileId =
-    activeTab === 'general' ? 'single' : activeTab;
+  const hasAnyConflict =
+    conflictsByProfile.single.size > 0 ||
+    conflictsByProfile.p1.size > 0 ||
+    conflictsByProfile.p2.size > 0;
+
+  const isControlsTab = activeTab === 'controls';
+  const isMovelistTab = activeTab === 'movelist';
   const activeConflicts = conflictsByProfile[activeProfile];
   const activeTabMeta =
     SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0];
+  const activeSubtabMeta =
+    KEYBIND_SUBTABS.find((t) => t.id === activeProfile) ?? KEYBIND_SUBTABS[0];
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (listeningAction && activeTab !== 'general') {
+      if (listeningAction && activeTab === 'controls') {
         e.preventDefault();
         e.stopPropagation();
         if (e.code === 'Escape') {
@@ -176,7 +274,7 @@ export function SettingsModal({
           p1: {...keybinds.p1},
           p2: {...keybinds.p2},
         };
-        next[activeTab][listeningAction] = e.code;
+        next[activeProfile][listeningAction] = e.code;
         saveKeybinds(next);
         onUpdateKeybinds(next);
         setListeningAction(null);
@@ -192,17 +290,31 @@ export function SettingsModal({
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [activeTab, keybinds, listeningAction, onClose, onUpdateKeybinds]);
+  }, [
+    activeProfile,
+    activeTab,
+    keybinds,
+    listeningAction,
+    onClose,
+    onUpdateKeybinds,
+  ]);
 
   const handleSelectTab = (tab: SettingsTabId) => {
     setListeningAction(null);
     setActiveTab(tab);
+    if (tab !== 'movelist') {
+      setMovelistSplitView(false);
+    }
+  };
+
+  const handleSelectProfile = (profile: KeybindProfileId) => {
+    setListeningAction(null);
+    setActiveProfile(profile);
   };
 
   const handleResetProfile = () => {
-    if (activeTab === 'general') return;
     setListeningAction(null);
-    const next = resetProfileKeybinds(keybinds, activeTab);
+    const next = resetProfileKeybinds(keybinds, activeProfile);
     onUpdateKeybinds(next);
   };
 
@@ -211,6 +323,14 @@ export function SettingsModal({
     TOUCH_OPTIONS.find((opt) => opt.id === touchUiMode)?.detail ?? '';
   const activeComboHudDetail =
     COMBO_HUD_OPTIONS.find((opt) => opt.id === comboHudMode)?.detail ?? '';
+
+  const dialogWidthClass = isMovelistTab
+    ? mode === 'local_pvp' && movelistSplitView
+      ? 'max-w-[1320px]'
+      : 'max-w-5xl'
+    : activeTab === 'replays'
+      ? 'max-w-3xl'
+      : 'max-w-2xl';
 
   return (
     <div
@@ -227,48 +347,48 @@ export function SettingsModal({
       }}
     >
       <div
-        className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden"
+        className={`relative w-full ${dialogWidthClass} modal-dvh flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400 via-orange-500 to-cyan-400" />
 
         {/* Header */}
-        <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
+        <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>Shadow Elements</span>
             </div>
             <h2
               id="settings-modal-title"
-              className="mt-0.5 font-display text-xl sm:text-2xl font-extrabold tracking-wider uppercase text-amber-50 text-balance"
+              className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50 text-balance"
             >
-              Settings &amp; Controls
+              Settings
             </h2>
-            <p className="mt-0.5 text-xs text-amber-100/65">
+            <p className="mt-0.5 text-modal-body text-amber-100/68">
               {activeTabMeta.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="min-w-[42px] min-h-[42px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             aria-label="Close settings"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 4 Unified Tabs */}
+        {/* 5 Unified Top Tabs (Horizontally scrollable on narrow screens) */}
         <div
-          className="px-4 sm:px-6 py-2.5 border-b border-amber-100/10 flex items-center gap-2 overflow-x-auto touch-pan-x shrink-0 bg-black/30"
+          className="modal-tabs-compact px-4 sm:px-6 py-2.5 border-b border-amber-100/10 flex items-center gap-2 dojo-scroll-x shrink-0 bg-black/30"
           role="tablist"
           aria-label="Settings Categories"
         >
           {SETTINGS_TABS.map((tab) => {
+            const Icon = tab.icon;
             const active = activeTab === tab.id;
-            const hasConflict =
-              tab.id !== 'general' && conflictsByProfile[tab.id].size > 0;
+            const showConflict = tab.id === 'controls' && hasAnyConflict;
             return (
               <button
                 key={tab.id}
@@ -276,16 +396,24 @@ export function SettingsModal({
                 role="tab"
                 aria-selected={active}
                 onClick={() => handleSelectTab(tab.id)}
-                className={`min-h-[44px] px-3.5 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 ${
+                className={`min-h-[40px] sm:min-h-[42px] px-3 sm:px-3.5 py-2 rounded-lg border text-modal-tab font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 ${
                   active
-                    ? tab.id === 'p2'
-                      ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-100 shadow-sm'
-                      : 'bg-amber-500/20 border-amber-400/65 text-amber-100 shadow-sm'
+                    ? 'bg-amber-500/20 border-amber-400/65 text-amber-100 shadow-sm'
                     : 'bg-black/45 border-amber-100/12 text-amber-100/70 hover:text-amber-50 hover:border-amber-200/30'
                 }`}
               >
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active ? 'text-amber-300' : 'text-amber-200/60'
+                  }`}
+                />
                 <span>{tab.label}</span>
-                {hasConflict && (
+                {tab.id === 'replays' && replays.length > 0 && (
+                  <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-300/35">
+                    {replays.length}
+                  </span>
+                )}
+                {showConflict && (
                   <AlertTriangle
                     className="w-3.5 h-3.5 text-amber-300 shrink-0"
                     aria-label="Key conflict detected"
@@ -297,8 +425,8 @@ export function SettingsModal({
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="flex-1 overflow-y-auto touch-pan-y overscroll-y-contain px-4 sm:px-6 py-4 space-y-4">
-          {activeTab === 'general' ? (
+        <div className="flex-1 min-h-0 dojo-scroll-y px-4 sm:px-6 py-4 pb-8 space-y-4">
+          {activeTab === 'general' && (
             <>
               {/* Audio Mixer Section */}
               <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-4">
@@ -319,14 +447,14 @@ export function SettingsModal({
                         ? 'bg-rose-950/50 border-rose-400/45 text-rose-200 hover:bg-rose-900/60'
                         : 'bg-amber-500/15 border-amber-300/45 text-amber-100 hover:bg-amber-500/25'
                     }`}
-                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    aria-label={muted ? 'Unmute all audio' : 'Mute all audio'}
                   >
                     {muted ? (
                       <VolumeX className="w-4 h-4 text-rose-300" />
                     ) : (
                       <Volume2 className="w-4 h-4 text-amber-300" />
                     )}
-                    <span>{muted ? 'Audio Muted' : 'Audio Active'}</span>
+                    <span>{muted ? 'Muted (All)' : 'Mute All'}</span>
                   </button>
                 </div>
 
@@ -391,16 +519,14 @@ export function SettingsModal({
 
               {/* On-Screen Touch Controls Section */}
               <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div>
-                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
-                      <Gamepad2 className="w-4 h-4 text-amber-300" />
-                      <span>On-Screen Touch Controls</span>
-                    </h3>
-                    <p className="text-xs text-amber-100/65 mt-0.5">
-                      {activeTouchDetail}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Gamepad2 className="w-4 h-4 text-amber-300" />
+                    <span>On-Screen Touch Controls</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    {activeTouchDetail}
+                  </p>
                 </div>
 
                 <div
@@ -433,24 +559,22 @@ export function SettingsModal({
                 </div>
               </section>
 
-              {/* Arcade Combo HUD Section */}
+              {/* Combo HUD Display Section */}
               <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div>
-                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
-                      <Flame className="w-4 h-4 text-orange-400" />
-                      <span>Arcade Combo HUD</span>
-                    </h3>
-                    <p className="text-xs text-amber-100/65 mt-0.5">
-                      {activeComboHudDetail}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Flame className="w-4 h-4 text-orange-400" />
+                    <span>Combo HUD Display</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    {activeComboHudDetail}
+                  </p>
                 </div>
 
                 <div
                   className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
                   role="radiogroup"
-                  aria-label="Arcade Combo HUD Display Mode"
+                  aria-label="Combo HUD Display Mode"
                 >
                   {COMBO_HUD_OPTIONS.map((opt) => {
                     const active = comboHudMode === opt.id;
@@ -476,18 +600,103 @@ export function SettingsModal({
                   })}
                 </div>
               </section>
+
+              {/* Show AI Input Display Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Bot className="w-4 h-4 text-violet-300" />
+                    <span>Show AI Input Display</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    {showAiInputDisplay
+                      ? 'Displays live AI D-pad, button taps & 5-move history during Versus AI, Arcade, Survival & Dojo Training.'
+                      : 'Hidden outside AI vs. AI Spectator Mode (always toggleable in spectator bar).'}
+                  </p>
+                </div>
+
+                <div
+                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Show AI Input Display"
+                >
+                  {[
+                    {id: true, label: 'ON'},
+                    {id: false, label: 'OFF'},
+                  ].map((opt) => {
+                    const active = showAiInputDisplay === opt.id;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          sound.unlock();
+                          onChangeShowAiInputDisplay(opt.id);
+                        }}
+                        className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-gradient-to-r from-violet-400 to-fuchsia-500 text-[#0b0709] shadow-sm'
+                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </>
-          ) : (
+          )}
+
+          {activeTab === 'controls' && (
             <>
+              {/* Profile Sub-Tabs: 1P Modes | 2P - Player 1 | 2P - Player 2 */}
+              <div
+                className="flex sm:grid sm:grid-cols-3 items-center gap-1.5 p-1 rounded-xl bg-black/55 border border-amber-100/14 dojo-scroll-x"
+                role="tablist"
+                aria-label="Keybind Profiles"
+              >
+                {KEYBIND_SUBTABS.map((sub) => {
+                  const active = activeProfile === sub.id;
+                  const subConflict = conflictsByProfile[sub.id].size > 0;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleSelectProfile(sub.id)}
+                      className={`min-h-[40px] px-3 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 ${
+                        active
+                          ? sub.id === 'p2'
+                            ? 'bg-cyan-500/25 border border-cyan-400/65 text-cyan-100 shadow-sm'
+                            : 'bg-amber-500/25 border border-amber-400/65 text-amber-100 shadow-sm'
+                          : 'border border-transparent text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                      }`}
+                    >
+                      <span>{sub.label}</span>
+                      {subConflict && (
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 text-amber-300 shrink-0"
+                          aria-label="Key conflict detected"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-amber-100/75">
-                  Click any input button and press a physical key to rebind. Press Esc to cancel capture.
+                <span className="text-amber-100/70">
+                  {activeSubtabMeta.hint} · Press Esc to cancel capture.
                 </span>
                 {activeConflicts.size > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-400/50 bg-amber-950/60 text-amber-200 text-[11px] font-semibold">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span>
-                      Duplicate or cross-player key conflict ({activeConflicts.size})
+                      Key conflict ({activeConflicts.size})
                     </span>
                   </span>
                 )}
@@ -507,17 +716,17 @@ export function SettingsModal({
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-amber-50">
+                          <span className="text-modal-row font-semibold text-amber-50">
                             {item.label}
                           </span>
                           {isConflict && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/55 bg-amber-500/15 text-amber-200 text-[10px] font-bold tracking-wide uppercase">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/55 bg-amber-500/15 text-amber-200 text-[10px] font-bold tracking-wide uppercase whitespace-nowrap">
                               <AlertTriangle className="w-3 h-3 text-amber-300 shrink-0" />
                               <span>Key Conflict</span>
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-amber-100/55 truncate">
+                        <div className="text-modal-body text-amber-100/60">
                           {item.hint}
                         </div>
                       </div>
@@ -529,7 +738,7 @@ export function SettingsModal({
                             prev === item.action ? null : item.action,
                           )
                         }
-                        className={`min-w-[126px] min-h-[44px] px-3 py-1.5 rounded-lg border font-mono-tabular text-xs font-bold tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`min-w-[116px] sm:min-w-[134px] min-h-[42px] sm:min-h-[44px] px-3 py-1.5 rounded-lg border font-mono-tabular text-modal-keycap font-bold tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           isListening
                             ? 'border-amber-300 bg-amber-400/25 text-amber-100 ring-2 ring-amber-300/45 shadow-[0_0_18px_rgba(251,191,36,0.35)]'
                             : isConflict
@@ -553,15 +762,45 @@ export function SettingsModal({
               </div>
             </>
           )}
+
+          {activeTab === 'movelist' && (
+            <MovelistContent
+              mode={mode}
+              p1Style={p1Style}
+              p2Style={p2Style}
+              initialTab={initialMovelistTab ?? p1Style}
+              keybinds={keybinds}
+              onSplitViewChange={setMovelistSplitView}
+            />
+          )}
+
+          {activeTab === 'replays' && (
+            <MatchReplaysContent
+              replays={replays}
+              onWatchReplay={(replay) => {
+                onClose();
+                onWatchReplay?.(replay);
+              }}
+              onDeleteReplay={(id) => onDeleteReplay?.(id)}
+            />
+          )}
+
+          {activeTab === 'records' && (
+            <BattleRecordsContent
+              stats={stats}
+              onResetStats={onResetStats}
+              showResetFooter
+            />
+          )}
         </div>
 
-        {/* Footer */}
+        {/* Pinned Footer */}
         <div
-          className={`px-4 sm:px-6 py-3.5 border-t border-amber-100/12 bg-black/35 flex flex-wrap items-center gap-3 shrink-0 ${
-            isKeybindTab ? 'justify-between' : 'justify-end'
+          className={`modal-footer-compact px-4 sm:px-6 py-3 sm:py-3.5 border-t border-amber-100/14 bg-black/55 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center gap-3 shrink-0 ${
+            isControlsTab ? 'justify-between' : 'justify-end'
           }`}
         >
-          {isKeybindTab && (
+          {isControlsTab && (
             <button
               type="button"
               onClick={handleResetProfile}

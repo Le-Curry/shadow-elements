@@ -81,7 +81,7 @@ export function ArcadeChampion({
   }, [run.playerStyle]);
 
   return (
-    <div className="relative w-full h-[100dvh] flex flex-col justify-between overflow-y-auto touch-pan-y overscroll-y-contain bg-[#09070a]">
+    <div className="relative w-full screen-dvh flex flex-col justify-between dojo-scroll-y bg-[#09070a]">
       <canvas
         ref={bgCanvasRef}
         width={ARENA_WIDTH}

@@ -57,7 +57,8 @@ export type FighterAction =
   | 'hitstun'
   | 'stunned'
   | 'ko'
-  | 'victory';
+  | 'victory'
+  | 'intro';
 
 export type AttackPhase = 'none' | 'windup' | 'active' | 'recovery';
 
@@ -324,9 +325,12 @@ export interface MistZone {
 export type MatchMode =
   | 'versus'
   | 'local_pvp'
+  | 'ai_vs_ai'
   | 'training'
   | 'arcade'
   | 'survival';
+
+export type SpectatorSpeed = 0.5 | 1 | 1.5;
 
 export type RoundFormat = 1 | 3 | 5;
 
@@ -432,6 +436,9 @@ export interface PlayerStats {
   bestSurvivalStreak: number;
   arcadeClears: PlayableElementStyle[];
   grandmasterArcadeClears: PlayableElementStyle[];
+  tournamentWins: number;
+  tournamentClears: PlayableElementStyle[];
+  grandmasterTournamentClears: PlayableElementStyle[];
 }
 
 export interface PendingStatDeltas {
@@ -465,6 +472,42 @@ export interface AIState {
   dummyJumpCooldown: number;
 }
 
+export type AIInputCommandKind =
+  | 'light'
+  | 'heavy'
+  | 'kick'
+  | 'grapple'
+  | 'throw'
+  | 'skill'
+  | 'surge'
+  | 'dodge';
+
+export interface AIInputHistoryEntry {
+  id: number;
+  label: string;
+  kind: AIInputCommandKind;
+  age: number;
+}
+
+export interface AIInputSnapshot {
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
+  guard: boolean;
+  dodgeDir: -1 | 0 | 1;
+  lightTimer: number;
+  heavyTimer: number;
+  kickTimer: number;
+  grappleTimer: number;
+  throwTimer: number;
+  skillTimer: number;
+  surgeTimer: number;
+  dodgeTimer: number;
+  pulseSeq: number;
+  history: AIInputHistoryEntry[];
+}
+
 export interface HUDStateSnapshot {
   mode: MatchMode;
   arena: ArenaStageId;
@@ -475,6 +518,8 @@ export interface HUDStateSnapshot {
   arcadeStage: number;
   survivalStreak: number;
   aiDifficultyLevel: AIDifficultyLevel;
+  ai1DifficultyLevel: AIDifficultyLevel;
+  ai2DifficultyLevel: AIDifficultyLevel;
   isBossMatch: boolean;
   bannerText: string;
   bannerSubtext: string;
@@ -483,12 +528,15 @@ export interface HUDStateSnapshot {
   disarmBannerText: string;
   disarmBannerTimer: number;
   isSuperFreeze: boolean;
+  isRound1Intro: boolean;
   winnerId: 'p1' | 'p2' | 'draw' | null;
   winnerX: number | null;
   training: TrainingOptions;
   combo: ComboTracker;
   p1Combo: ComboTracker;
   p2Combo: ComboTracker;
+  p1Input: AIInputSnapshot;
+  p2Input: AIInputSnapshot;
   combatStats: {
     p1: FighterCombatStats;
     p2: FighterCombatStats;
@@ -564,6 +612,8 @@ export interface GameState {
   survivalStreak: number;
   aiDifficulty: number;
   aiDifficultyLevel: AIDifficultyLevel;
+  ai1DifficultyLevel: AIDifficultyLevel;
+  ai2DifficultyLevel: AIDifficultyLevel;
   roundsToWin: number;
   isBossMatch: boolean;
   phase: MatchPhase;
@@ -607,6 +657,16 @@ export interface GameState {
   victoryPosePlayedSfx: boolean;
   victoryParticleTimer: number;
 
+  introActive: boolean;
+  introElapsed: number;
+  introDuration: number;
+  introSfxTriggered: boolean;
+  introParticleTimer: number;
+  introThudDoneP1: boolean;
+  introThudDoneP2: boolean;
+  introSparkDoneP1: boolean;
+  introSparkDoneP2: boolean;
+
   training: TrainingOptions;
   trainingRefillTimer: number;
   comboRecordBaseline: number;
@@ -617,6 +677,10 @@ export interface GameState {
   p1: Fighter;
   p2: Fighter;
   ai: AIState;
+  ai1: AIState;
+  ai1InputLog: AIInputSnapshot;
+  ai2InputLog: AIInputSnapshot;
+  aiInputSeq: number;
 
   shockwaves: Shockwave[];
   droppedWeapons: DroppedWeapon[];

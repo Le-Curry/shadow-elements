@@ -9,7 +9,9 @@ import {
   SlidersHorizontal,
   Sparkles,
   Swords,
+  Trophy,
 } from 'lucide-react';
+import {syncCanvasDpr} from '../game/canvas';
 import {
   AI_DIFFICULTY_OPTIONS,
   ARENA_HEIGHT,
@@ -29,12 +31,15 @@ import {
   hasModeKeybindConflicts,
   KeybindConfig,
   KeybindMap,
+  KeybindProfileId,
 } from '../game/keybinds';
 import {
   drawBackdrop,
   renderArenaThumbnail,
   renderFighterPreview,
 } from '../game/renderer';
+import {SavedReplay} from '../game/replay';
+import {TournamentRoundFormat} from '../game/tournament';
 import {
   AIDifficultyLevel,
   ArenaSelection,
@@ -47,7 +52,7 @@ import {
   RoundFormat,
   WeaponEnchantment,
 } from '../game/types';
-import {SettingsModal, SettingsTabId} from './SettingsModal';
+import {SettingsModal} from './SettingsModal';
 import {TouchUiPreference} from './TouchControls';
 
 export type OpponentChoice = 'random' | PlayableElementStyle;
@@ -85,7 +90,12 @@ interface FighterSelectProps {
   onSelectRoundFormat: (format: RoundFormat) => void;
   aiDifficultyLevel: AIDifficultyLevel;
   onSelectAiDifficultyLevel: (level: AIDifficultyLevel) => void;
+  ai1DifficultyLevel: AIDifficultyLevel;
+  onSelectAi1DifficultyLevel: (level: AIDifficultyLevel) => void;
+  ai2DifficultyLevel: AIDifficultyLevel;
+  onSelectAi2DifficultyLevel: (level: AIDifficultyLevel) => void;
   stats: PlayerStats;
+  onResetStats: () => void;
   keybinds: KeybindConfig;
   onUpdateKeybinds: (next: KeybindConfig) => void;
   sfxVolume: number;
@@ -98,7 +108,15 @@ interface FighterSelectProps {
   onChangeTouchUiMode: (next: TouchUiPreference) => void;
   comboHudMode: ComboHudMode;
   onChangeComboHudMode: (next: ComboHudMode) => void;
+  showAiInputDisplay: boolean;
+  onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  replays: SavedReplay[];
+  onWatchReplay: (replay: SavedReplay) => void;
+  onDeleteReplay: (id: string) => void;
   onStartMatch: () => void;
+  tournamentSetup?: boolean;
+  tournamentRoundFormat?: TournamentRoundFormat;
+  onSelectTournamentRoundFormat?: (format: TournamentRoundFormat) => void;
 }
 
 function togglePerkSlot(
@@ -128,8 +146,9 @@ function SilhouettePortrait({
     const start = performance.now();
 
     const frame = (now: number) => {
+      syncCanvasDpr(canvas, ctx, 180, 144, 2);
       const elapsed = (now - start) / 1000;
-      renderFighterPreview(ctx, style, elapsed, canvas.width, canvas.height);
+      renderFighterPreview(ctx, style, elapsed, 180, 144);
       rafId = requestAnimationFrame(frame);
     };
     rafId = requestAnimationFrame(frame);
@@ -164,7 +183,8 @@ function ArenaPreviewThumb({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    renderArenaThumbnail(ctx, arenaId, canvas.width, canvas.height, 2.3);
+    syncCanvasDpr(canvas, ctx, 192, 108, 2);
+    renderArenaThumbnail(ctx, arenaId, 192, 108, 2.3);
   }, [arenaId]);
 
   return (
@@ -331,6 +351,11 @@ const MODE_META: Record<
     ctaGlow:
       'from-amber-400 via-orange-400 to-cyan-400 shadow-[0_0_30px_rgba(6,182,212,0.28)]',
   },
+  ai_vs_ai: {
+    title: 'AI vs. AI Spectator',
+    ctaGlow:
+      'from-violet-400 via-fuchsia-400 to-amber-300 shadow-[0_0_30px_rgba(139,92,246,0.34)]',
+  },
   arcade: {
     title: 'Arcade Gauntlet',
     ctaGlow:
@@ -379,7 +404,12 @@ export function FighterSelect({
   onSelectRoundFormat,
   aiDifficultyLevel,
   onSelectAiDifficultyLevel,
+  ai1DifficultyLevel,
+  onSelectAi1DifficultyLevel,
+  ai2DifficultyLevel,
+  onSelectAi2DifficultyLevel,
   stats,
+  onResetStats,
   keybinds,
   onUpdateKeybinds,
   sfxVolume,
@@ -392,22 +422,39 @@ export function FighterSelect({
   onChangeTouchUiMode,
   comboHudMode,
   onChangeComboHudMode,
+  showAiInputDisplay,
+  onChangeShowAiInputDisplay,
+  replays,
+  onWatchReplay,
+  onDeleteReplay,
   onStartMatch,
+  tournamentSetup = false,
+  tournamentRoundFormat = 3,
+  onSelectTournamentRoundFormat,
 }: FighterSelectProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activeTab, setActiveTab] = useState<LoadoutDrawerTab>('loadout');
   const [loadoutOwner, setLoadoutOwner] = useState<'p1' | 'p2'>('p1');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('single');
+  const [settingsProfile, setSettingsProfile] =
+    useState<KeybindProfileId>('single');
 
   const isTraining = mode === 'training';
   const isArcade = mode === 'arcade';
   const isLocalPvP = mode === 'local_pvp';
+  const isAiVsAi = mode === 'ai_vs_ai';
+  const isDualRoster = isLocalPvP || isAiVsAi;
   const isSurvival = mode === 'survival';
   const isVersus = mode === 'versus';
   const voidUnlocked = stats.arcadeClears.length > 0;
   const activeDifficultySpec =
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === aiDifficultyLevel) ??
+    AI_DIFFICULTY_OPTIONS[1];
+  const ai1DifficultySpec =
+    AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === ai1DifficultyLevel) ??
+    AI_DIFFICULTY_OPTIONS[1];
+  const ai2DifficultySpec =
+    AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === ai2DifficultyLevel) ??
     AI_DIFFICULTY_OPTIONS[1];
 
   const backdropTheme: ArenaStageId = isArcade
@@ -431,6 +478,7 @@ export function FighterSelect({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
+      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 2);
       drawBackdrop(
         ctx,
         (now - start) / 1000,
@@ -451,39 +499,43 @@ export function FighterSelect({
   ];
   const arenaChoices: ArenaStageId[] = [...BASE_ARENA_IDS, 'void_eclipse'];
 
-  const modeSubtitle = isArcade
-    ? `${activeDifficultySpec.label} AI · Best of 3 · 5-Stage Gauntlet`
-    : isSurvival
-      ? `1-Round Bouts · +25% HP/Win · Best Streak: ${stats.bestSurvivalStreak}`
-      : isTraining
-        ? 'Unlimited Time · Live Hitboxes & Dummy Controls'
-        : isLocalPvP
-          ? `Best of ${roundFormat} ${roundFormat === 1 ? 'Round' : 'Rounds'} · Shared Keyboard`
-          : `${activeDifficultySpec.label} AI · Best of ${roundFormat} ${roundFormat === 1 ? 'Round' : 'Rounds'}`;
+  const modeSubtitle = tournamentSetup
+    ? `${activeDifficultySpec.label} AI · Best of ${tournamentRoundFormat} · 8-Fighter Elimination`
+    : isArcade
+      ? `${activeDifficultySpec.label} AI · Best of 3 · 5-Stage Gauntlet`
+      : isSurvival
+        ? `1-Round Bouts · +25% HP/Win · Best Streak: ${stats.bestSurvivalStreak}`
+        : isTraining
+          ? 'Unlimited Time · Live Hitboxes & Dummy Controls'
+          : isLocalPvP
+            ? `Best of ${roundFormat} ${roundFormat === 1 ? 'Round' : 'Rounds'} · Shared Keyboard`
+            : isAiVsAi
+              ? `${ai1DifficultySpec.label} AI vs. ${ai2DifficultySpec.label} AI · Best of ${roundFormat} · Live Input Taps`
+              : `${activeDifficultySpec.label} AI · Best of ${roundFormat} ${roundFormat === 1 ? 'Round' : 'Rounds'}`;
 
-  const editingP2OrDummy = (isLocalPvP || isTraining) && loadoutOwner === 'p2';
+  const editingP2OrDummy = (isDualRoster || isTraining) && loadoutOwner === 'p2';
   const activeEnchantment = editingP2OrDummy
-    ? isLocalPvP
+    ? isDualRoster
       ? p2Enchantment
       : dummyEnchantment
     : selectedEnchantment;
   const onChangeActiveEnchantment = editingP2OrDummy
-    ? isLocalPvP
+    ? isDualRoster
       ? onSelectP2Enchantment
       : onSelectDummyEnchantment
     : onSelectEnchantment;
   const activePerks = editingP2OrDummy
-    ? isLocalPvP
+    ? isDualRoster
       ? p2Perks
       : dummyPerks
     : p1Perks;
   const onChangeActivePerks = editingP2OrDummy
-    ? isLocalPvP
+    ? isDualRoster
       ? onChangeP2Perks
       : onChangeDummyPerks
     : onChangeP1Perks;
   const activeOwnerStyle = editingP2OrDummy
-    ? isLocalPvP
+    ? isDualRoster
       ? p2Style
       : dummyStyle
     : selectedStyle;
@@ -491,9 +543,16 @@ export function FighterSelect({
   const p1Spec = FIGHTER_SPECS[selectedStyle];
   const p1Skill = SIGNATURE_SKILL_SPECS[selectedStyle];
 
-  const openKeybindsEditor = (tab: SettingsTabId) => {
-    setSettingsTab(tab);
+  const openKeybindsEditor = (profile: KeybindProfileId) => {
+    setSettingsProfile(profile);
     setSettingsOpen(true);
+  };
+
+  const pickRandomUnlocked = (): PlayableElementStyle => {
+    const pool = voidUnlocked
+      ? PLAYABLE_STYLES
+      : PLAYABLE_STYLES.filter((s) => s !== 'void');
+    return pool[Math.floor(Math.random() * pool.length)] ?? 'fire';
   };
 
   const renderFighterStrip = (
@@ -501,16 +560,33 @@ export function FighterSelect({
     activeStyle: PlayableElementStyle,
     onPick: (style: PlayableElementStyle) => void,
     tone: 'amber' | 'cyan' = 'amber',
+    aiOptions?: {
+      difficulty: AIDifficultyLevel;
+      onSelectDifficulty: (level: AIDifficultyLevel) => void;
+    },
   ) => (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className={`text-xs font-bold tracking-[0.14em] uppercase ${
-            tone === 'cyan' ? 'text-cyan-300' : 'text-amber-200/85'
-          }`}
-        >
-          {title}
-        </span>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`text-xs font-bold tracking-[0.14em] uppercase ${
+              tone === 'cyan' ? 'text-cyan-300' : 'text-amber-200/85'
+            }`}
+          >
+            {title}
+          </span>
+          {aiOptions && (
+            <button
+              type="button"
+              onClick={() => onPick(pickRandomUnlocked())}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border border-violet-300/35 text-[10px] font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65 transition-colors cursor-pointer"
+              title={`Pick random unlocked fighter for ${title}`}
+            >
+              <Shuffle className="w-3 h-3" />
+              <span>Random</span>
+            </button>
+          )}
+        </div>
         <span className="text-xs text-amber-100/70 truncate">
           {FIGHTER_SPECS[activeStyle].name} ·{' '}
           {FIGHTER_SPECS[activeStyle].characterTitle} ·{' '}
@@ -518,9 +594,35 @@ export function FighterSelect({
         </span>
       </div>
 
+      {aiOptions && (
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-black/55 border border-amber-100/12">
+          {AI_DIFFICULTY_OPTIONS.map((opt) => {
+            const active = aiOptions.difficulty === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => aiOptions.onSelectDifficulty(opt.id)}
+                className={`min-h-[30px] px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? opt.id === 'grandmaster'
+                      ? 'bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50'
+                      : opt.id === 'novice'
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                        : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                    : 'text-amber-100/60 hover:text-amber-50 border border-transparent'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div
         className={`grid ${
-          isLocalPvP
+          isDualRoster
             ? 'grid-cols-2 sm:grid-cols-4 gap-1.5'
             : 'grid-cols-2 sm:grid-cols-4 gap-2'
         }`}
@@ -547,7 +649,7 @@ export function FighterSelect({
               }
               onClick={() => !locked && onPick(style)}
               className={`group relative rounded-xl ${
-                isLocalPvP ? 'p-2' : 'p-2 sm:p-2.5'
+                isDualRoster ? 'p-2' : 'p-2 sm:p-2.5'
               } border text-left transition-all overflow-hidden flex flex-col justify-between ${
                 locked
                   ? 'bg-[#0e0812]/72 border-fuchsia-400/15 opacity-70 cursor-not-allowed'
@@ -566,7 +668,7 @@ export function FighterSelect({
                 }`}
               />
               <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-amber-50 truncate">
+                <span className="font-display text-fighter-name font-extrabold uppercase tracking-wider text-amber-50 whitespace-nowrap truncate">
                   {spec.name}
                 </span>
                 {locked ? (
@@ -589,7 +691,7 @@ export function FighterSelect({
                 )}
               </div>
 
-              <div className={`text-[10px] font-semibold truncate ${accent.titleGlow}`}>
+              <div className={`text-fighter-title font-semibold truncate ${accent.titleGlow}`}>
                 {locked
                   ? 'Locked · Clear Arcade'
                   : freeTrainingPreview
@@ -598,21 +700,23 @@ export function FighterSelect({
               </div>
 
               <div className={`relative my-0.5 ${locked ? 'brightness-40 saturate-50' : ''}`}>
-                <SilhouettePortrait style={style} compact={isLocalPvP} />
+                <SilhouettePortrait style={style} compact={isDualRoster} />
                 {locked && (
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="px-1.5 py-0.5 rounded bg-black/80 border border-fuchsia-400/40 text-[9px] font-bold uppercase tracking-wider text-fuchsia-200 text-center leading-tight">
+                    <span className="px-1.5 py-0.5 rounded bg-black/80 border border-fuchsia-400/40 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-fuchsia-200 text-center leading-tight">
                       Clear Arcade Gauntlet to Unlock
                     </span>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-1 text-[10px] text-amber-100/70">
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-amber-100/72">
                 <span className="truncate">
                   {spec.title.replace(' Style', '')} · {spec.weaponName}
                 </span>
-                <span className="font-mono-tabular shrink-0">{spec.maxHp} HP</span>
+                <span className="font-mono-tabular whitespace-nowrap shrink-0">
+                  {spec.maxHp} HP
+                </span>
               </div>
             </button>
           );
@@ -622,7 +726,7 @@ export function FighterSelect({
   );
 
   return (
-    <div className="relative w-full h-[100dvh] flex flex-col justify-between overflow-y-auto touch-pan-y overscroll-y-contain bg-[#09070a]">
+    <div className="relative w-full screen-dvh flex flex-col overflow-hidden bg-[#09070a]">
       {/* Live Arena Backdrop */}
       <canvas
         ref={bgCanvasRef}
@@ -632,41 +736,55 @@ export function FighterSelect({
       />
       <div className="fixed inset-0 bg-gradient-to-b from-[#09070a]/80 via-[#09070a]/62 to-[#09070a]/92 pointer-events-none" />
 
-      {/* Top Navigation Bar */}
-      <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBackToTitle}
-          className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-xl backdrop-blur-md hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4 text-amber-300" />
-          <span>Back to Title</span>
-        </button>
+      {/* Pinned Top Navigation Bar */}
+      <header className="relative z-10 shrink-0 w-full bg-[#09070a]/72 backdrop-blur-md border-b border-amber-100/12">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={onBackToTitle}
+            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-black/55 border border-amber-200/20 rounded-xl backdrop-blur-md hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 text-amber-300" />
+            <span>Back to Modes</span>
+          </button>
 
-        <div className="text-right min-w-0">
-          <h1 className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase text-amber-50">
-            {MODE_META[mode].title}
-          </h1>
-          <p className="text-[11px] sm:text-xs text-amber-200/70 truncate">
-            {modeSubtitle}
-          </p>
+          <div className="text-right min-w-0">
+            <h1 className="font-display text-mode-title font-extrabold tracking-wider uppercase text-amber-50 truncate">
+              {tournamentSetup ? 'Player Tournament' : MODE_META[mode].title}
+            </h1>
+            <p className="text-mode-sub text-amber-200/72 truncate">
+              {modeSubtitle}
+            </p>
+          </div>
         </div>
       </header>
 
-      {/* Main Fighter Strip + Tabbed Loadout Drawer + FIGHT! CTA */}
-      <main className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-col gap-3.5 my-auto">
+      {/* Scrollable Middle Region: Fighter Strip + Tabbed Loadout Drawer */}
+      <main className="relative z-10 flex-1 min-h-0 dojo-scroll-y">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-3.5">
         {/* Top Fighter Strip */}
         {isLocalPvP ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {renderFighterStrip('Player 1 (Left)', selectedStyle, onSelectStyle, 'amber')}
             {renderFighterStrip('Player 2 (Right)', p2Style, onSelectP2Style, 'cyan')}
           </div>
+        ) : isAiVsAi ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {renderFighterStrip('AI 1 (Left)', selectedStyle, onSelectStyle, 'amber', {
+              difficulty: ai1DifficultyLevel,
+              onSelectDifficulty: onSelectAi1DifficultyLevel,
+            })}
+            {renderFighterStrip('AI 2 (Right)', p2Style, onSelectP2Style, 'cyan', {
+              difficulty: ai2DifficultyLevel,
+              onSelectDifficulty: onSelectAi2DifficultyLevel,
+            })}
+          </div>
         ) : (
           <div className="flex flex-col gap-2.5">
             {renderFighterStrip('Choose Fighter', selectedStyle, onSelectStyle, 'amber')}
 
             {/* Compact AI Opponent / Training Dummy Selector Row */}
-            {(isVersus || isTraining) && (
+            {((isVersus && !tournamentSetup) || isTraining) && (
               <div className="bg-[#120b0f]/82 border border-amber-100/14 rounded-xl px-3.5 py-2.5 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-200/85">
                   <span>{isTraining ? 'Training Dummy:' : 'AI Opponent:'}</span>
@@ -754,7 +872,7 @@ export function FighterSelect({
         <section className="bg-[#120b0f]/86 border border-amber-100/16 rounded-2xl backdrop-blur-md overflow-hidden shadow-xl">
           {/* Drawer Tabs */}
           <div
-            className="px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 overflow-x-auto touch-pan-x"
+            className="px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 dojo-scroll-x"
             role="tablist"
             aria-label="Pre-Match Loadout & Rules"
           >
@@ -763,13 +881,13 @@ export function FighterSelect({
               role="tab"
               aria-selected={activeTab === 'loadout'}
               onClick={() => setActiveTab('loadout')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'loadout'
                   ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
                   : 'bg-black/40 border-amber-100/10 text-amber-100/65 hover:text-amber-50 hover:border-amber-200/30'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>Enchantment &amp; Skills</span>
             </button>
 
@@ -778,13 +896,13 @@ export function FighterSelect({
               role="tab"
               aria-selected={activeTab === 'arena'}
               onClick={() => setActiveTab('arena')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'arena'
                   ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
                   : 'bg-black/40 border-amber-100/10 text-amber-100/65 hover:text-amber-50 hover:border-amber-200/30'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>Arena &amp; Rules</span>
             </button>
 
@@ -793,13 +911,13 @@ export function FighterSelect({
               role="tab"
               aria-selected={activeTab === 'controls'}
               onClick={() => setActiveTab('controls')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-loadout-tab font-bold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'controls'
                   ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
                   : 'bg-black/40 border-amber-100/10 text-amber-100/65 hover:text-amber-50 hover:border-amber-200/30'
               }`}
             >
-              <Keyboard className="w-3.5 h-3.5 text-amber-300" />
+              <Keyboard className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>Active Controls</span>
               {hasModeKeybindConflicts(keybinds, mode) && (
                 <AlertTriangle
@@ -814,7 +932,7 @@ export function FighterSelect({
           <div className="p-4 sm:p-5">
             {activeTab === 'loadout' && (
               <div className="flex flex-col gap-4">
-                {(isLocalPvP || isTraining) && (
+                {(isDualRoster || isTraining) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-100/10">
                     <span className="text-xs font-semibold text-amber-100/75">
                       Customizing Loadout for{' '}
@@ -832,7 +950,7 @@ export function FighterSelect({
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isLocalPvP ? 'Player 1' : 'Your Fighter'}
+                        {isAiVsAi ? 'AI 1 (Left)' : isLocalPvP ? 'Player 1' : 'Your Fighter'}
                       </button>
                       <button
                         type="button"
@@ -843,7 +961,7 @@ export function FighterSelect({
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isLocalPvP ? 'Player 2' : 'Training Dummy'}
+                        {isAiVsAi ? 'AI 2 (Right)' : isLocalPvP ? 'Player 2' : 'Training Dummy'}
                       </button>
                     </div>
                   </div>
@@ -978,7 +1096,7 @@ export function FighterSelect({
             {activeTab === 'arena' && (
               <div className="flex flex-col gap-4">
                 {/* Conditional Rules Controls */}
-                {(isVersus || isArcade || isLocalPvP) && (
+                {(isVersus || isArcade || isDualRoster) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(isVersus || isArcade) && (
                       <div className="rounded-xl bg-black/45 border border-amber-100/12 p-3.5 flex flex-col gap-2">
@@ -1018,10 +1136,74 @@ export function FighterSelect({
                             Clearing Arcade on Grandmaster unlocks the Violet Crown.
                           </div>
                         )}
+                        {tournamentSetup && aiDifficultyLevel === 'grandmaster' && (
+                          <div className="text-[11px] text-fuchsia-300/90">
+                            Winning on Grandmaster earns the Violet Tournament Trophy.
+                          </div>
+                        )}
                       </div>
                     )}
 
-                    {(isVersus || isLocalPvP) && (
+                    {isAiVsAi && (
+                      <div className="rounded-xl bg-black/45 border border-violet-400/20 p-3.5 flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-violet-200">
+                            Independent AI Tiers
+                          </span>
+                          <span className="text-[11px] text-amber-100/55">
+                            Unranked Spectator
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            {
+                              label: 'AI 1 (Left)',
+                              val: ai1DifficultyLevel,
+                              set: onSelectAi1DifficultyLevel,
+                              tone: 'text-amber-300',
+                            },
+                            {
+                              label: 'AI 2 (Right)',
+                              val: ai2DifficultyLevel,
+                              set: onSelectAi2DifficultyLevel,
+                              tone: 'text-cyan-300',
+                            },
+                          ].map((side) => (
+                            <div key={side.label} className="flex flex-col gap-1">
+                              <span className={`text-[10px] font-bold uppercase tracking-wider ${side.tone}`}>
+                                {side.label}
+                              </span>
+                              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-black/55 border border-amber-100/12">
+                                {AI_DIFFICULTY_OPTIONS.map((opt) => {
+                                  const active = side.val === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => side.set(opt.id)}
+                                      className={`min-h-[32px] px-1 py-1 text-[10px] font-bold rounded transition-colors cursor-pointer ${
+                                        active
+                                          ? opt.id === 'grandmaster'
+                                            ? 'bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50'
+                                            : opt.id === 'novice'
+                                              ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                                              : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                                          : 'text-amber-100/60 hover:text-amber-50 border border-transparent'
+                                      }`}
+                                      title={opt.label}
+                                    >
+                                      {opt.id === 'grandmaster' ? 'GM' : opt.id === 'master' ? 'MST' : 'NOV'}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(isVersus || isDualRoster) && (
                       <div className="rounded-xl bg-black/45 border border-amber-100/12 p-3.5 flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold uppercase tracking-wider text-amber-200/85">
@@ -1031,32 +1213,73 @@ export function FighterSelect({
                             60s round timer
                           </span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
-                          {ROUND_FORMAT_OPTIONS.map((opt) => {
-                            const active = roundFormat === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => onSelectRoundFormat(opt.id)}
-                                className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                                  active
-                                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
-                                    : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        {tournamentSetup && onSelectTournamentRoundFormat ? (
+                          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
+                            {(
+                              [
+                                {id: 1, label: 'Best of 1'},
+                                {id: 3, label: 'Best of 3'},
+                              ] as const
+                            ).map((opt) => {
+                              const active = tournamentRoundFormat === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => onSelectTournamentRoundFormat(opt.id)}
+                                  className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                                    active
+                                      ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
+                                      : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
+                            {ROUND_FORMAT_OPTIONS.map((opt) => {
+                              const active = roundFormat === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => onSelectRoundFormat(opt.id)}
+                                  className={`min-h-[40px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                                    active
+                                      ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
+                                      : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Elemental Stage Selector (hidden in Arcade Gauntlet) */}
-                {isArcade ? (
+                {/* Elemental Stage Selector (hidden in Arcade Gauntlet & Player Tournament) */}
+                {tournamentSetup ? (
+                  <div className="rounded-xl bg-black/45 border border-amber-300/25 p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                        Randomized Bracket Seeding &amp; Stages
+                      </span>
+                      <span className="text-xs font-mono-tabular text-amber-200/80">
+                        8 Fighters · 3 Rounds · Single Elimination
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-100/75 leading-relaxed">
+                      You will be seeded alongside all 7 remaining fighters (including Void Master Kage) equipped with randomized Weapon Enchantments and Martial Arts Perks. Every bracket match takes place on a randomized Dynamic Elemental Stage.
+                    </p>
+                  </div>
+                ) : isArcade ? (
                   <div className="rounded-xl bg-black/45 border border-fuchsia-400/25 p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-bold uppercase tracking-wider text-fuchsia-300">
@@ -1275,18 +1498,31 @@ export function FighterSelect({
           </div>
         </section>
 
-        {/* Prominent Bottom FIGHT! CTA */}
-        <div className="flex justify-center pt-1 pb-2">
+        </div>
+      </main>
+
+      {/* Pinned Bottom FIGHT! Action Bar */}
+      <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/86 backdrop-blur-md border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
+        <div className="w-full max-w-5xl mx-auto flex justify-center">
           <button
             type="button"
             onClick={onStartMatch}
-            className={`w-full max-w-md min-h-[54px] inline-flex items-center justify-center gap-2.5 px-8 py-3 rounded-xl font-display text-lg font-extrabold tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
+            className={`w-full max-w-md min-h-[48px] sm:min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl font-display text-fight-cta font-extrabold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
           >
-            <Swords className="w-5 h-5" />
-            <span>FIGHT!</span>
+            {tournamentSetup ? (
+              <>
+                <Trophy className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                <span>GENERATE BRACKET</span>
+              </>
+            ) : (
+              <>
+                <Swords className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                <span>{isAiVsAi ? 'WATCH FIGHT!' : 'FIGHT!'}</span>
+              </>
+            )}
           </button>
         </div>
-      </main>
+      </footer>
 
       {settingsOpen && (
         <SettingsModal
@@ -1302,7 +1538,19 @@ export function FighterSelect({
           onChangeTouchUiMode={onChangeTouchUiMode}
           comboHudMode={comboHudMode}
           onChangeComboHudMode={onChangeComboHudMode}
-          initialTab={settingsTab}
+          showAiInputDisplay={showAiInputDisplay}
+          onChangeShowAiInputDisplay={onChangeShowAiInputDisplay}
+          stats={stats}
+          onResetStats={onResetStats}
+          replays={replays}
+          onWatchReplay={onWatchReplay}
+          onDeleteReplay={onDeleteReplay}
+          mode={mode}
+          p1Style={selectedStyle}
+          p2Style={p2Style}
+          initialMovelistTab={selectedStyle}
+          initialTab="controls"
+          initialKeybindProfile={settingsProfile}
           onClose={() => setSettingsOpen(false)}
         />
       )}

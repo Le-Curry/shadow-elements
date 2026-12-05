@@ -3609,6 +3609,499 @@ export function getJointAngles(
       };
       return lerpAngles(idle, voidPose, tVoid);
     }
+
+    case 'intro': {
+      const dur = Math.max(0.4, actionDuration || 1.8);
+      const p = clamp01(actionTime / dur);
+
+      if (style === 'fire') {
+        // Kazan: Steps calmly forward out of rising embers, draws katana from scabbard, drops into low guard
+        const sheathedStart: JointAngles = {
+          ...idle,
+          pelvisX: -72,
+          pelvisY: -83,
+          torsoAngle: 0.04,
+          headTilt: 0.08,
+          frontThigh: -0.22,
+          frontShin: 0.18,
+          backThigh: 0.24,
+          backShin: 0.16,
+          frontShoulder: 0.52,
+          frontElbow: 1.24,
+          backShoulder: -0.44,
+          backElbow: 1.0,
+          weaponAngleOffset: -2.92,
+        };
+        const sheathedStep: JointAngles = {
+          ...sheathedStart,
+          pelvisX: 0,
+          pelvisY: -81,
+          torsoAngle: 0.08,
+          headTilt: 0.02,
+          frontThigh: 0.36,
+          frontShin: 0.34,
+          backThigh: -0.38,
+          backShin: 0.26,
+        };
+        const drawnSlash: JointAngles = {
+          ...idle,
+          pelvisX: 6,
+          pelvisY: -74,
+          torsoAngle: 0.2,
+          headTilt: -0.06,
+          frontThigh: 0.52,
+          frontShin: 0.56,
+          backThigh: -0.54,
+          backShin: 0.36,
+          frontShoulder: 2.12,
+          frontElbow: 0.18,
+          backShoulder: -0.36,
+          backElbow: 0.88,
+          weaponAngleOffset: -0.22,
+        };
+        if (p < 0.36) {
+          const stepT = easeInOutQuad(p / 0.36);
+          const stride = Math.sin(stepT * Math.PI * 2);
+          const walking = lerpAngles(sheathedStart, sheathedStep, stepT);
+          return {
+            ...walking,
+            frontThigh: walking.frontThigh + stride * 0.24,
+            backThigh: walking.backThigh - stride * 0.24,
+            frontShin: Math.max(0.1, walking.frontShin + Math.abs(stride) * 0.18),
+          };
+        }
+        if (p < 0.68) {
+          return lerpAngles(
+            sheathedStep,
+            drawnSlash,
+            easeOutCubic((p - 0.36) / 0.32),
+          );
+        }
+        return lerpAngles(drawnSlash, idle, easeOutCubic((p - 0.68) / 0.32));
+      }
+
+      if (style === 'earth') {
+        // Tetsu: Drops heavily from above with warhammer on shoulder, absorbs landing thud, lifts into two-handed ready stance
+        const airborne: JointAngles = {
+          ...idle,
+          pelvisX: -8,
+          pelvisY: -330,
+          torsoAngle: 0.16,
+          headTilt: 0.12,
+          frontThigh: 0.68,
+          frontShin: 0.84,
+          backThigh: -0.35,
+          backShin: 0.62,
+          frontShoulder: 2.28,
+          frontElbow: 1.15,
+          backShoulder: -0.42,
+          backElbow: 0.55,
+          weaponAngleOffset: -2.18,
+        };
+        const impactCrouch: JointAngles = {
+          ...idle,
+          pelvisX: 0,
+          pelvisY: -50,
+          torsoAngle: 0.42,
+          headTilt: -0.14,
+          frontThigh: 0.92,
+          frontShin: 1.08,
+          backThigh: -0.82,
+          backShin: 0.92,
+          frontShoulder: 2.12,
+          frontElbow: 1.18,
+          backShoulder: 0.32,
+          backElbow: 0.85,
+          weaponAngleOffset: -2.05,
+        };
+        const shoulderLift: JointAngles = {
+          ...idle,
+          pelvisX: -2,
+          pelvisY: -80,
+          torsoAngle: 0.1,
+          headTilt: -0.04,
+          frontThigh: 0.46,
+          frontShin: 0.48,
+          backThigh: -0.48,
+          backShin: 0.34,
+          frontShoulder: 1.72,
+          frontElbow: 0.46,
+          backShoulder: 1.32,
+          backElbow: 0.58,
+          weaponAngleOffset: -1.52,
+        };
+        if (p < 0.27) {
+          const dropT = p / 0.27;
+          const accel = dropT * dropT * dropT;
+          return lerpAngles(airborne, impactCrouch, accel);
+        }
+        if (p < 0.43) {
+          const rebound = Math.sin(((p - 0.27) / 0.16) * Math.PI) * 5;
+          return {
+            ...impactCrouch,
+            pelvisY: impactCrouch.pelvisY + rebound,
+          };
+        }
+        if (p < 0.74) {
+          return lerpAngles(
+            impactCrouch,
+            shoulderLift,
+            easeInOutQuad((p - 0.43) / 0.31),
+          );
+        }
+        return lerpAngles(shoulderLift, idle, easeOutCubic((p - 0.74) / 0.26));
+      }
+
+      if (style === 'water') {
+        // Kaito: Emerges from rising swirl of water droplets, spins chained spear in figure-8 arc, snaps spearpoint forward
+        const emergeLow: JointAngles = {
+          ...idle,
+          pelvisX: -14,
+          pelvisY: -46,
+          torsoAngle: 0.28,
+          headTilt: 0.1,
+          frontThigh: 0.84,
+          frontShin: 0.98,
+          backThigh: -0.78,
+          backShin: 0.84,
+          frontShoulder: 0.28,
+          frontElbow: 1.12,
+          backShoulder: -0.42,
+          backElbow: 0.92,
+          weaponAngleOffset: -0.9,
+        };
+        const snapThrust: JointAngles = {
+          ...idle,
+          pelvisX: 8,
+          pelvisY: -76,
+          torsoAngle: 0.22,
+          headTilt: -0.08,
+          frontThigh: 0.56,
+          frontShin: 0.58,
+          backThigh: -0.58,
+          backShin: 0.38,
+          frontShoulder: 1.48,
+          frontElbow: 0.16,
+          backShoulder: -0.35,
+          backElbow: 0.84,
+          weaponAngleOffset: -0.14,
+        };
+        if (p < 0.26) {
+          return lerpAngles(emergeLow, idle, easeOutCubic(p / 0.26));
+        }
+        if (p < 0.72) {
+          const sp = (p - 0.26) / 0.46;
+          const fig8X = Math.sin(sp * Math.PI * 2);
+          const fig8Y = Math.sin(sp * Math.PI * 4) * 0.5;
+          return {
+            ...idle,
+            pelvisY: -79 + fig8Y * 5,
+            torsoAngle: 0.14 + fig8X * 0.08,
+            frontShoulder: 1.05 + fig8X * 0.82,
+            frontElbow: 0.48 + Math.abs(fig8Y) * 0.5,
+            backShoulder: -0.28 - fig8X * 0.25,
+            backElbow: 0.76,
+            weaponAngleOffset: idle.weaponAngleOffset - sp * Math.PI * 4,
+          };
+        }
+        if (p < 0.86) {
+          return lerpAngles(
+            idle,
+            snapThrust,
+            easeOutCubic((p - 0.72) / 0.14),
+          );
+        }
+        return lerpAngles(snapThrust, idle, easeOutCubic((p - 0.86) / 0.14));
+      }
+
+      if (style === 'wind') {
+        // Hayate: Materializes out of horizontal gust of wind leaves in low crouch, flicks both daggers outward into reverse grip
+        const gustSlide: JointAngles = {
+          ...idle,
+          pelvisX: -96,
+          pelvisY: -52,
+          torsoAngle: 0.38,
+          headTilt: -0.16,
+          frontThigh: 0.88,
+          frontShin: 1.06,
+          backThigh: -0.78,
+          backShin: 0.86,
+          frontShoulder: 0.56,
+          frontElbow: 1.28,
+          backShoulder: -0.36,
+          backElbow: 1.38,
+          weaponAngleOffset: 0.22,
+          backWeaponAngleOffset: -0.22,
+        };
+        const lowCrouch: JointAngles = {
+          ...gustSlide,
+          pelvisX: 0,
+          pelvisY: -55,
+          torsoAngle: 0.3,
+        };
+        const flickOut: JointAngles = {
+          ...lowCrouch,
+          pelvisY: -64,
+          torsoAngle: 0.22,
+          frontShoulder: 1.46,
+          frontElbow: 0.34,
+          backShoulder: -0.92,
+          backElbow: 0.42,
+          weaponAngleOffset: Math.PI - 0.22,
+          backWeaponAngleOffset: -(Math.PI - 0.22),
+        };
+        if (p < 0.34) {
+          return lerpAngles(gustSlide, lowCrouch, easeOutCubic(p / 0.34));
+        }
+        if (p < 0.66) {
+          const ft = easeOutCubic((p - 0.34) / 0.32);
+          return lerpAngles(lowCrouch, flickOut, ft);
+        }
+        return lerpAngles(flickOut, idle, easeOutCubic((p - 0.66) / 0.34));
+      }
+
+      if (style === 'lightning') {
+        // Raiden: Appears in vertical lightning flash, rapidly twirls Bo Staff overhead, plants one end onto floor with static sparks
+        const flashDrop: JointAngles = {
+          ...idle,
+          pelvisY: -120,
+          torsoAngle: -0.06,
+          headTilt: 0.08,
+          frontThigh: 0.28,
+          frontShin: 0.42,
+          backThigh: -0.26,
+          backShin: 0.38,
+          frontShoulder: 2.52,
+          frontElbow: 0.26,
+          backShoulder: -0.45,
+          backElbow: 0.68,
+          weaponAngleOffset: -1.4,
+        };
+        const planted: JointAngles = {
+          ...idle,
+          pelvisY: -80,
+          torsoAngle: 0.06,
+          headTilt: -0.04,
+          frontThigh: 0.42,
+          frontShin: 0.38,
+          backThigh: -0.42,
+          backShin: 0.3,
+          frontShoulder: 1.24,
+          frontElbow: 0.22,
+          backShoulder: -0.34,
+          backElbow: 0.88,
+          weaponAngleOffset: -1.36,
+        };
+        if (p < 0.2) {
+          return lerpAngles(
+            flashDrop,
+            {...flashDrop, pelvisY: -82, frontThigh: 0.42, backThigh: -0.42},
+            easeOutCubic(p / 0.2),
+          );
+        }
+        if (p < 0.65) {
+          const sp = (p - 0.2) / 0.45;
+          return {
+            ...idle,
+            pelvisY: -82,
+            torsoAngle: -0.04 + Math.sin(sp * Math.PI * 3) * 0.04,
+            frontShoulder: 2.58 - sp * 0.32,
+            frontElbow: 0.28 + Math.sin(sp * Math.PI) * 0.24,
+            backShoulder: -0.38,
+            backElbow: 0.92,
+            weaponAngleOffset: -1.36 - sp * Math.PI * 6,
+          };
+        }
+        if (p < 0.82) {
+          return lerpAngles(
+            {
+              ...idle,
+              frontShoulder: 2.26,
+              frontElbow: 0.3,
+              weaponAngleOffset: -1.36,
+            },
+            planted,
+            easeOutCubic((p - 0.65) / 0.17),
+          );
+        }
+        return lerpAngles(planted, idle, easeOutCubic((p - 0.82) / 0.18));
+      }
+
+      if (style === 'ice') {
+        // Yuki: Glides smoothly inward across frost crystals, spins both sai inward into composed low-center shinobi guard
+        const glideStart: JointAngles = {
+          ...idle,
+          pelvisX: -108,
+          pelvisY: -80,
+          torsoAngle: 0.14,
+          headTilt: -0.04,
+          frontThigh: 0.56,
+          frontShin: 0.58,
+          backThigh: -0.64,
+          backShin: 0.44,
+          frontShoulder: 0.62,
+          frontElbow: 0.78,
+          backShoulder: -0.58,
+          backElbow: 0.52,
+          weaponAngleOffset: -0.25,
+          backWeaponAngleOffset: 0.25,
+        };
+        const glideEnd: JointAngles = {
+          ...glideStart,
+          pelvisX: 0,
+          pelvisY: -81,
+          torsoAngle: 0.06,
+          frontThigh: 0.42,
+          frontShin: 0.36,
+          backThigh: -0.42,
+          backShin: 0.3,
+          frontShoulder: 1.18,
+          frontElbow: 0.88,
+          backShoulder: 0.34,
+          backElbow: 1.38,
+        };
+        if (p < 0.44) {
+          return lerpAngles(glideStart, glideEnd, easeOutCubic(p / 0.44));
+        }
+        if (p < 0.76) {
+          const sp = (p - 0.44) / 0.32;
+          return {
+            ...glideEnd,
+            pelvisY: -81 + sp * 4,
+            weaponAngleOffset: -0.25 + sp * Math.PI * 2,
+            backWeaponAngleOffset: 0.25 - sp * Math.PI * 2,
+          };
+        }
+        return lerpAngles(glideEnd, idle, easeOutCubic((p - 0.76) / 0.24));
+      }
+
+      if (style === 'light') {
+        // Sora: Steps forward inside warm golden light shaft, performs crisp temple martial-arts bow, snaps nunchaku into rhythmic guard
+        const stepStart: JointAngles = {
+          ...idle,
+          pelvisX: -58,
+          pelvisY: -84,
+          torsoAngle: 0.0,
+          headTilt: 0.02,
+          frontThigh: -0.18,
+          frontShin: 0.16,
+          backThigh: 0.2,
+          backShin: 0.14,
+          frontShoulder: 0.18,
+          frontElbow: 1.56,
+          backShoulder: 0.65,
+          backElbow: 1.65,
+          weaponAngleOffset: 1.35,
+        };
+        const upright: JointAngles = {
+          ...stepStart,
+          pelvisX: 0,
+          pelvisY: -83,
+          frontThigh: 0.3,
+          frontShin: 0.24,
+          backThigh: -0.3,
+          backShin: 0.2,
+        };
+        const bowPose: JointAngles = {
+          ...upright,
+          pelvisY: -80,
+          torsoAngle: 0.44,
+          headTilt: 0.2,
+          frontShoulder: 0.26,
+          frontElbow: 1.58,
+          backShoulder: 0.72,
+          backElbow: 1.72,
+          weaponAngleOffset: 1.38,
+        };
+        const snapOut: JointAngles = {
+          ...idle,
+          pelvisY: -78,
+          torsoAngle: 0.12,
+          frontShoulder: 1.78,
+          frontElbow: 0.24,
+          backShoulder: -0.28,
+          backElbow: 0.94,
+          weaponAngleOffset: -0.45,
+        };
+        if (p < 0.28) {
+          const st = easeInOutQuad(p / 0.28);
+          const stride = Math.sin(st * Math.PI * 2) * 0.2;
+          const walking = lerpAngles(stepStart, upright, st);
+          return {
+            ...walking,
+            frontThigh: walking.frontThigh + stride,
+            backThigh: walking.backThigh - stride,
+          };
+        }
+        if (p < 0.46) {
+          return lerpAngles(upright, bowPose, easeOutCubic((p - 0.28) / 0.18));
+        }
+        if (p < 0.58) {
+          return bowPose;
+        }
+        if (p < 0.8) {
+          const sn = easeOutCubic((p - 0.58) / 0.22);
+          return lerpAngles(bowPose, snapOut, sn);
+        }
+        return lerpAngles(snapOut, idle, easeOutCubic((p - 0.8) / 0.2));
+      }
+
+      // Kage (Void): Descends silently from dark-violet eclipse rift above floor, lands smoothly as tattered scarf settles & eyes flare
+      const riftTop: JointAngles = {
+        ...idle,
+        pelvisX: 0,
+        pelvisY: -225,
+        torsoAngle: -0.08,
+        headTilt: 0.18,
+        frontThigh: 0.18,
+        frontShin: 0.36,
+        backThigh: -0.18,
+        backShin: 0.32,
+        frontShoulder: 0.22,
+        frontElbow: 0.22,
+        backShoulder: -0.28,
+        backElbow: 0.36,
+        weaponAngleOffset: 0.2,
+      };
+      const landedLow: JointAngles = {
+        ...idle,
+        pelvisX: 0,
+        pelvisY: -69,
+        torsoAngle: 0.18,
+        headTilt: 0.16,
+        frontThigh: 0.58,
+        frontShin: 0.68,
+        backThigh: -0.58,
+        backShin: 0.54,
+        frontShoulder: 0.34,
+        frontElbow: 0.42,
+        backShoulder: -0.34,
+        backElbow: 0.52,
+        weaponAngleOffset: 0.12,
+      };
+      const flareStance: JointAngles = {
+        ...idle,
+        pelvisY: -81,
+        torsoAngle: 0.04,
+        headTilt: -0.06,
+        frontShoulder: 0.72,
+        frontElbow: 0.64,
+        backShoulder: -0.22,
+        backElbow: 0.92,
+        weaponAngleOffset: -0.62,
+      };
+      if (p < 0.52) {
+        return lerpAngles(riftTop, landedLow, easeInOutQuad(p / 0.52));
+      }
+      if (p < 0.78) {
+        return lerpAngles(
+          landedLow,
+          flareStance,
+          easeOutCubic((p - 0.52) / 0.26),
+        );
+      }
+      return lerpAngles(flareStance, idle, easeOutCubic((p - 0.78) / 0.22));
+    }
   }
 }
 

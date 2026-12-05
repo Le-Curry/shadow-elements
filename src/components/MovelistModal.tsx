@@ -17,6 +17,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import {syncCanvasDpr} from '../game/canvas';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
   DEFAULT_KEYBINDS,
@@ -340,6 +341,7 @@ function PlayerMovelistPane({
     const start = performance.now();
 
     const frame = (now: number) => {
+      syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, 2);
       const elapsed = (now - start) / 1000;
       renderMovePreview(
         ctx,
@@ -424,13 +426,9 @@ function PlayerMovelistPane({
         </div>
       )}
 
-      {/* Fighter & Universal Tabs */}
+      {/* Fighter & Universal Tabs (Horizontally scrollable on narrow screens) */}
       <div
-        className={
-          compactSplit
-            ? 'flex items-center gap-1.5 overflow-x-auto touch-pan-x pb-0.5'
-            : 'flex flex-wrap items-center gap-1.5'
-        }
+        className="flex items-center gap-1.5 dojo-scroll-x pb-1.5"
         role="tablist"
         aria-label={`${playerLabel} Fighter Movelist Tabs`}
       >
@@ -523,7 +521,7 @@ function PlayerMovelistPane({
                   >
                     {activeFighterSpec.title} · {activeFighterSpec.weaponName}
                   </div>
-                  <h3 className="mt-0.5 font-display text-xl font-extrabold tracking-wide text-amber-50">
+                  <h3 className="mt-0.5 font-display text-mode-title font-extrabold tracking-wide text-amber-50">
                     {activeFighterSpec.name}
                     <span className="ml-2 text-xs font-sans font-semibold text-amber-200/75">
                       {activeFighterSpec.characterTitle}
@@ -532,7 +530,7 @@ function PlayerMovelistPane({
                 </div>
               </div>
               {!compactSplit && (
-                <p className="mt-1.5 text-xs text-amber-100/70 leading-relaxed">
+                <p className="mt-1.5 text-modal-body text-amber-100/72 leading-relaxed">
                   {activeFighterSpec.bio}
                 </p>
               )}
@@ -599,10 +597,10 @@ function PlayerMovelistPane({
             />
             <div className="mt-2 px-1 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-amber-50 truncate">
+                <div className="text-modal-row font-bold text-amber-50 truncate">
                   {activeMoveSpec.name}
                 </div>
-                <div className="text-[11px] text-amber-200/70">
+                <div className="text-xs text-amber-200/72">
                   {activeMoveSpec.damageLabel}
                 </div>
               </div>
@@ -610,7 +608,7 @@ function PlayerMovelistPane({
                 {activeMoveSpec.keys.map((k) => (
                   <kbd
                     key={k}
-                    className={`px-2 py-0.5 text-[11px] font-mono-tabular font-semibold bg-black/75 border rounded ${
+                    className={`px-2 py-0.5 text-modal-keycap font-mono-tabular font-semibold bg-black/75 border rounded whitespace-nowrap ${
                       keycapTone === 'cyan'
                         ? 'text-cyan-200 border-cyan-300/30'
                         : 'text-amber-200 border-amber-200/25'
@@ -744,19 +742,27 @@ function PlayerMovelistPane({
   );
 }
 
-export function MovelistModal({
+export interface MovelistContentProps {
+  mode?: MatchMode;
+  p1Style?: ElementStyle;
+  p2Style?: ElementStyle;
+  initialTab?: MovelistTabId;
+  keybinds?: KeybindConfig;
+  showInlineSwitcher?: boolean;
+  onSplitViewChange?: (split: boolean) => void;
+}
+
+export function MovelistContent({
   mode = 'versus',
   p1Style,
   p2Style,
   initialTab = 'fire',
   keybinds = DEFAULT_KEYBINDS,
-  onClose,
-}: MovelistModalProps) {
+  showInlineSwitcher = true,
+  onSplitViewChange,
+}: MovelistContentProps) {
   const isLocalPvP = mode === 'local_pvp';
-  const initialP1Style = toPlayableStyle(
-    p1Style ?? initialTab,
-    'fire',
-  );
+  const initialP1Style = toPlayableStyle(p1Style ?? initialTab, 'fire');
   const initialP2Style = toPlayableStyle(p2Style, 'water');
 
   const [activePlayer, setActivePlayer] = useState<'p1' | 'p2'>('p1');
@@ -776,17 +782,13 @@ export function MovelistModal({
     useState<PlayableElementStyle>(initialP2Style);
   const [p2MoveId, setP2MoveId] = useState<MovePreviewId>('light');
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  const toggleSplitView = () => {
+    setSplitView((prev) => {
+      const next = !prev;
+      onSplitViewChange?.(next);
+      return next;
+    });
+  };
 
   const p1Keybinds = isLocalPvP ? keybinds.p1 : keybinds.single;
   const p2Keybinds = keybinds.p2;
@@ -801,41 +803,13 @@ export function MovelistModal({
   const isSplitActive = isLocalPvP && splitView;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="movelist-modal-title"
-      onClick={onClose}
-    >
-      <div
-        className={`relative w-full ${
-          isSplitActive ? 'max-w-[1320px]' : 'max-w-5xl'
-        } max-h-[92dvh] flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-fuchsia-500" />
-
-        {/* Header + Player 1 / Player 2 Switcher */}
-        <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Shadow Elements Dojo Scroll</span>
-            </div>
-            <h2
-              id="movelist-modal-title"
-              className="mt-0.5 font-display text-xl sm:text-2xl font-extrabold tracking-wider uppercase text-amber-50"
-            >
-              Movelist &amp; Combos Guide
-            </h2>
-            <p className="mt-0.5 text-xs text-amber-100/65">
-              Synced live to active custom keybinds. Click any technique to preview its animation.
-            </p>
-          </div>
-
+    <div className="space-y-4">
+      {showInlineSwitcher && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-xs text-amber-100/65">
+            Synced live to active custom keybinds. Click any technique to preview its animation.
+          </p>
           <div className="flex flex-wrap items-center gap-2">
-            {/* PLAYER 1 | PLAYER 2 Segmented Toggle */}
             {!isSplitActive && (
               <div
                 className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/60 border border-amber-100/15"
@@ -871,11 +845,10 @@ export function MovelistModal({
               </div>
             )}
 
-            {/* Wide Desktop Side-by-Side Toggle in Local 2-Player Mode */}
             {isLocalPvP && (
               <button
                 type="button"
-                onClick={() => setSplitView((prev) => !prev)}
+                onClick={toggleSplitView}
                 className={`hidden lg:inline-flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   splitView
                     ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
@@ -886,76 +859,145 @@ export function MovelistModal({
                 <span>Side-by-Side P1 &amp; P2</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-              aria-label="Close movelist"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
+        </div>
+      )}
+
+      {isSplitActive ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <PlayerMovelistPane
+            playerLabel={`Player 1 · ${FIGHTER_SPECS[p1PreviewStyle].name}`}
+            keybindLabel={p1KeybindLabel}
+            keycapTone="amber"
+            activeTab={p1Tab}
+            onSelectTab={setP1Tab}
+            previewStyle={p1PreviewStyle}
+            onSelectPreviewStyle={setP1PreviewStyle}
+            selectedMoveId={p1MoveId}
+            onSelectMoveId={setP1MoveId}
+            keybinds={p1Keybinds}
+            compactSplit
+          />
+          <PlayerMovelistPane
+            playerLabel={`Player 2 · ${FIGHTER_SPECS[p2PreviewStyle].name}`}
+            keybindLabel={p2KeybindLabel}
+            keycapTone="cyan"
+            activeTab={p2Tab}
+            onSelectTab={setP2Tab}
+            previewStyle={p2PreviewStyle}
+            onSelectPreviewStyle={setP2PreviewStyle}
+            selectedMoveId={p2MoveId}
+            onSelectMoveId={setP2MoveId}
+            keybinds={p2Keybinds}
+            compactSplit
+          />
+        </div>
+      ) : activePlayer === 'p1' ? (
+        <PlayerMovelistPane
+          playerLabel="Player 1"
+          keybindLabel={p1KeybindLabel}
+          keycapTone="amber"
+          activeTab={p1Tab}
+          onSelectTab={setP1Tab}
+          previewStyle={p1PreviewStyle}
+          onSelectPreviewStyle={setP1PreviewStyle}
+          selectedMoveId={p1MoveId}
+          onSelectMoveId={setP1MoveId}
+          keybinds={p1Keybinds}
+        />
+      ) : (
+        <PlayerMovelistPane
+          playerLabel="Player 2"
+          keybindLabel={p2KeybindLabel}
+          keycapTone="cyan"
+          activeTab={p2Tab}
+          onSelectTab={setP2Tab}
+          previewStyle={p2PreviewStyle}
+          onSelectPreviewStyle={setP2PreviewStyle}
+          selectedMoveId={p2MoveId}
+          onSelectMoveId={setP2MoveId}
+          keybinds={p2Keybinds}
+        />
+      )}
+    </div>
+  );
+}
+
+export function MovelistModal({
+  mode = 'versus',
+  p1Style,
+  p2Style,
+  initialTab = 'fire',
+  keybinds = DEFAULT_KEYBINDS,
+  onClose,
+}: MovelistModalProps) {
+  const [splitView, setSplitView] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const isSplitActive = mode === 'local_pvp' && splitView;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="movelist-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className={`relative w-full ${
+          isSplitActive ? 'max-w-[1320px]' : 'max-w-5xl'
+        } modal-dvh flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-fuchsia-500" />
+
+        {/* Header */}
+        <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Shadow Elements Dojo Scroll</span>
+            </div>
+            <h2
+              id="movelist-modal-title"
+              className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50"
+            >
+              Movelist &amp; Combos Guide
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-amber-100/80 bg-black/50 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            aria-label="Close movelist"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto touch-pan-y overscroll-y-contain p-4 sm:p-6">
-          {isSplitActive ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-              <PlayerMovelistPane
-                playerLabel={`Player 1 · ${FIGHTER_SPECS[p1PreviewStyle].name}`}
-                keybindLabel={p1KeybindLabel}
-                keycapTone="amber"
-                activeTab={p1Tab}
-                onSelectTab={setP1Tab}
-                previewStyle={p1PreviewStyle}
-                onSelectPreviewStyle={setP1PreviewStyle}
-                selectedMoveId={p1MoveId}
-                onSelectMoveId={setP1MoveId}
-                keybinds={p1Keybinds}
-                compactSplit
-              />
-              <PlayerMovelistPane
-                playerLabel={`Player 2 · ${FIGHTER_SPECS[p2PreviewStyle].name}`}
-                keybindLabel={p2KeybindLabel}
-                keycapTone="cyan"
-                activeTab={p2Tab}
-                onSelectTab={setP2Tab}
-                previewStyle={p2PreviewStyle}
-                onSelectPreviewStyle={setP2PreviewStyle}
-                selectedMoveId={p2MoveId}
-                onSelectMoveId={setP2MoveId}
-                keybinds={p2Keybinds}
-                compactSplit
-              />
-            </div>
-          ) : activePlayer === 'p1' ? (
-            <PlayerMovelistPane
-              playerLabel="Player 1"
-              keybindLabel={p1KeybindLabel}
-              keycapTone="amber"
-              activeTab={p1Tab}
-              onSelectTab={setP1Tab}
-              previewStyle={p1PreviewStyle}
-              onSelectPreviewStyle={setP1PreviewStyle}
-              selectedMoveId={p1MoveId}
-              onSelectMoveId={setP1MoveId}
-              keybinds={p1Keybinds}
-            />
-          ) : (
-            <PlayerMovelistPane
-              playerLabel="Player 2"
-              keybindLabel={p2KeybindLabel}
-              keycapTone="cyan"
-              activeTab={p2Tab}
-              onSelectTab={setP2Tab}
-              previewStyle={p2PreviewStyle}
-              onSelectPreviewStyle={setP2PreviewStyle}
-              selectedMoveId={p2MoveId}
-              onSelectMoveId={setP2MoveId}
-              keybinds={p2Keybinds}
-            />
-          )}
+        <div className="flex-1 min-h-0 dojo-scroll-y p-4 sm:p-6 pb-8">
+          <MovelistContent
+            mode={mode}
+            p1Style={p1Style}
+            p2Style={p2Style}
+            initialTab={initialTab}
+            keybinds={keybinds}
+            onSplitViewChange={setSplitView}
+          />
         </div>
       </div>
     </div>

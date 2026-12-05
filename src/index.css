@@ -11,6 +11,7 @@
   body,
   #root {
     height: 100%;
+    height: 100vh;
     height: 100dvh;
     margin: 0;
     padding: 0;
@@ -23,7 +24,95 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
+}
+
+/* ==========================================================================
+   Dynamic Viewport Fallbacks & Smooth Dark-Dojo Scrollbars
+   ========================================================================== */
+
+.screen-dvh {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+.modal-dvh {
+  max-height: 92vh;
+  max-height: 92dvh;
+}
+
+.modal-dvh-compact {
+  max-height: 88vh;
+  max-height: 88dvh;
+}
+
+.dojo-scroll-y {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.36) rgba(12, 8, 12, 0.45);
+}
+
+.dojo-scroll-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.34) rgba(12, 8, 12, 0.4);
+}
+
+.dojo-scroll-xy {
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.36) rgba(12, 8, 12, 0.45);
+}
+
+.dojo-scroll-y::-webkit-scrollbar,
+.dojo-scroll-xy::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.dojo-scroll-x::-webkit-scrollbar {
+  height: 5px;
+}
+
+.dojo-scroll-y::-webkit-scrollbar-track,
+.dojo-scroll-x::-webkit-scrollbar-track,
+.dojo-scroll-xy::-webkit-scrollbar-track {
+  background: rgba(12, 8, 12, 0.48);
+  border-radius: 9999px;
+}
+
+.dojo-scroll-y::-webkit-scrollbar-thumb,
+.dojo-scroll-x::-webkit-scrollbar-thumb,
+.dojo-scroll-xy::-webkit-scrollbar-thumb {
+  background: rgba(245, 195, 110, 0.34);
+  border-radius: 9999px;
+  border: 1px solid rgba(9, 7, 10, 0.45);
+}
+
+.dojo-scroll-y::-webkit-scrollbar-thumb:hover,
+.dojo-scroll-x::-webkit-scrollbar-thumb:hover,
+.dojo-scroll-xy::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.58);
+}
+
+.dojo-scroll-xy::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .font-display {
@@ -33,6 +122,196 @@
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Fluid Responsive Typography (Mobile <640px · Tablet 640-1024px · Desktop)
+   ========================================================================== */
+
+/* Title Screen */
+.text-title-logo {
+  font-size: clamp(2rem, 6vw, 4.5rem);
+  line-height: 1.06;
+}
+
+.text-title-cta {
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  line-height: 1.1;
+}
+
+.text-title-secondary {
+  font-size: clamp(0.875rem, 1.8vw, 1.1rem);
+  line-height: 1.15;
+}
+
+/* Select Mode & Loadout Screens */
+.text-mode-heading {
+  font-size: clamp(1.55rem, 3.6vw, 2.45rem);
+  line-height: 1.12;
+}
+
+.text-mode-title {
+  font-size: clamp(1rem, 2vw, 1.3rem);
+  line-height: 1.2;
+}
+
+.text-mode-sub {
+  font-size: clamp(0.75rem, 1.4vw, 0.92rem);
+  line-height: 1.35;
+}
+
+.text-fighter-name {
+  font-size: clamp(0.8125rem, 1.45vw, 1rem);
+  line-height: 1.18;
+}
+
+.text-fighter-title {
+  font-size: clamp(0.6875rem, 1.1vw, 0.8125rem);
+  line-height: 1.25;
+}
+
+.text-loadout-tab {
+  font-size: clamp(0.75rem, 1.2vw, 0.875rem);
+  line-height: 1.2;
+}
+
+.text-fight-cta {
+  font-size: clamp(1rem, 2vw, 1.3rem);
+  line-height: 1.1;
+}
+
+/* Unified Modals (Settings, Movelist, Battle Records) */
+.text-modal-heading {
+  font-size: clamp(1.2rem, 2.5vw, 1.7rem);
+  line-height: 1.15;
+}
+
+.text-modal-tab {
+  font-size: clamp(0.75rem, 1.2vw, 0.875rem);
+  line-height: 1.2;
+}
+
+.text-modal-body {
+  font-size: clamp(0.75rem, 1.15vw, 0.92rem);
+  line-height: 1.45;
+}
+
+.text-modal-row {
+  font-size: clamp(0.8125rem, 1.3vw, 0.975rem);
+  line-height: 1.3;
+}
+
+.text-modal-keycap {
+  font-size: clamp(0.72rem, 1.1vw, 0.84rem);
+  line-height: 1.1;
+}
+
+.text-stat-value {
+  font-size: clamp(1.25rem, 2.6vw, 1.65rem);
+  line-height: 1.15;
+}
+
+/* In-Match Top HUD & Combo HUD */
+.text-hud-name {
+  font-size: clamp(0.72rem, 1.35vw, 0.95rem);
+  line-height: 1.15;
+}
+
+.text-hud-hp {
+  font-size: clamp(0.6875rem, 1.1vw, 0.8125rem);
+  line-height: 1.15;
+}
+
+.text-hud-timer {
+  font-size: clamp(1.2rem, 2.7vw, 1.95rem);
+  line-height: 1.08;
+}
+
+.text-hud-badge {
+  font-size: clamp(0.625rem, 0.95vw, 0.72rem);
+  line-height: 1.2;
+}
+
+.text-combo-hits {
+  font-size: clamp(1.25rem, 2.9vw, 2.15rem);
+  line-height: 1;
+}
+
+.text-combo-meta {
+  font-size: clamp(0.625rem, 1vw, 0.75rem);
+  line-height: 1.2;
+}
+
+/* In-Match Announcer & Center Banners */
+.text-announcer-title {
+  font-size: clamp(1rem, 2.6vw, 1.7rem);
+  line-height: 1.1;
+}
+
+.text-announcer-sub {
+  font-size: clamp(0.625rem, 1.05vw, 0.78rem);
+  line-height: 1.2;
+}
+
+.text-banner-main {
+  font-size: clamp(1.45rem, 4.8vw, 3.75rem);
+  line-height: 1.05;
+}
+
+.text-banner-vs {
+  font-size: clamp(1.2rem, 4vw, 3.1rem);
+  line-height: 1.08;
+}
+
+.text-banner-sub {
+  font-size: clamp(0.6875rem, 1.35vw, 0.92rem);
+  line-height: 1.25;
+}
+
+/* Multi-Touch Action Button Labels (proportional to circle radius) */
+.text-touch-primary {
+  font-size: clamp(0.5625rem, 1.4vw, 0.78rem);
+  line-height: 1;
+}
+
+.text-touch-secondary {
+  font-size: clamp(0.5rem, 1.2vw, 0.6875rem);
+  line-height: 1;
+}
+
+.text-touch-sub {
+  font-size: clamp(0.47rem, 1vw, 0.625rem);
+  line-height: 1;
+}
+
+/* Short mobile landscape viewport refinements */
+@media (max-height: 500px) and (orientation: landscape) {
+  .text-title-logo {
+    font-size: clamp(1.85rem, 5.2vw, 3rem);
+  }
+
+  .title-stack-compact {
+    gap: 1.25rem;
+  }
+
+  .modal-header-compact {
+    padding-top: 0.65rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .modal-tabs-compact {
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+
+  .modal-footer-compact {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .text-modal-heading {
+    font-size: clamp(1.05rem, 2.2vw, 1.35rem);
+  }
 }
 
 @keyframes comboPop {
