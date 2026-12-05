@@ -1,11 +1,32 @@
-import {FIGHTER_SPECS, FLOOR_Y, GRAPPLE_SPECS} from './constants';
+import {
+  FIGHTER_SPECS,
+  FLOOR_Y,
+  GRAPPLE_SPECS,
+  STAGE_LEFT,
+  STAGE_RIGHT,
+  WALL_JUMP_EDGE_MARGIN,
+} from './constants';
 import {
   AIDifficultyLevel,
   AIState,
   Fighter,
+  FighterAction,
   GameState,
   InputState,
 } from './types';
+
+function isAnyKickAction(action: FighterAction): boolean {
+  return (
+    action === 'kick_stand' ||
+    action === 'kick_sweep' ||
+    action === 'kick_jump' ||
+    action === 'kick_knee' ||
+    action === 'kick_back_heel' ||
+    action === 'kick_handstand_sweep' ||
+    action === 'kick_backflip' ||
+    action === 'kick_wall_jump'
+  );
+}
 
 export function createInitialAIState(): AIState {
   return {
@@ -89,9 +110,7 @@ export function computeAIInput(
       const playerAttacking =
         player.action === 'attack_light' ||
         player.action === 'attack_heavy' ||
-        player.action === 'kick_stand' ||
-        player.action === 'kick_sweep' ||
-        player.action === 'kick_jump' ||
+        isAnyKickAction(player.action) ||
         player.action === 'surge';
 
       if (inHitstun) {
@@ -280,6 +299,77 @@ export function computeAIInput(
     return input;
   }
 
+  // Master & Grandmaster Dynamic Free-Flow Combo Cancels (Light -> Kick -> Heavy / Launcher -> Jump)
+  if (!isNovice && aiFighter.lastMoveHitConnected && absDx < comboReach + 55) {
+    if (
+      aiFighter.action === 'attack_heavy' &&
+      aiFighter.attackVariant === 'up' &&
+      aiFighter.grounded &&
+      aiFighter.actionTime > 0.12 &&
+      ai.reactionCooldown <= 0
+    ) {
+      ai.reactionCooldown = isGrandmaster ? 0.14 : 0.22;
+      if (Math.random() < (isGrandmaster ? 0.68 : 0.4)) {
+        input.up = true;
+        setMoveDir(towardPlayer);
+        return input;
+      }
+    }
+
+    if (
+      aiFighter.action === 'attack_light' &&
+      aiFighter.actionTime > 0.08 &&
+      !aiFighter.comboQueued &&
+      ai.reactionCooldown <= 0
+    ) {
+      const cancelToKickProb = isGrandmaster ? 0.62 : 0.4;
+      if (Math.random() < cancelToKickProb) {
+        ai.reactionCooldown = isGrandmaster ? 0.1 : 0.16;
+        ai.comboRemaining = 0;
+        if (absDx < 120 && Math.random() < 0.52) {
+          setMoveDir(towardPlayer); // Close-range Knee Strike stagger
+        } else if (Math.random() < 0.22) {
+          setMoveDir(towardPlayer);
+          input.down = true; // Handstand Windmill Sweep finisher
+        }
+        input.kickPressed = true;
+        return input;
+      }
+    }
+
+    if (
+      (aiFighter.action === 'kick_stand' ||
+        aiFighter.action === 'kick_knee' ||
+        aiFighter.action === 'kick_back_heel') &&
+      aiFighter.actionTime > 0.075 &&
+      ai.reactionCooldown <= 0
+    ) {
+      ai.reactionCooldown = isGrandmaster ? 0.11 : 0.18;
+      const roll = Math.random();
+      const heavyCancelProb = isGrandmaster ? 0.72 : 0.48;
+      if (roll < heavyCancelProb) {
+        if (absDx < 118 && Math.random() < (isGrandmaster ? 0.36 : 0.24)) {
+          input.up = true; // Rising Launcher
+        } else if (absDx > 95) {
+          setMoveDir(towardPlayer); // Advancing Forward Heavy
+        }
+        input.heavyPressed = true;
+        return input;
+      }
+      if (
+        aiFighter.skillCooldown <= 0 &&
+        roll < heavyCancelProb + (isGrandmaster ? 0.18 : 0.12)
+      ) {
+        input.skillPressed = true;
+        return input;
+      }
+      if (aiFighter.action === 'kick_stand' && aiFighter.comboStep < 3 && roll < 0.92) {
+        input.kickPressed = true; // Continue 3-hit Kick Chain
+        return input;
+      }
+    }
+  }
+
   // Continue 3-hit light combo chain if queued
   if (
     ai.comboRemaining > 0 &&
@@ -293,7 +383,42 @@ export function computeAIInput(
     return input;
   }
 
-  // Aerial offense when already airborne: mix Jump Kick, Air Light, and Air Dive Heavy
+  // Master & Grandmaster Corner Escape: Arena Wall-Jump Flying Kick when airborne near screen edge
+  const nearLeftEdge = aiFighter.x <= STAGE_LEFT + WALL_JUMP_EDGE_MARGIN;
+  const nearRightEdge = aiFighter.x >= STAGE_RIGHT - WALL_JUMP_EDGE_MARGIN;
+  const corneredByWall =
+    (nearLeftEdge && towardPlayer === 1) ||
+    (nearRightEdge && towardPlayer === -1);
+  if (
+    !isNovice &&
+    !aiFighter.grounded &&
+    aiFighter.action === 'jump' &&
+    corneredByWall &&
+    aiFighter.wallJumpCooldown <= 0 &&
+    absDx < 360
+  ) {
+    if (Math.random() < (isGrandmaster ? 0.88 : 0.65)) {
+      input.kickPressed = true;
+      return input;
+    }
+  }
+  if (
+    !isNovice &&
+    aiFighter.grounded &&
+    corneredByWall &&
+    aiFighter.wallJumpCooldown <= 0 &&
+    absDx < 195 &&
+    ai.reactionCooldown <= 0 &&
+    ai.blockTimer <= 0
+  ) {
+    if (Math.random() < (isGrandmaster ? 0.28 : 0.16)) {
+      ai.reactionCooldown = 0.24;
+      input.up = true;
+      return input;
+    }
+  }
+
+  // Aerial offense when already airborne: mix Jump Kick, Backflip Kick, Air Light, and Air Dive Heavy
   if (
     !aiFighter.grounded &&
     aiFighter.action === 'jump' &&
@@ -310,6 +435,9 @@ export function computeAIInput(
     if (Math.random() < airStrikeProb) {
       if (!isNovice && absDx < 96 && aiFighter.y < FLOOR_Y - 62 && Math.random() < (isGrandmaster ? 0.42 : 0.28)) {
         input.heavyPressed = true;
+      } else if (!isNovice && Math.random() < 0.22 && absDx < 105) {
+        setMoveDir(awayFromPlayer);
+        input.kickPressed = true; // Backflip Somersault Kick
       } else if (!isNovice && Math.random() < 0.42) {
         input.lightPressed = true;
       } else {
@@ -394,6 +522,7 @@ export function computeAIInput(
 
   const playerLowAttack =
     player.action === 'kick_sweep' ||
+    player.action === 'kick_handstand_sweep' ||
     ((player.action === 'attack_light' || player.action === 'attack_heavy') &&
       player.attackVariant === 'down');
 
@@ -441,9 +570,7 @@ export function computeAIInput(
   const playerAttacking =
     player.action === 'attack_light' ||
     player.action === 'attack_heavy' ||
-    player.action === 'kick_stand' ||
-    player.action === 'kick_sweep' ||
-    player.action === 'kick_jump' ||
+    isAnyKickAction(player.action) ||
     player.action === 'attack_grapple' ||
     player.action === 'surge';
   if (
@@ -507,8 +634,7 @@ export function computeAIInput(
       aiFighter.ironWillCooldown <= 0 &&
       aiFighter.grounded &&
       (player.action === 'attack_light' ||
-        player.action === 'kick_stand' ||
-        player.action === 'kick_jump') &&
+        isAnyKickAction(player.action)) &&
       player.attackPhase === 'windup' &&
       absDx <= heavyReach + 12 &&
       Math.random() < 0.72

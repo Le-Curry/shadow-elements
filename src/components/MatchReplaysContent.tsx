@@ -74,7 +74,7 @@ export function MatchReplaysContent({
   onDeleteReplay,
 }: MatchReplaysContentProps) {
   return (
-    <div className="space-y-4">
+    <div className="replays-root space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-modal-body text-amber-100/70">
           Deterministic input-log replays saved locally ({replays.length} /{' '}
@@ -115,7 +115,7 @@ export function MatchReplaysContent({
             return (
               <div
                 key={replay.id}
-                className="rounded-xl border border-amber-100/14 bg-black/45 hover:border-amber-200/30 transition-colors p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="replays-card rounded-xl border border-amber-100/14 bg-black/45 hover:border-amber-200/30 transition-colors p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1.5">
                   {/* Matchup title + winner crown */}
@@ -158,13 +158,13 @@ export function MatchReplaysContent({
                   </div>
 
                   {/* Metadata line */}
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-amber-100/65">
+                  <div className="phone-sub-label flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-100/65">
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-semibold whitespace-nowrap ${badge.cls}`}
+                      className={`phone-badge inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-semibold whitespace-nowrap ${badge.cls}`}
                     >
                       {badge.label}
                     </span>
-                    <span className="whitespace-nowrap">{arenaName}</span>
+                    <span className="phone-wrap-text whitespace-nowrap">{arenaName}</span>
                     <span aria-hidden="true" className="text-amber-100/30">
                       ·
                     </span>
@@ -181,7 +181,7 @@ export function MatchReplaysContent({
                     <span aria-hidden="true" className="text-amber-100/30">
                       ·
                     </span>
-                    <span className="whitespace-nowrap">
+                    <span className="phone-wrap-text whitespace-nowrap">
                       {formatReplayDate(replay.createdAt)}
                     </span>
                   </div>

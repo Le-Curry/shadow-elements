@@ -168,6 +168,19 @@ function compute8WayFromClient(
   return {left, right, up, down, nubX, nubY};
 }
 
+function computeTouchMetrics() {
+  if (typeof window === 'undefined') {
+    return {dpad: 116, nub: 42, primary: 56, util: 48, gap: 8};
+  }
+  const vmin = Math.min(window.innerWidth, window.innerHeight);
+  const dpad = Math.max(88, Math.min(138, Math.round(vmin * 0.27)));
+  const nub = Math.max(32, Math.round(dpad * 0.36));
+  const primary = Math.max(42, Math.min(66, Math.round(vmin * 0.13)));
+  const util = Math.max(38, Math.min(58, Math.round(vmin * 0.112)));
+  const gap = vmin < 400 ? 6 : vmin < 520 ? 8 : 10;
+  return {dpad, nub, primary, util, gap};
+}
+
 export function TouchControls({
   inputRef,
   fighterStyle,
@@ -177,6 +190,18 @@ export function TouchControls({
   skillCooldown,
   disabled = false,
 }: TouchControlsProps) {
+  const [metrics, setMetrics] = useState(computeTouchMetrics);
+
+  useEffect(() => {
+    const update = () => setMetrics(computeTouchMetrics());
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
+  }, []);
+
   const dpadRef = useRef<HTMLDivElement | null>(null);
   const lightBtnRef = useRef<HTMLButtonElement | null>(null);
   const heavyBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -509,7 +534,9 @@ export function TouchControls({
         <div
           ref={dpadRef}
           onMouseDown={handleDpadMouseDown}
-          role="application" aria-label="8-way movement pad" className="relative w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 rounded-full bg-[#0e1118]/86 border border-amber-200/25 shadow-[0_8px_28px_rgba(0,0,0,0.65)] flex items-center justify-center touch-none select-none cursor-pointer"
+          role="application" aria-label="8-way movement pad"
+          style={{width: metrics.dpad, height: metrics.dpad}}
+          className="relative rounded-full bg-[#0e1118]/86 border border-amber-200/25 shadow-[0_8px_28px_rgba(0,0,0,0.65)] flex items-center justify-center touch-none select-none cursor-pointer"
         >
           {/* Crosshair guide lines */}
           <span className="pointer-events-none absolute inset-x-5 h-px bg-amber-200/12" />
@@ -578,7 +605,7 @@ export function TouchControls({
 
           {/* Responsive Thumb Nub */}
           <div
-            className={`pointer-events-none w-11 h-11 rounded-full border transition-colors duration-75 flex items-center justify-center ${
+            className={`pointer-events-none rounded-full border transition-colors duration-75 flex items-center justify-center ${
               dpadVisual.left ||
               dpadVisual.right ||
               dpadVisual.up ||
@@ -587,6 +614,8 @@ export function TouchControls({
                 : 'bg-black/65 border-amber-200/30'
             }`}
             style={{
+              width: metrics.nub,
+              height: metrics.nub,
               transform: `translate3d(${dpadVisual.nubX}px, ${dpadVisual.nubY}px, 0)`,
             }}
           >
@@ -599,9 +628,15 @@ export function TouchControls({
       </div>
 
       {/* Right Thumb Zone: Ergonomic 7-Button Martial Arts Cluster */}
-      <div className="pointer-events-auto touch-none select-none flex items-end gap-2 sm:gap-2.5 md:gap-3">
+      <div
+        className="pointer-events-auto touch-none select-none flex items-end"
+        style={{gap: metrics.gap}}
+      >
         {/* Tactical Utility Column: Signature Skill (Top), Throwing Weapon (Middle), Close Grab (Bottom) */}
-        <div className="flex flex-col items-center gap-1.5 sm:gap-2">
+        <div
+          className="flex flex-col items-center"
+          style={{gap: Math.max(5, metrics.gap - 2)}}
+        >
           {(() => {
             const skillReady = skillCooldown <= 0;
             const skillAccent = SIGNATURE_SKILL_SPECS[fighterStyle].accent;
@@ -618,7 +653,8 @@ export function TouchControls({
               <button
                 ref={skillBtnRef}
                 type="button" onMouseDown={handleButtonMouseDown('skill')}
-                aria-label="Signature Skill" className={`relative overflow-hidden w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
+                style={{width: metrics.util, height: metrics.util}}
+                aria-label="Signature Skill" className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
                   skillReady
                     ? pressedBtns.skill
                       ? 'scale-[0.92] border-amber-200 bg-amber-500/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
@@ -668,7 +704,8 @@ export function TouchControls({
               <button
                 ref={throwBtnRef}
                 type="button" onMouseDown={handleButtonMouseDown('throw')}
-                aria-label="Throw tactical weapon" className={`relative overflow-hidden w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
+                style={{width: metrics.util, height: metrics.util}}
+                aria-label="Throw tactical weapon" className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
                   throwReady
                     ? pressedBtns.throw
                       ? 'scale-[0.92] border-cyan-200 bg-cyan-500/45 text-cyan-50 shadow-[0_0_20px_rgba(34,211,238,0.7)]'
@@ -696,7 +733,8 @@ export function TouchControls({
           <button
             ref={grabBtnRef}
             type="button" onMouseDown={handleButtonMouseDown('grapple')}
-            aria-label="Close-range throw or grapple" className={`w-11 h-11 sm:w-[54px] sm:h-[54px] md:w-[62px] md:h-[62px] rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            style={{width: metrics.util, height: metrics.util}}
+            aria-label="Close-range throw or grapple" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.grapple
                 ? 'scale-[0.92] border-fuchsia-300 bg-fuchsia-500/40 text-fuchsia-50 shadow-[0_0_20px_rgba(217,70,239,0.7)]'
                 : 'border-fuchsia-300/40 bg-[#0d080b]/68 text-fuchsia-100 hover:border-fuchsia-300/75'
@@ -708,12 +746,16 @@ export function TouchControls({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:gap-2.5 md:gap-3 items-center">
+        <div
+          className="grid grid-cols-2 items-center"
+          style={{gap: metrics.gap}}
+        >
           {/* Top Row: KICK + SURGE */}
           <button
             ref={kickBtnRef}
             type="button" onMouseDown={handleButtonMouseDown('kick')}
-            aria-label="Kick attack" className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            style={{width: metrics.primary, height: metrics.primary}}
+            aria-label="Kick attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.kick
                 ? 'scale-[0.92] border-rose-300 bg-rose-500/40 text-rose-50 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
                 : 'border-amber-200/25 bg-[#0d080b]/62 text-amber-100/90 hover:border-rose-300/50'
@@ -727,7 +769,8 @@ export function TouchControls({
           <button
             ref={surgeBtnRef}
             type="button" onMouseDown={handleButtonMouseDown('surge')}
-            aria-label="Elemental Surge" className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
+            style={{width: metrics.primary, height: metrics.primary}}
+            aria-label="Elemental Surge" className={`rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
               surgeReady
                 ? `${surgeTheme.readyClass} ${pressedBtns.surge ? 'scale-[0.92]' : 'animate-pulse'}`
                 : pressedBtns.surge
@@ -753,7 +796,8 @@ export function TouchControls({
           <button
             ref={lightBtnRef}
             type="button" onMouseDown={handleButtonMouseDown('light')}
-            aria-label="Light attack" className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            style={{width: metrics.primary, height: metrics.primary}}
+            aria-label="Light attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.light
                 ? 'scale-[0.92] border-amber-300 bg-amber-400/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
                 : 'border-amber-300/30 bg-[#0d080b]/65 text-amber-100 hover:border-amber-300/60'
@@ -767,7 +811,8 @@ export function TouchControls({
           <button
             ref={heavyBtnRef}
             type="button" onMouseDown={handleButtonMouseDown('heavy')}
-            aria-label="Heavy attack" className={`w-12 h-12 sm:w-[60px] sm:h-[60px] md:w-[68px] md:h-[68px] rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            style={{width: metrics.primary, height: metrics.primary}}
+            aria-label="Heavy attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.heavy
                 ? 'scale-[0.92] border-orange-300 bg-orange-500/45 text-orange-50 shadow-[0_0_20px_rgba(249,115,22,0.7)]'
                 : 'border-orange-300/30 bg-[#0d080b]/65 text-orange-100 hover:border-orange-300/60'

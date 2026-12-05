@@ -54,6 +54,7 @@ import {
 } from '../game/types';
 import {SettingsModal} from './SettingsModal';
 import {TouchUiPreference} from './TouchControls';
+import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 
 export type OpponentChoice = 'random' | PlayableElementStyle;
 
@@ -110,6 +111,8 @@ interface FighterSelectProps {
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
   onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  showFpsCounter: boolean;
+  onChangeShowFpsCounter: (enabled: boolean) => void;
   replays: SavedReplay[];
   onWatchReplay: (replay: SavedReplay) => void;
   onDeleteReplay: (id: string) => void;
@@ -424,6 +427,8 @@ export function FighterSelect({
   onChangeComboHudMode,
   showAiInputDisplay,
   onChangeShowAiInputDisplay,
+  showFpsCounter,
+  onChangeShowFpsCounter,
   replays,
   onWatchReplay,
   onDeleteReplay,
@@ -438,6 +443,7 @@ export function FighterSelect({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsProfile, setSettingsProfile] =
     useState<KeybindProfileId>('single');
+  const isTouchUi = useTouchControlUi(touchUiMode);
 
   const isTraining = mode === 'training';
   const isArcade = mode === 'arcade';
@@ -618,7 +624,7 @@ export function FighterSelect({
       )}
 
       <div
-        className={`grid ${
+        className={`fighter-roster-grid grid ${
           isDualRoster
             ? 'grid-cols-2 sm:grid-cols-4 gap-1.5'
             : 'grid-cols-2 sm:grid-cols-4 gap-2'
@@ -644,7 +650,7 @@ export function FighterSelect({
                   : `${spec.name} — ${spec.characterTitle}`
               }
               onClick={() => !locked && onPick(style)}
-              className={`group relative rounded-xl ${
+              className={`phone-fighter-tile group relative rounded-xl ${
                 isDualRoster ? 'p-2' : 'p-2 sm:p-2.5'
               } border text-left transition-all overflow-hidden flex flex-col justify-between ${
                 locked
@@ -687,7 +693,7 @@ export function FighterSelect({
                 )}
               </div>
 
-              <div className={`text-fighter-title font-semibold truncate ${accent.titleGlow}`}>
+              <div className={`phone-fighter-sub text-fighter-title font-semibold truncate ${accent.titleGlow}`}>
                 {locked
                   ? 'Locked · Clear Arcade'
                   : freeTrainingPreview
@@ -706,7 +712,7 @@ export function FighterSelect({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-amber-100/72">
+              <div className="phone-fighter-sub flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-amber-100/72">
                 <span className="truncate">
                   {spec.title.replace(' Style', '')} · {spec.weaponName}
                 </span>
@@ -733,21 +739,21 @@ export function FighterSelect({
       <div className="fixed inset-0 bg-gradient-to-b from-[#09070a]/80 via-[#09070a]/62 to-[#09070a]/92 pointer-events-none" />
 
       {/* Pinned Top Navigation Bar */}
-      <header className="relative z-10 shrink-0 w-full bg-[#09080c]/92 border-b border-amber-100/12">
-        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      <header className="relative z-10 shrink-0 w-full bg-[#09080c]/92 border-b border-amber-100/12 safe-header">
+        <div className="fighter-header-compact w-full max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <button
             type="button" onClick={onBackToTitle}
-            className="min-h-[42px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-xl hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="phone-primary-btn min-h-[36px] sm:min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-amber-100 bg-[#0e1118]/90 border border-amber-200/24 rounded-xl hover:text-amber-50 hover:bg-black/75 hover:border-amber-300/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4 text-amber-300" />
             <span>Back to Modes</span>
           </button>
 
-          <div className="text-right min-w-0">
-            <h1 className="font-display text-mode-title font-extrabold tracking-wider uppercase text-amber-50 truncate">
+          <div className="text-right min-w-0 flex-1">
+            <h1 className="phone-screen-heading phone-wrap-text font-display text-mode-title font-extrabold tracking-wider uppercase text-amber-50 truncate">
               {tournamentSetup ? 'Player Tournament' : MODE_META[mode].title}
             </h1>
-            <p className="text-mode-sub text-amber-200/72 truncate">
+            <p className="phone-wrap-text text-mode-sub text-amber-200/72 truncate">
               {modeSubtitle}
             </p>
           </div>
@@ -755,9 +761,10 @@ export function FighterSelect({
       </header>
 
       {/* Scrollable Middle Region: Fighter Strip + Tabbed Loadout Drawer */}
-      <main className="relative z-10 flex-1 min-h-0 dojo-scroll-y">
-        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-3.5">
-        {/* Top Fighter Strip */}
+      <main className="fighter-loadout-main relative z-10 flex-1 min-h-0 dojo-scroll-y">
+        <div className="fighter-loadout-shell w-full max-w-5xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-3.5">
+        {/* Top Fighter Strip (Left 45% in mobile landscape) */}
+        <div className="fighter-loadout-left flex flex-col gap-2.5">
         {isLocalPvP ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {renderFighterStrip('Player 1 (Left)', selectedStyle, onSelectStyle, 'amber')}
@@ -850,23 +857,24 @@ export function FighterSelect({
             )}
 
             {/* Concise Selected Fighter Skill & Surge Line */}
-            <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100/70">
-              <span>
+            <div className="phone-sub-label px-1 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100/70">
+              <span className="phone-wrap-text">
                 <strong className="text-amber-200">{p1Spec.name}:</strong>{' '}
                 {p1Spec.bio}
               </span>
-              <span className="font-medium text-amber-300/90 whitespace-nowrap">
+              <span className="phone-wrap-text font-medium text-amber-300/90 whitespace-nowrap">
                 Skill: {p1Skill.name} · Surge: {p1Spec.surgeName}
               </span>
             </div>
           </div>
         )}
+        </div>
 
-        {/* 3-Tab Loadout & Match Drawer */}
-        <section className="bg-[#120d13]/93 border border-amber-100/16 rounded-2xl overflow-hidden shadow-xl">
+        {/* 3-Tab Loadout & Match Drawer (Right 55% in mobile landscape) */}
+        <section className="fighter-loadout-right bg-[#120d13]/93 border border-amber-100/16 rounded-2xl overflow-hidden shadow-xl">
           {/* Drawer Tabs */}
           <div
-            className="px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 dojo-scroll-x" role="tablist" aria-label="Pre-Match Loadout & Rules"
+            className="phone-tab-strip px-3 sm:px-4 py-2.5 border-b border-amber-100/12 bg-black/35 flex items-center gap-2 dojo-scroll-x" role="tablist" aria-label="Pre-Match Loadout & Rules"
           >
             <button
               type="button" role="tab" aria-selected={activeTab === 'loadout'}
@@ -905,7 +913,7 @@ export function FighterSelect({
             >
               <Keyboard className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>Active Controls</span>
-              {hasModeKeybindConflicts(keybinds, mode) && (
+              {!isTouchUi && hasModeKeybindConflicts(keybinds, mode) && (
                 <AlertTriangle
                   className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Keybind conflict detected"
                 />
@@ -1047,7 +1055,7 @@ export function FighterSelect({
                                 className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: perk.accent}}
                               />
                               <span
-                                className={`text-xs font-bold truncate ${
+                                className={`phone-card-title phone-wrap-text text-xs font-bold truncate ${
                                   active ? 'text-amber-100' : 'text-amber-50/85'
                                 }`}
                               >
@@ -1055,7 +1063,7 @@ export function FighterSelect({
                               </span>
                             </div>
                             <span
-                              className={`text-[10px] font-mono-tabular font-semibold shrink-0 ${
+                              className={`phone-badge text-[10px] font-mono-tabular font-semibold shrink-0 ${
                                 active ? 'text-amber-300' : 'text-amber-100/50'
                               }`}
                             >
@@ -1312,7 +1320,7 @@ export function FighterSelect({
                             <ArenaPreviewThumb arenaId={stageId} locked={locked} />
                             <div className="min-w-0">
                               <div
-                                className={`text-[11px] font-bold truncate ${
+                                className={`phone-card-title phone-wrap-text text-[11px] font-bold truncate ${
                                   locked
                                     ? 'text-fuchsia-200/70'
                                     : active
@@ -1324,7 +1332,7 @@ export function FighterSelect({
                               >
                                 {spec.name}
                               </div>
-                              <div className="text-[10px] text-amber-100/55 truncate">
+                              <div className="phone-sub-label phone-wrap-text text-[10px] text-amber-100/55 truncate">
                                 {locked ? 'Defeat Kage to Unlock' : spec.subtitle}
                               </div>
                             </div>
@@ -1345,7 +1353,7 @@ export function FighterSelect({
                         </div>
                         <div className="min-w-0">
                           <div
-                            className={`text-[11px] font-bold truncate ${
+                            className={`phone-card-title phone-wrap-text text-[11px] font-bold truncate ${
                               arenaSelection === 'random'
                                 ? 'text-amber-300'
                                 : 'text-amber-50/90'
@@ -1353,7 +1361,7 @@ export function FighterSelect({
                           >
                             Random Arena
                           </div>
-                          <div className="text-[10px] text-amber-100/55 truncate">
+                          <div className="phone-sub-label phone-wrap-text text-[10px] text-amber-100/55 truncate">
                             Any unlocked stage
                           </div>
                         </div>
@@ -1382,6 +1390,29 @@ export function FighterSelect({
             )}
 
             {activeTab === 'controls' && (
+              isTouchUi ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-200/85">
+                        Active On-Screen Touch Controls
+                      </div>
+                      <p className="text-xs text-amber-100/60 mt-0.5">
+                        Mode: <strong className="text-amber-200 uppercase">{touchUiMode}</strong> · Tap the top-right Pause button anytime during combat
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openKeybindsEditor(isLocalPvP ? 'p1' : 'single')}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/18 border border-amber-300/45 text-xs font-bold text-amber-100 hover:bg-amber-500/28 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Touch Settings</span>
+                    </button>
+                  </div>
+                  <TouchControlsOverview compact />
+                </div>
+              ) : (
               <div className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1466,6 +1497,7 @@ export function FighterSelect({
                   </div>
                 )}
               </div>
+              )
             )}
           </div>
         </section>
@@ -1474,11 +1506,11 @@ export function FighterSelect({
       </main>
 
       {/* Pinned Bottom FIGHT! Action Bar */}
-      <footer className="relative z-10 shrink-0 w-full bg-[#09070a]/86 border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
+      <footer className="fighter-footer-compact safe-footer relative z-10 shrink-0 w-full bg-[#09070a]/86 border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
         <div className="w-full max-w-5xl mx-auto flex justify-center">
           <button
             type="button" onClick={onStartMatch}
-            className={`w-full max-w-md min-h-[48px] sm:min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl font-display text-fight-cta font-extrabold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
+            className={`w-full max-w-md min-h-[42px] sm:min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-2 sm:py-3 rounded-xl font-display text-fight-cta font-extrabold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
           >
             {tournamentSetup ? (
               <>
@@ -1511,6 +1543,8 @@ export function FighterSelect({
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
           onChangeShowAiInputDisplay={onChangeShowAiInputDisplay}
+          showFpsCounter={showFpsCounter}
+          onChangeShowFpsCounter={onChangeShowFpsCounter}
           stats={stats}
           onResetStats={onResetStats}
           replays={replays}

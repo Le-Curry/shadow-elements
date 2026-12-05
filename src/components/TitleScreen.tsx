@@ -36,6 +36,8 @@ interface TitleScreenProps {
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
   onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  showFpsCounter: boolean;
+  onChangeShowFpsCounter: (enabled: boolean) => void;
   replays: SavedReplay[];
   onWatchReplay: (replay: SavedReplay) => void;
   onDeleteReplay: (id: string) => void;
@@ -64,6 +66,8 @@ export function TitleScreen({
   onChangeComboHudMode,
   showAiInputDisplay,
   onChangeShowAiInputDisplay,
+  showFpsCounter,
+  onChangeShowFpsCounter,
   replays,
   onWatchReplay,
   onDeleteReplay,
@@ -118,7 +122,7 @@ export function TitleScreen({
   }, [backdropTheme]);
 
   return (
-    <div className="relative w-full screen-dvh flex items-center justify-center overflow-hidden bg-[#09070a] px-6">
+    <div className="relative w-full screen-dvh safe-screen flex items-center justify-center overflow-hidden bg-[#09070a] px-6">
       {/* Animated Silhouette Dojo Backdrop */}
       <canvas
         ref={bgCanvasRef}
@@ -178,6 +182,8 @@ export function TitleScreen({
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
           onChangeShowAiInputDisplay={onChangeShowAiInputDisplay}
+          showFpsCounter={showFpsCounter}
+          onChangeShowFpsCounter={onChangeShowFpsCounter}
           stats={stats}
           onResetStats={onResetStats}
           replays={replays}

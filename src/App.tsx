@@ -34,9 +34,11 @@ import {
   loadComboHudMode,
   loadKeybinds,
   loadShowAiInputDisplay,
+  loadShowFpsCounter,
   saveComboHudMode,
   saveKeybinds,
   saveShowAiInputDisplay,
+  saveShowFpsCounter,
 } from './game/keybinds';
 import {
   deleteReplayFromStorage,
@@ -200,6 +202,9 @@ export default function App() {
   const [showAiInputDisplay, setShowAiInputDisplay] = useState<boolean>(() =>
     loadShowAiInputDisplay(),
   );
+  const [showFpsCounter, setShowFpsCounter] = useState<boolean>(() =>
+    loadShowFpsCounter(),
+  );
   const [replays, setReplays] = useState<SavedReplay[]>(() => loadReplays());
   const [activeReplay, setActiveReplay] = useState<SavedReplay | null>(null);
   const [autoOpenSettingsTab, setAutoOpenSettingsTab] =
@@ -240,6 +245,11 @@ export default function App() {
   const handleChangeShowAiInputDisplay = useCallback((enabled: boolean) => {
     saveShowAiInputDisplay(enabled);
     setShowAiInputDisplay(enabled);
+  }, []);
+
+  const handleChangeShowFpsCounter = useCallback((enabled: boolean) => {
+    saveShowFpsCounter(enabled);
+    setShowFpsCounter(enabled);
   }, []);
 
   const handleSelectModeFromTitle = useCallback(
@@ -815,6 +825,8 @@ export default function App() {
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
         onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        showFpsCounter={showFpsCounter}
+        onChangeShowFpsCounter={handleChangeShowFpsCounter}
         highestComboRecord={0}
         stats={stats}
         onResetStats={handleResetStats}
@@ -870,6 +882,8 @@ export default function App() {
             onChangeComboHudMode={handleChangeComboHudMode}
             showAiInputDisplay={showAiInputDisplay}
             onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+            showFpsCounter={showFpsCounter}
+            onChangeShowFpsCounter={handleChangeShowFpsCounter}
             highestComboRecord={stats.highestCombo}
             stats={stats}
             onResetStats={handleResetStats}
@@ -916,6 +930,8 @@ export default function App() {
           onChangeComboHudMode={handleChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
           onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+          showFpsCounter={showFpsCounter}
+          onChangeShowFpsCounter={handleChangeShowFpsCounter}
           highestComboRecord={stats.highestCombo}
           stats={stats}
           onResetStats={handleResetStats}
@@ -1038,6 +1054,8 @@ export default function App() {
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
         onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        showFpsCounter={showFpsCounter}
+        onChangeShowFpsCounter={handleChangeShowFpsCounter}
         highestComboRecord={stats.highestCombo}
         stats={stats}
         onResetStats={handleResetStats}
@@ -1113,6 +1131,8 @@ export default function App() {
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
         onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        showFpsCounter={showFpsCounter}
+        onChangeShowFpsCounter={handleChangeShowFpsCounter}
         highestComboRecord={stats.highestCombo}
         stats={stats}
         onResetStats={handleResetStats}
@@ -1149,6 +1169,8 @@ export default function App() {
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
         onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+        showFpsCounter={showFpsCounter}
+        onChangeShowFpsCounter={handleChangeShowFpsCounter}
         replays={replays}
         onWatchReplay={handleWatchReplay}
         onDeleteReplay={handleDeleteReplay}
@@ -1226,6 +1248,8 @@ export default function App() {
       onChangeComboHudMode={handleChangeComboHudMode}
       showAiInputDisplay={showAiInputDisplay}
       onChangeShowAiInputDisplay={handleChangeShowAiInputDisplay}
+      showFpsCounter={showFpsCounter}
+      onChangeShowFpsCounter={handleChangeShowFpsCounter}
       replays={replays}
       onWatchReplay={handleWatchReplay}
       onDeleteReplay={handleDeleteReplay}

@@ -6,6 +6,7 @@ import {
   Film,
   Flame,
   Gamepad2,
+  Gauge,
   Keyboard,
   Music,
   RotateCcw,
@@ -38,6 +39,7 @@ import {BattleRecordsContent} from './BattleRecordsModal';
 import {MatchReplaysContent} from './MatchReplaysContent';
 import {MovelistContent} from './MovelistModal';
 import {TouchUiPreference} from './TouchControls';
+import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 
 export type SettingsTabId =
   | 'general'
@@ -61,6 +63,8 @@ interface SettingsModalProps {
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
   onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  showFpsCounter: boolean;
+  onChangeShowFpsCounter: (enabled: boolean) => void;
   stats: PlayerStats;
   onResetStats: () => void;
   replays?: SavedReplay[];
@@ -84,7 +88,7 @@ const SETTINGS_TABS: Array<{
   {
     id: 'general',
     label: 'General & Audio',
-    subtitle: 'Audio mixer, touch controls, Combo HUD & AI input display',
+    subtitle: 'Audio mixer, touch controls, Combo HUD, AI input & FPS counter',
     icon: SlidersHorizontal,
   },
   {
@@ -209,6 +213,8 @@ export function SettingsModal({
   onChangeComboHudMode,
   showAiInputDisplay,
   onChangeShowAiInputDisplay,
+  showFpsCounter,
+  onChangeShowFpsCounter,
   stats,
   onResetStats,
   replays = [],
@@ -249,8 +255,10 @@ export function SettingsModal({
     conflictsByProfile.p1.size > 0 ||
     conflictsByProfile.p2.size > 0;
 
+  const isTouchUi = useTouchControlUi(touchUiMode);
   const isControlsTab = activeTab === 'controls';
   const isMovelistTab = activeTab === 'movelist';
+  const showKeyboardRebinds = !isTouchUi;
   const activeConflicts = conflictsByProfile[activeProfile];
   const activeTabMeta =
     SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0];
@@ -334,7 +342,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={() => {
+      className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={() => {
         if (listeningAction) {
           setListeningAction(null);
         } else {
@@ -343,7 +351,9 @@ export function SettingsModal({
       }}
     >
       <div
-        className={`relative w-full ${dialogWidthClass} modal-dvh flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden transition-[max-width] duration-200`}
+        className={`mobile-modal-shell relative w-full ${dialogWidthClass} modal-dvh ${
+          isMovelistTab ? 'h-[92dvh]' : ''
+        } flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400 via-orange-500 to-cyan-400" />
@@ -351,7 +361,7 @@ export function SettingsModal({
         {/* Header */}
         <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
+            <div className="modal-eyebrow flex items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>Shadow Elements</span>
             </div>
@@ -360,8 +370,10 @@ export function SettingsModal({
             >
               Settings
             </h2>
-            <p className="mt-0.5 text-modal-body text-amber-100/68">
-              {activeTabMeta.subtitle}
+            <p className="modal-eyebrow mt-0.5 text-modal-body text-amber-100/68">
+              {isTouchUi && activeTab === 'controls'
+                ? 'On-screen virtual D-Pad & 7-button multi-touch layout overview'
+                : activeTabMeta.subtitle}
             </p>
           </div>
           <button
@@ -379,7 +391,8 @@ export function SettingsModal({
           {SETTINGS_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
-            const showConflict = tab.id === 'controls' && hasAnyConflict;
+            const showConflict =
+              tab.id === 'controls' && hasAnyConflict && showKeyboardRebinds;
             return (
               <button
                 key={tab.id}
@@ -413,7 +426,13 @@ export function SettingsModal({
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="flex-1 min-h-0 dojo-scroll-y px-4 sm:px-6 py-4 pb-8 space-y-4">
+        <div
+          className={
+            isMovelistTab
+              ? 'settings-tab-body-movelist flex-1 min-h-0 flex flex-col overflow-hidden px-3 sm:px-6 py-3 sm:py-4'
+              : 'settings-tab-body flex-1 min-h-0 dojo-scroll-y px-4 sm:px-6 py-4 pb-8 space-y-4'
+          }
+        >
           {activeTab === 'general' && (
             <>
               {/* Audio Mixer Section */}
@@ -616,14 +635,111 @@ export function SettingsModal({
                   })}
                 </div>
               </section>
+
+              {/* Show FPS Counter Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Gauge className="w-4 h-4 text-emerald-300" />
+                    <span>Show FPS Counter</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    {showFpsCounter
+                      ? 'Shows a zero-overhead live FPS & frame-time readout beneath the round clock (Emerald 55+, Amber 40–54, Crimson <40).'
+                      : 'Hidden during matches. Enable to verify locked 60 FPS frame pacing on mobile or desktop.'}
+                  </p>
+                </div>
+
+                <div
+                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Show FPS Counter"
+                >
+                  {[
+                    {id: true, label: 'ON'},
+                    {id: false, label: 'OFF'},
+                  ].map((opt) => {
+                    const active = showFpsCounter === opt.id;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          sound.unlock();
+                          onChangeShowFpsCounter(opt.id);
+                        }}
+                        className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-gradient-to-r from-emerald-400 to-teal-500 text-[#0b0709] shadow-sm'
+                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </>
           )}
 
           {activeTab === 'controls' && (
             <>
+              {!showKeyboardRebinds ? (
+                <div className="space-y-3">
+                  {/* On-Screen Touch Controls Mode Selector */}
+                  <section className="rounded-xl border border-amber-100/14 bg-black/40 p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                          <Gamepad2 className="w-4 h-4 text-amber-300 shrink-0" />
+                          <span>On-Screen Touch Controls</span>
+                        </h3>
+                        <p className="text-xs text-amber-100/65 mt-0.5">
+                          {activeTouchDetail} · Set to <strong>OFF</strong> to configure an external keyboard.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="On-Screen Touch Controls Mode"
+                    >
+                      {TOUCH_OPTIONS.map((opt) => {
+                        const active = touchUiMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              onChangeTouchUiMode(opt.id);
+                            }}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] shadow-sm'
+                                : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <TouchControlsOverview />
+                </div>
+              ) : (
+                <>
               {/* Profile Sub-Tabs: 1P Modes | 2P - Player 1 | 2P - Player 2 */}
               <div
-                className="flex sm:grid sm:grid-cols-3 items-center gap-1.5 p-1 rounded-xl bg-black/55 border border-amber-100/14 dojo-scroll-x" role="tablist" aria-label="Keybind Profiles"
+                className="phone-tab-strip flex sm:grid sm:grid-cols-3 items-center gap-1.5 p-1 rounded-xl bg-black/55 border border-amber-100/14 dojo-scroll-x" role="tablist" aria-label="Keybind Profiles"
               >
                 {KEYBIND_SUBTABS.map((sub) => {
                   const active = activeProfile === sub.id;
@@ -676,21 +792,21 @@ export function SettingsModal({
                   return (
                     <div
                       key={item.action}
-                      className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3"
+                      className="phone-keybind-row px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-modal-row font-semibold text-amber-50">
+                          <span className="phone-keybind-label text-modal-row font-semibold text-amber-50">
                             {item.label}
                           </span>
                           {isConflict && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/55 bg-amber-500/15 text-amber-200 text-[10px] font-bold tracking-wide uppercase whitespace-nowrap">
+                            <span className="phone-badge inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/55 bg-amber-500/15 text-amber-200 text-[10px] font-bold tracking-wide uppercase whitespace-nowrap">
                               <AlertTriangle className="w-3 h-3 text-amber-300 shrink-0" />
                               <span>Key Conflict</span>
                             </span>
                           )}
                         </div>
-                        <div className="text-modal-body text-amber-100/60">
+                        <div className="phone-keybind-hint text-modal-body text-amber-100/60">
                           {item.hint}
                         </div>
                       </div>
@@ -701,7 +817,7 @@ export function SettingsModal({
                             prev === item.action ? null : item.action,
                           )
                         }
-                        className={`min-w-[116px] sm:min-w-[134px] min-h-[42px] sm:min-h-[44px] px-3 py-1.5 rounded-lg border font-mono-tabular text-modal-keycap font-bold tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`phone-keybind-btn min-w-[116px] sm:min-w-[134px] min-h-[42px] sm:min-h-[44px] px-3 py-1.5 rounded-lg border font-mono-tabular text-modal-keycap font-bold tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           isListening
                             ? 'border-amber-300 bg-amber-400/25 text-amber-100 ring-2 ring-amber-300/45 shadow-[0_0_18px_rgba(251,191,36,0.35)]'
                             : isConflict
@@ -723,6 +839,8 @@ export function SettingsModal({
                 Shadow-Step Dodge uses double-tap Left or Right based on your bound
                 movement keys.
               </div>
+                </>
+              )}
             </>
           )}
 
@@ -733,6 +851,7 @@ export function SettingsModal({
               p2Style={p2Style}
               initialTab={initialMovelistTab ?? p1Style}
               keybinds={keybinds}
+              touchUiMode={touchUiMode}
               onSplitViewChange={setMovelistSplitView}
             />
           )}
@@ -760,10 +879,10 @@ export function SettingsModal({
         {/* Pinned Footer */}
         <div
           className={`modal-footer-compact px-4 sm:px-6 py-3 sm:py-3.5 border-t border-amber-100/14 bg-black/55 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center gap-3 shrink-0 ${
-            isControlsTab ? 'justify-between' : 'justify-end'
+            isControlsTab && showKeyboardRebinds ? 'justify-between' : 'justify-end'
           }`}
         >
-          {isControlsTab && (
+          {isControlsTab && showKeyboardRebinds && (
             <button
               type="button" onClick={handleResetProfile}
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-100/85 bg-white/5 border border-amber-100/15 rounded-lg hover:text-amber-50 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
@@ -775,7 +894,7 @@ export function SettingsModal({
 
           <button
             type="button" onClick={onClose}
-            className="min-h-[44px] px-6 py-2 text-xs font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 rounded-lg transition-all cursor-pointer whitespace-nowrap"
+            className="phone-primary-btn min-h-[44px] px-6 py-2 text-xs font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 rounded-lg transition-all cursor-pointer whitespace-nowrap"
           >
             Done
           </button>

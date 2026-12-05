@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {ReactNode, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookOpen,
   Columns2,
@@ -17,7 +17,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import {syncCanvasDpr} from '../game/canvas';
+import {MAX_CANVAS_DPR, syncCanvasDpr} from '../game/canvas';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
   DEFAULT_KEYBINDS,
@@ -36,8 +36,14 @@ import {
   UNIVERSAL_ENCHANTMENTS,
   UNIVERSAL_PERKS,
 } from '../game/movelist';
-import {renderMovePreview} from '../game/renderer';
+import {MovePreviewKeyLabels, renderMovePreview} from '../game/renderer';
 import {ElementStyle, MatchMode, PlayableElementStyle} from '../game/types';
+import type {TouchUiPreference} from './TouchControls';
+import {
+  TouchActionPill,
+  TouchCommandRow,
+  useTouchControlUi,
+} from './TouchInputBadges';
 
 interface MovelistModalProps {
   mode?: MatchMode;
@@ -45,21 +51,33 @@ interface MovelistModalProps {
   p2Style?: ElementStyle;
   initialTab?: MovelistTabId;
   keybinds?: KeybindConfig;
+  touchUiMode?: TouchUiPreference;
   onClose: () => void;
 }
 
-const PREVIEW_WIDTH = 380;
+const PREVIEW_WIDTH = 420;
 const PREVIEW_HEIGHT = 250;
 
 const FIGHTER_MOVE_IDS = new Set<MovePreviewId>([
   'light',
-  'dir_lights',
   'combo3',
+  'light_forward',
+  'light_up',
+  'light_down',
+  'light_air',
+  'dir_lights',
   'heavy',
+  'heavy_forward',
+  'heavy_up',
+  'heavy_down',
+  'heavy_air',
   'dir_heavies',
   'throw',
   'skill',
   'surge',
+  'dynamic_cancel',
+  'dynamic_cancel_sweep',
+  'dynamic_cancel_launcher',
 ]);
 
 function toPlayableStyle(
@@ -170,7 +188,7 @@ function StatBar({
 }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-amber-100/70">
+      <span className="movelist-stat-label w-12 text-[11px] font-semibold uppercase tracking-wider text-amber-100/70">
         {label}
       </span>
       <div className="flex-1 grid grid-cols-5 gap-1">
@@ -183,7 +201,7 @@ function StatBar({
           />
         ))}
       </div>
-      <span className="font-mono-tabular text-[11px] font-bold text-amber-100/85 w-7 text-right">
+      <span className="movelist-stat-label font-mono-tabular text-[11px] font-bold text-amber-100/85 w-7 text-right">
         {value}/5
       </span>
     </div>
@@ -197,6 +215,7 @@ function MoveCard({
   accent,
   auraColor,
   keycapTone = 'amber',
+  isTouchUi = false,
 }: {
   move: MoveEntrySpec;
   selected: boolean;
@@ -204,6 +223,7 @@ function MoveCard({
   accent?: (typeof TAB_ACCENTS)[PlayableElementStyle];
   auraColor?: string;
   keycapTone?: 'amber' | 'cyan';
+  isTouchUi?: boolean;
 }) {
   const isSignature = Boolean(move.isSignature);
   const kbdClass =
@@ -214,7 +234,7 @@ function MoveCard({
   return (
     <button
       type="button" onClick={onSelect}
-      className={`w-full min-h-[44px] text-left rounded-xl border px-3.5 py-3 transition-all cursor-pointer ${
+      className={`movelist-move-card w-full min-h-[44px] text-left rounded-xl border px-3.5 py-3 transition-all cursor-pointer ${
         selected
           ? isSignature && accent
             ? `${accent.signatureCard} ring-1 ring-amber-300/60 shadow-lg`
@@ -226,36 +246,40 @@ function MoveCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {auraColor && (
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0" style={{backgroundColor: auraColor}}
                 aria-hidden="true"
               />
             )}
-            <span className="font-display text-sm sm:text-[15px] font-bold tracking-wide text-amber-50">
+            <span className="phone-card-title font-display text-sm sm:text-[15px] font-bold tracking-wide text-amber-50">
               {move.name}
             </span>
             {isSignature && (
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <span className="phone-badge text-[10px] font-bold uppercase tracking-wider text-amber-300">
                 · Signature
               </span>
             )}
           </div>
-          <div className="mt-0.5 text-[11px] text-amber-200/70">
+          <div className="phone-sub-label phone-wrap-text mt-0.5 text-[11px] text-amber-200/70">
             {move.category} · {move.timingLabel}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 shrink-0">
-          {move.keys.map((keycap) => (
-            <kbd
-              key={keycap}
-              className={`px-2 py-0.5 text-[11px] font-mono-tabular font-semibold bg-black/75 border rounded whitespace-nowrap ${kbdClass}`}
-            >
-              {keycap}
-            </kbd>
-          ))}
+          {isTouchUi ? (
+            <TouchCommandRow moveId={move.id} compact />
+          ) : (
+            move.keys.map((keycap) => (
+              <kbd
+                key={keycap}
+                className={`px-2 py-0.5 text-[11px] font-mono-tabular font-semibold bg-black/75 border rounded whitespace-nowrap ${kbdClass}`}
+              >
+                {keycap}
+              </kbd>
+            ))
+          )}
         </div>
       </div>
 
@@ -280,14 +304,16 @@ function MoveCard({
         </ol>
       )}
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="font-mono-tabular font-semibold text-amber-300/90">
+      <div className="phone-sub-label mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="phone-wrap-text font-mono-tabular font-semibold text-amber-300/90">
           {move.damageLabel}
         </span>
-        <span className="inline-flex items-center gap-1.5 text-amber-100/60">
-          <span>{move.touchHint}</span>
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-100/60 min-w-0">
+          {!isTouchUi && (
+            <span className="phone-wrap-text">{move.touchHint}</span>
+          )}
           <span
-            className={`inline-flex items-center gap-1 font-semibold ${
+            className={`inline-flex items-center gap-1 font-semibold whitespace-nowrap ${
               selected ? 'text-amber-300' : 'text-amber-100/55'
             }`}
           >
@@ -312,6 +338,8 @@ interface PlayerMovelistPaneProps {
   onSelectMoveId: (id: MovePreviewId) => void;
   keybinds: KeybindMap;
   compactSplit?: boolean;
+  inlinePlayerToggle?: ReactNode;
+  isTouchUi?: boolean;
 }
 
 function PlayerMovelistPane({
@@ -326,35 +354,189 @@ function PlayerMovelistPane({
   onSelectMoveId,
   keybinds,
   compactSplit = false,
+  inlinePlayerToggle,
+  isTouchUi = false,
 }: PlayerMovelistPaneProps) {
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [unarmedPreview, setUnarmedPreview] = useState(false);
+  const [slowMo, setSlowMo] = useState(false);
+  const [showHitboxes, setShowHitboxes] = useState(false);
 
+  const keyLabels = useMemo<MovePreviewKeyLabels>(
+    () => ({
+      fwd: formatKeyCode(keybinds.right),
+      back: formatKeyCode(keybinds.left),
+      up: formatKeyCode(keybinds.up),
+      down: formatKeyCode(keybinds.down),
+      light: formatKeyCode(keybinds.light),
+      heavy: formatKeyCode(keybinds.heavy),
+      kick: formatKeyCode(keybinds.kick),
+      grapple: formatKeyCode(keybinds.grapple),
+      throw: formatKeyCode(keybinds.throw),
+      skill: formatKeyCode(keybinds.skill),
+      surge: formatKeyCode(keybinds.surge),
+    }),
+    [keybinds],
+  );
+
+  const previewStyleRef = useRef(previewStyle);
+  const selectedMoveIdRef = useRef(selectedMoveId);
+  const elapsedRef = useRef(0);
+  const unarmedRef = useRef(unarmedPreview);
+  const slowMoRef = useRef(slowMo);
+  const showHitboxesRef = useRef(showHitboxes);
+  const keyLabelsRef = useRef(keyLabels);
+  const keycapToneRef = useRef(keycapTone);
+  const isTouchUiRef = useRef(isTouchUi);
+
+  if (
+    previewStyleRef.current !== previewStyle ||
+    selectedMoveIdRef.current !== selectedMoveId
+  ) {
+    previewStyleRef.current = previewStyle;
+    selectedMoveIdRef.current = selectedMoveId;
+    elapsedRef.current = 0;
+  }
+  unarmedRef.current = unarmedPreview;
+  slowMoRef.current = slowMo;
+  showHitboxesRef.current = showHitboxes;
+  keyLabelsRef.current = keyLabels;
+  keycapToneRef.current = keycapTone;
+  isTouchUiRef.current = isTouchUi;
+
+  // Single mount-lifetime rAF loop + ResizeObserver for immediate 0px-safe canvas sync
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const wrap = canvasWrapRef.current;
+
+    let cssW = 0;
+    let cssH = 0;
+    let currentDpr = 1;
+    let needsSync = true;
+
+    const syncBackingStore = () => {
+      const rect = wrap ? wrap.getBoundingClientRect() : canvas.getBoundingClientRect();
+      const nextW = Math.floor(rect.width);
+      const nextH = Math.floor(rect.height);
+
+      if (nextW < 16 || nextH < 16) {
+        syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, MAX_CANVAS_DPR);
+        cssW = PREVIEW_WIDTH;
+        cssH = PREVIEW_HEIGHT;
+        currentDpr = Math.max(
+          1,
+          Math.min(
+            typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+            MAX_CANVAS_DPR,
+          ),
+        );
+        return false;
+      }
+
+      const dpr = Math.max(
+        1,
+        Math.min(
+          typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+          MAX_CANVAS_DPR,
+        ),
+      );
+      const targetW = Math.round(nextW * dpr);
+      const targetH = Math.round(nextH * dpr);
+
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      cssW = nextW;
+      cssH = nextH;
+      currentDpr = dpr;
+      needsSync = false;
+      return true;
+    };
+
+    syncBackingStore();
+
+    const markDirty = () => {
+      needsSync = true;
+    };
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && wrap) {
+      ro = new ResizeObserver(() => {
+        needsSync = true;
+      });
+      ro.observe(wrap);
+    }
+
+    window.addEventListener('resize', markDirty);
+    window.addEventListener('orientationchange', markDirty);
 
     let rafId = 0;
-    const start = performance.now();
+    let lastNow = performance.now();
+    let frameCount = 0;
 
     const frame = (now: number) => {
-      syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, 1.5);
-      const elapsed = (now - start) / 1000;
+      const rawDt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+      elapsedRef.current += rawDt * (slowMoRef.current ? 0.5 : 1);
+
+      // Re-check dimensions on first few frames (after tab switch/layout settle) or whenever ResizeObserver fires
+      if (needsSync || frameCount < 4) {
+        syncBackingStore();
+      }
+      frameCount += 1;
+
+      const drawW = cssW > 0 ? cssW : PREVIEW_WIDTH;
+      const drawH = cssH > 0 ? cssH : PREVIEW_HEIGHT;
+
+      // Clear full backing store cleanly in dark dojo tone
+      ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+      ctx.fillStyle = '#050307';
+      ctx.fillRect(0, 0, drawW, drawH);
+
+      // Aspect-preserved contain projection from 420x250 logical stage into full canvas area
+      const scale = Math.min(drawW / PREVIEW_WIDTH, drawH / PREVIEW_HEIGHT);
+      const offsetX = (drawW - PREVIEW_WIDTH * scale) * 0.5;
+      const offsetY = (drawH - PREVIEW_HEIGHT * scale) * 0.5;
+      ctx.setTransform(
+        scale * currentDpr,
+        0,
+        0,
+        scale * currentDpr,
+        offsetX * currentDpr,
+        offsetY * currentDpr,
+      );
+
       renderMovePreview(
         ctx,
-        previewStyle,
-        selectedMoveId,
-        elapsed,
+        previewStyleRef.current,
+        selectedMoveIdRef.current,
+        elapsedRef.current,
         PREVIEW_WIDTH,
         PREVIEW_HEIGHT,
+        {
+          unarmed: unarmedRef.current,
+          showHitboxes: showHitboxesRef.current,
+          keyLabels: keyLabelsRef.current,
+          keycapTone: keycapToneRef.current,
+          inputDisplayMode: isTouchUiRef.current ? 'touch' : 'keyboard',
+        },
       );
       rafId = requestAnimationFrame(frame);
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [previewStyle, selectedMoveId]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', markDirty);
+      window.removeEventListener('orientationchange', markDirty);
+    };
+  }, []);
 
   const fighterMoves = useMemo(
     () => getFighterMovesForKeybinds(previewStyle, keybinds),
@@ -400,17 +582,19 @@ function PlayerMovelistPane({
 
   const kickKeyLabel = formatKeyCode(keybinds.kick);
 
+  const shortPlayerBadge = keycapTone === 'cyan' ? 'P2' : 'P1';
+
   return (
     <div
       className={
         compactSplit
-          ? 'flex flex-col gap-3 rounded-xl border border-amber-100/12 bg-black/30 p-3.5'
-          : 'flex flex-col gap-4'
+          ? 'movelist-pane-root flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 rounded-xl border border-amber-100/12 bg-black/30 p-3'
+          : 'movelist-pane-root flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 sm:gap-3'
       }
     >
       {/* Split Header + Keybind Context */}
       {compactSplit && (
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-100/10">
+        <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-amber-100/10">
           <span
             className={`font-display text-sm font-extrabold tracking-wider uppercase ${
               keycapTone === 'cyan' ? 'text-cyan-300' : 'text-amber-300'
@@ -424,10 +608,11 @@ function PlayerMovelistPane({
         </div>
       )}
 
-      {/* Fighter & Universal Tabs (Horizontally scrollable on narrow screens) */}
+      {/* Pinned Fighter & Universal Tabs (Horizontally scrollable on narrow screens) */}
       <div
-        className="flex items-center gap-1.5 dojo-scroll-x pb-1.5" role="tablist" aria-label={`${playerLabel} Fighter Movelist Tabs`}
+        className="movelist-fighter-tabs shrink-0 flex items-center gap-1.5 dojo-scroll-x pb-1 whitespace-nowrap" role="tablist" aria-label={`${playerLabel} Fighter Movelist Tabs`}
       >
+        {inlinePlayerToggle}
         {PLAYABLE_STYLES.map((style) => {
           const spec = FIGHTER_SPECS[style];
           const selected = activeTab === style;
@@ -437,7 +622,7 @@ function PlayerMovelistPane({
               key={style}
               type="button" role="tab" aria-selected={selected}
               onClick={() => handleTabClick(style)}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+              className={`min-h-[36px] sm:min-h-[40px] px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
                 selected
                   ? accent.activeTab
                   : 'bg-black/45 border-amber-100/12 text-amber-100/75 hover:text-amber-50 hover:border-amber-200/30'
@@ -452,7 +637,7 @@ function PlayerMovelistPane({
               <div className="leading-tight">
                 <div className="text-xs font-bold">{spec.name}</div>
                 {!compactSplit && (
-                  <div className="text-[10px] opacity-75">
+                  <div className="fighter-tab-sub text-[10px] opacity-75">
                     {spec.title.replace(' Style', '')} · {spec.weaponName}
                   </div>
                 )}
@@ -478,7 +663,7 @@ function PlayerMovelistPane({
           <div className="leading-tight">
             <div className="text-xs font-bold">Kicks &amp; Universal</div>
             {!compactSplit && (
-              <div className="text-[10px] opacity-75">
+              <div className="fighter-tab-sub text-[10px] opacity-75">
                 Defense · Disarms · Enchantments
               </div>
             )}
@@ -486,24 +671,136 @@ function PlayerMovelistPane({
         </button>
       </div>
 
-      {/* Main Content Layout: 2 columns in focused mode, stacked in Side-by-Side split mode */}
+      {/* Strict Two-Pane Cutout Architecture: Zero Scroll Coupling */}
       <div
-        className={
-          compactSplit
-            ? 'flex flex-col gap-3'
-            : 'grid grid-cols-1 lg:grid-cols-[0.95fr_1.25fr] gap-4 sm:gap-5 items-start'
-        }
+        className={`movelist-split-panes ${
+          compactSplit ? 'movelist-split-stacked' : ''
+        }`}
       >
-        {/* Fighter Header / Stats + Live Canvas Preview */}
-        <div
-          className={
-            compactSplit
-              ? 'flex flex-col gap-2.5'
-              : 'flex flex-col gap-3 lg:sticky lg:top-0'
-          }
+        {/* PANE A: Dedicated Framed Preview Cutout (flex-shrink: 0, completely outside scroll container) */}
+        <section
+          aria-label={`${playerLabel} Live Move Preview Cutout`}
+          className={`movelist-cutout-pane rounded-xl border-2 bg-[#07050a] shadow-[inset_0_0_24px_rgba(0,0,0,0.92)] ring-1 ring-inset ring-white/5 p-2 sm:p-2.5 gap-1.5 sm:gap-2 ${
+            keycapTone === 'cyan'
+              ? 'border-cyan-400/40'
+              : 'border-amber-300/38'
+          }`}
         >
+          {/* Compact Cutout Header: Active Move Title + P1/P2 Badge */}
+          <div className="movelist-cutout-header shrink-0 flex items-center justify-between gap-2 px-0.5">
+            <div className="min-w-0 flex items-center gap-1.5">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  keycapTone === 'cyan' ? 'bg-cyan-400' : 'bg-amber-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="font-display text-[clamp(11px,1.5vw,14px)] font-extrabold tracking-wide text-amber-50 truncate">
+                {activeMoveSpec.name}
+              </span>
+            </div>
+            <span
+              className={`movelist-cutout-badge shrink-0 px-2 py-0.5 rounded border text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider ${
+                keycapTone === 'cyan'
+                  ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200'
+                  : 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+              }`}
+            >
+              {shortPlayerBadge} · {FIGHTER_SPECS[previewStyle].name}
+            </span>
+          </div>
+
+          {/* Recessed Dark-Dojo Two-Fighter Canvas Stage (aspect-preserved, zero stretching) */}
+          <div
+            ref={canvasWrapRef}
+            className="movelist-canvas-stage flex-1 min-h-0 flex items-center justify-center rounded-lg bg-[#050307] border border-amber-100/14 shadow-[inset_0_2px_14px_rgba(0,0,0,0.85)] overflow-hidden"
+          >
+            <canvas
+              ref={canvasRef}
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] block"
+            />
+          </div>
+
+          {/* Compact Preview Inspection Toolbar */}
+          <div className="movelist-cutout-toolbar shrink-0 flex flex-wrap items-center justify-between gap-1">
+            <div className="flex items-center gap-1 flex-wrap sm:flex-wrap">
+              <button
+                type="button"
+                onClick={() => setUnarmedPreview((v) => !v)}
+                className={`min-h-[26px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 rounded-md border text-[clamp(9px,1.15vw,11px)] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  unarmedPreview
+                    ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                    : 'bg-black/70 border-amber-100/18 text-amber-100/75 hover:border-amber-200/40 hover:text-amber-50'
+                }`}
+              >
+                {unarmedPreview ? 'Unarmed' : 'Armed'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlowMo((v) => !v)}
+                className={`min-h-[26px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 rounded-md border text-[clamp(9px,1.15vw,11px)] font-mono-tabular font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  slowMo
+                    ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                    : 'bg-black/70 border-amber-100/18 text-amber-100/75 hover:border-amber-200/40 hover:text-amber-50'
+                }`}
+              >
+                {slowMo ? '0.5× Slow' : '1.0×'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHitboxes((v) => !v)}
+                className={`min-h-[26px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 rounded-md border text-[clamp(9px,1.15vw,11px)] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  showHitboxes
+                    ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
+                    : 'bg-black/70 border-amber-100/18 text-amber-100/75 hover:border-amber-200/40 hover:text-amber-50'
+                }`}
+              >
+                Hitboxes: {showHitboxes ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            {showHitboxes && (
+              <div className="flex items-center gap-1.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-0.5">
+                <span className="text-red-400">■ ATK</span>
+                <span className="text-blue-400">■ BODY</span>
+                <span className="text-yellow-300">■ HEAD</span>
+              </div>
+            )}
+          </div>
+
+          {/* Active Move Damage & Bound Keys (visible on desktop/landscape side-by-side cutout) */}
+          {!compactSplit && (
+            <div className="hidden md:flex shrink-0 items-center justify-between gap-2 pt-1.5 border-t border-amber-100/10 px-0.5">
+              <span className="text-[11px] font-medium text-amber-200/75 truncate">
+                {activeMoveSpec.damageLabel}
+              </span>
+              <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                {isTouchUi ? (
+                  <TouchCommandRow moveId={activeMoveSpec.id} compact />
+                ) : (
+                  activeMoveSpec.keys.map((k) => (
+                    <kbd
+                      key={k}
+                      className={`px-1.5 py-0.5 text-[10px] font-mono-tabular font-semibold bg-black/80 border rounded whitespace-nowrap ${
+                        keycapTone === 'cyan'
+                          ? 'text-cyan-200 border-cyan-300/30'
+                          : 'text-amber-200 border-amber-200/25'
+                      }`}
+                    >
+                      {k}
+                    </kbd>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* PANE B: Independent Scrollable Move List & Fighter Bio */}
+        <div className="movelist-list-pane dojo-scroll-y flex flex-col gap-3 pr-1 pb-4">
           {activeFighterSpec && activeFighterProfile ? (
-            <div className="bg-black/45 border border-amber-100/14 rounded-xl p-3.5 sm:p-4">
+            <div className="bg-black/45 border border-amber-100/14 rounded-xl p-3 sm:p-3.5 shrink-0">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div
@@ -526,7 +823,7 @@ function PlayerMovelistPane({
                   {activeFighterSpec.bio}
                 </p>
               )}
-              <div className="mt-2.5 pt-2 border-t border-amber-100/10 space-y-1.5">
+              <div className="mt-2 pt-2 border-t border-amber-100/10 space-y-1.5">
                 <StatBar
                   label="Speed" value={activeFighterProfile.stats.speed}
                   fillClass={TAB_ACCENTS[activeFighterProfile.style].barFill}
@@ -542,7 +839,7 @@ function PlayerMovelistPane({
               </div>
             </div>
           ) : (
-            <div className="bg-black/45 border border-amber-100/14 rounded-xl p-3.5">
+            <div className="bg-black/45 border border-amber-100/14 rounded-xl p-3 sm:p-3.5 shrink-0">
               <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
                 Universal Martial Arts System
               </div>
@@ -560,7 +857,7 @@ function PlayerMovelistPane({
                   <button
                     key={style}
                     type="button" onClick={() => onSelectPreviewStyle(style)}
-                    className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`min-h-[32px] px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       previewStyle === style
                         ? TAB_ACCENTS[style].activeTab
                         : 'bg-black/50 border-amber-100/12 text-amber-100/70 hover:text-amber-50'
@@ -573,45 +870,6 @@ function PlayerMovelistPane({
             </div>
           )}
 
-          {/* Live HTML5 Canvas Move Preview */}
-          <div className="bg-[#0e1118]/90 border border-amber-200/24 rounded-xl p-2.5">
-            <canvas
-              ref={canvasRef}
-              width={PREVIEW_WIDTH}
-              height={PREVIEW_HEIGHT}
-              className={`w-full block rounded-lg bg-[#09070a] ${
-                compactSplit ? 'aspect-[38/21]' : 'aspect-[38/25]'
-              }`}
-            />
-            <div className="mt-2 px-1 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-modal-row font-bold text-amber-50 truncate">
-                  {activeMoveSpec.name}
-                </div>
-                <div className="text-xs text-amber-200/72">
-                  {activeMoveSpec.damageLabel}
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {activeMoveSpec.keys.map((k) => (
-                  <kbd
-                    key={k}
-                    className={`px-2 py-0.5 text-modal-keycap font-mono-tabular font-semibold bg-black/75 border rounded whitespace-nowrap ${
-                      keycapTone === 'cyan'
-                        ? 'text-cyan-200 border-cyan-300/30'
-                        : 'text-amber-200 border-amber-200/25'
-                    }`}
-                  >
-                    {k}
-                  </kbd>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Interactive Move Cards */}
-        <div className="flex flex-col gap-3">
           {activeFighterProfile ? (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -631,6 +889,7 @@ function PlayerMovelistPane({
                   onSelect={() => onSelectMoveId(move.id)}
                   accent={TAB_ACCENTS[activeFighterProfile.style]}
                   keycapTone={keycapTone}
+                  isTouchUi={isTouchUi}
                 />
               ))}
             </div>
@@ -640,7 +899,14 @@ function PlayerMovelistPane({
               <section className="flex flex-col gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-200/85">
                   <Footprints className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Directional Kicks ({kickKeyLabel})</span>
+                  {isTouchUi ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Directional Kicks</span>
+                      <TouchActionPill button="KICK" compact />
+                    </span>
+                  ) : (
+                    <span>Directional Kicks ({kickKeyLabel})</span>
+                  )}
                 </div>
                 {kickMoves.map((move) => (
                   <MoveCard
@@ -649,6 +915,7 @@ function PlayerMovelistPane({
                     selected={selectedMoveId === move.id}
                     onSelect={() => onSelectMoveId(move.id)}
                     keycapTone={keycapTone}
+                    isTouchUi={isTouchUi}
                   />
                 ))}
               </section>
@@ -666,6 +933,7 @@ function PlayerMovelistPane({
                     selected={selectedMoveId === move.id}
                     onSelect={() => onSelectMoveId(move.id)}
                     keycapTone={keycapTone}
+                    isTouchUi={isTouchUi}
                   />
                 ))}
               </section>
@@ -684,6 +952,7 @@ function PlayerMovelistPane({
                     onSelect={() => onSelectMoveId(ench.id)}
                     auraColor={ench.auraColor}
                     keycapTone={keycapTone}
+                    isTouchUi={isTouchUi}
                   />
                 ))}
               </section>
@@ -706,11 +975,11 @@ function PlayerMovelistPane({
                             className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: perk.accent}}
                             aria-hidden="true"
                           />
-                          <span className="font-display text-sm font-bold text-amber-50 truncate">
+                          <span className="phone-card-title phone-wrap-text font-display text-sm font-bold text-amber-50 truncate">
                             {perk.name}
                           </span>
                         </div>
-                        <span className="text-[10px] font-mono-tabular uppercase font-semibold px-1.5 py-0.5 rounded bg-black/60 border border-amber-100/15 text-amber-200/80 shrink-0">
+                        <span className="phone-badge text-[10px] font-mono-tabular uppercase font-semibold px-1.5 py-0.5 rounded bg-black/60 border border-amber-100/15 text-amber-200/80 shrink-0">
                           {perk.tag}
                         </span>
                       </div>
@@ -735,6 +1004,7 @@ export interface MovelistContentProps {
   p2Style?: ElementStyle;
   initialTab?: MovelistTabId;
   keybinds?: KeybindConfig;
+  touchUiMode?: TouchUiPreference;
   showInlineSwitcher?: boolean;
   onSplitViewChange?: (split: boolean) => void;
 }
@@ -745,9 +1015,11 @@ export function MovelistContent({
   p2Style,
   initialTab = 'fire',
   keybinds = DEFAULT_KEYBINDS,
+  touchUiMode = 'auto',
   showInlineSwitcher = true,
   onSplitViewChange,
 }: MovelistContentProps) {
+  const isTouchUi = useTouchControlUi(touchUiMode);
   const isLocalPvP = mode === 'local_pvp';
   const initialP1Style = toPlayableStyle(p1Style ?? initialTab, 'fire');
   const initialP2Style = toPlayableStyle(p2Style, 'water');
@@ -780,20 +1052,60 @@ export function MovelistContent({
   const p1Keybinds = isLocalPvP ? keybinds.p1 : keybinds.single;
   const p2Keybinds = keybinds.p2;
 
-  const p1KeybindLabel = isLocalPvP
-    ? 'Player 1 Custom Keys'
-    : '1P Active Keybinds';
-  const p2KeybindLabel = isLocalPvP
-    ? 'Player 2 Custom Keys'
-    : '2P Profile Keybinds';
+  const p1KeybindLabel = isTouchUi
+    ? 'Touch Controls'
+    : isLocalPvP
+      ? 'Player 1 Custom Keys'
+      : '1P Active Keybinds';
+  const p2KeybindLabel = isTouchUi
+    ? 'Touch Controls'
+    : isLocalPvP
+      ? 'Player 2 Custom Keys'
+      : '2P Profile Keybinds';
 
-  const isSplitActive = isLocalPvP && splitView;
+  const isSplitActive = isLocalPvP && splitView && !isTouchUi;
+
+  const phoneInlinePlayerToggle =
+    showInlineSwitcher && !isSplitActive && !isTouchUi ? (
+      <div
+        className="movelist-inline-player-toggle items-center gap-1 pr-1.5 mr-0.5 border-r border-amber-100/18 shrink-0"
+        role="tablist"
+        aria-label="Player Movelist Switcher"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePlayer === 'p1'}
+          onClick={() => setActivePlayer('p1')}
+          className={`rounded-md font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            activePlayer === 'p1'
+              ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] shadow-sm'
+              : 'bg-black/55 border border-amber-100/16 text-amber-100/75 hover:text-amber-50'
+          }`}
+        >
+          Player 1
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePlayer === 'p2'}
+          onClick={() => setActivePlayer('p2')}
+          className={`rounded-md font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            activePlayer === 'p2'
+              ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-[#0b0709] shadow-sm'
+              : 'bg-black/55 border border-amber-100/16 text-amber-100/75 hover:text-amber-50'
+          }`}
+        >
+          Player 2
+        </button>
+      </div>
+    ) : null;
 
   return (
-    <div className="space-y-4">
-      {showInlineSwitcher && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <p className="text-xs text-amber-100/65">
+    <div className="movelist-content-root flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 sm:gap-3">
+      {showInlineSwitcher && !isTouchUi && (
+        <div className="movelist-desktop-switcher-bar movelist-player-bar shrink-0 flex flex-wrap items-center justify-between gap-2">
+          <p className="movelist-helper-text text-xs text-amber-100/65 hidden sm:block">
             Synced live to active custom keybinds. Click any technique to preview its animation.
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -804,7 +1116,7 @@ export function MovelistContent({
                 <button
                   type="button" role="tab" aria-selected={activePlayer === 'p1'}
                   onClick={() => setActivePlayer('p1')}
-                  className={`min-h-[36px] px-3.5 py-1.5 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] px-3.5 py-1 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activePlayer === 'p1'
                       ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] shadow-sm'
                       : 'text-amber-100/70 hover:text-amber-50'
@@ -815,7 +1127,7 @@ export function MovelistContent({
                 <button
                   type="button" role="tab" aria-selected={activePlayer === 'p2'}
                   onClick={() => setActivePlayer('p2')}
-                  className={`min-h-[36px] px-3.5 py-1.5 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] px-3.5 py-1 text-xs font-bold tracking-wider uppercase rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activePlayer === 'p2'
                       ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-[#0b0709] shadow-sm'
                       : 'text-amber-100/70 hover:text-amber-50'
@@ -829,7 +1141,7 @@ export function MovelistContent({
             {isLocalPvP && (
               <button
                 type="button" onClick={toggleSplitView}
-                className={`hidden lg:inline-flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`hidden lg:inline-flex min-h-[38px] items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   splitView
                     ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
                     : 'bg-black/50 border-amber-100/20 text-amber-100/80 hover:text-amber-50 hover:border-amber-200/40'
@@ -844,7 +1156,7 @@ export function MovelistContent({
       )}
 
       {isSplitActive ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           <PlayerMovelistPane
             playerLabel={`Player 1 · ${FIGHTER_SPECS[p1PreviewStyle].name}`}
             keybindLabel={p1KeybindLabel}
@@ -870,7 +1182,7 @@ export function MovelistContent({
             compactSplit
           />
         </div>
-      ) : activePlayer === 'p1' ? (
+      ) : activePlayer === 'p1' || isTouchUi ? (
         <PlayerMovelistPane
           playerLabel="Player 1" keybindLabel={p1KeybindLabel}
           keycapTone="amber" activeTab={p1Tab}
@@ -880,6 +1192,8 @@ export function MovelistContent({
           selectedMoveId={p1MoveId}
           onSelectMoveId={setP1MoveId}
           keybinds={p1Keybinds}
+          inlinePlayerToggle={phoneInlinePlayerToggle}
+          isTouchUi={isTouchUi}
         />
       ) : (
         <PlayerMovelistPane
@@ -891,6 +1205,8 @@ export function MovelistContent({
           selectedMoveId={p2MoveId}
           onSelectMoveId={setP2MoveId}
           keybinds={p2Keybinds}
+          inlinePlayerToggle={phoneInlinePlayerToggle}
+          isTouchUi={isTouchUi}
         />
       )}
     </div>
@@ -903,6 +1219,7 @@ export function MovelistModal({
   p2Style,
   initialTab = 'fire',
   keybinds = DEFAULT_KEYBINDS,
+  touchUiMode = 'auto',
   onClose,
 }: MovelistModalProps) {
   const [splitView, setSplitView] = useState<boolean>(false);
@@ -923,20 +1240,20 @@ export function MovelistModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="movelist-modal-title" onClick={onClose}
+      className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="movelist-modal-title" onClick={onClose}
     >
       <div
-        className={`relative w-full ${
+        className={`mobile-modal-shell relative w-full ${
           isSplitActive ? 'max-w-[1320px]' : 'max-w-5xl'
-        } modal-dvh flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden`}
+        } modal-dvh h-[92dvh] flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-fuchsia-500" />
 
         {/* Header */}
-        <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
+        <div className="modal-header-compact px-4 sm:px-6 pt-3.5 sm:pt-4 pb-2.5 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
+            <div className="modal-eyebrow flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
               <BookOpen className="w-3.5 h-3.5" />
               <span>Shadow Elements Dojo Scroll</span>
             </div>
@@ -955,14 +1272,15 @@ export function MovelistModal({
           </button>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="flex-1 min-h-0 dojo-scroll-y p-4 sm:p-6 pb-8">
+        {/* Locked Two-Pane Body (no outer scroll; Pane B scrolls independently) */}
+        <div className="settings-tab-body-movelist flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-5">
           <MovelistContent
             mode={mode}
             p1Style={p1Style}
             p2Style={p2Style}
             initialTab={initialTab}
             keybinds={keybinds}
+            touchUiMode={touchUiMode}
             onSplitViewChange={setSplitView}
           />
         </div>

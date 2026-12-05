@@ -22,6 +22,7 @@ import {
   DODGE_DURATION,
   DODGE_INVULN_DURATION,
   DODGE_SPEED,
+  DYNAMIC_COMBO_ENERGY_BONUS_PCT,
   ELEMENTAL_MASTER_STYLES,
   EMBER_COUNTER_DURATION,
   FIGHTER_SPECS,
@@ -33,6 +34,7 @@ import {
   INPUT_BUFFER_WINDOW,
   IRON_WILL_COOLDOWN,
   KICK_SPECS,
+  KNEE_STRIKE_MAX_RANGE,
   KickVariant,
   MARTIAL_PERK_LIST,
   MIST_ZONE_DURATION,
@@ -54,7 +56,9 @@ import {
   VOID_PHASE_DURATION,
   VOID_STANCE_CYCLE,
   VOID_STANCE_DURATION,
+  WALL_JUMP_EDGE_MARGIN,
   getComboDamageScale,
+  getKickAttackSpec,
 } from './constants';
 import {sound} from './sound';
 import {
@@ -66,6 +70,7 @@ import {
   AttackPhase,
   AttackVariant,
   BufferedCommand,
+  ComboMoveCategory,
   ComboMoveTag,
   ComboStarterKind,
   ComboTracker,
@@ -107,6 +112,8 @@ function createEmptyComboTracker(attackerId: 'p1' | 'p2'): ComboTracker {
     fadeTimer: 0,
     hitPulseId: 0,
     moves: [],
+    moveCategories: [],
+    dynamicBonusTriggered: false,
     isNewRecord: false,
   };
 }
@@ -120,6 +127,8 @@ function resetComboTracker(tracker: ComboTracker) {
   tracker.holdTimer = 0;
   tracker.fadeTimer = 0;
   tracker.moves = [];
+  tracker.moveCategories = [];
+  tracker.dynamicBonusTriggered = false;
   tracker.isNewRecord = false;
 }
 
@@ -148,7 +157,25 @@ function cloneComboTracker(tracker: ComboTracker): ComboTracker {
   return {
     ...tracker,
     moves: tracker.moves.map((m) => ({...m, tags: [...m.tags]})),
+    moveCategories: [...tracker.moveCategories],
   };
+}
+
+function deriveComboMoveCategory(
+  attacker: Fighter,
+  isSurge: boolean,
+  isProjectile: boolean,
+  isCounterSlash: boolean,
+): ComboMoveCategory {
+  if (isSurge) return 'surge';
+  if (isProjectile) return 'projectile';
+  if (isCounterSlash || attacker.action === 'skill') return 'skill';
+  if (attacker.action === 'attack_grapple') return 'throw';
+  if (attacker.action === 'attack_heavy') return 'heavy';
+  if (isKickAction(attacker.action) || attacker.action === 'wakeup_kick') {
+    return 'kick';
+  }
+  return 'light';
 }
 
 function deriveComboMoveLabel(
@@ -200,9 +227,18 @@ function deriveComboMoveLabel(
     }
   }
 
-  if (attacker.action === 'kick_stand') return 'Snap Kick';
+  if (attacker.action === 'kick_stand') {
+    if (attacker.comboStep === 3) return 'Crescent Axe';
+    if (attacker.comboStep === 2) return 'Roundhouse';
+    return 'Snap Kick';
+  }
+  if (attacker.action === 'kick_knee') return 'Knee Strike';
+  if (attacker.action === 'kick_back_heel') return 'Back Heel';
   if (attacker.action === 'kick_sweep') return 'Low Sweep';
+  if (attacker.action === 'kick_handstand_sweep') return 'Windmill Sweep';
   if (attacker.action === 'kick_jump') return 'Flying Kick';
+  if (attacker.action === 'kick_backflip') return 'Backflip Kick';
+  if (attacker.action === 'kick_wall_jump') return 'Wall-Jump Kick';
   if (attacker.action === 'wakeup_kick') return 'Wakeup Kick';
   return 'Strike';
 }
@@ -718,7 +754,20 @@ function isKickAction(action: FighterAction): action is KickVariant {
   return (
     action === 'kick_stand' ||
     action === 'kick_sweep' ||
-    action === 'kick_jump'
+    action === 'kick_jump' ||
+    action === 'kick_knee' ||
+    action === 'kick_back_heel' ||
+    action === 'kick_handstand_sweep' ||
+    action === 'kick_backflip' ||
+    action === 'kick_wall_jump'
+  );
+}
+
+function isAerialKickAction(action: FighterAction): boolean {
+  return (
+    action === 'kick_jump' ||
+    action === 'kick_backflip' ||
+    action === 'kick_wall_jump'
   );
 }
 
@@ -779,6 +828,10 @@ function createFighter(
     comboStep: 1,
     comboLinkTimer: 0,
     comboQueued: false,
+    kickComboQueued: false,
+    lastMoveHitConnected: false,
+    dynamicCancelSmearTimer: 0,
+    wallJumpCooldown: 0,
     grapplePhase: 'none',
     grappleDir: 'forward',
     grappleTechWindow: 0,
@@ -1354,6 +1407,12 @@ export function getHurtbox(f: Fighter): Rect {
   if (f.action === 'wakeup_kick') {
     return {x: f.x - 28, y: f.y - 96, w: 56, h: 96};
   }
+  if (f.action === 'kick_handstand_sweep') {
+    return {x: f.x - 34, y: f.y - 58, w: 68, h: 58};
+  }
+  if (f.action === 'kick_back_heel') {
+    return {x: f.x - 28, y: f.y - 96, w: 56, h: 96};
+  }
   if (
     f.action === 'crouch' ||
     f.action === 'dodge' ||
@@ -1429,7 +1488,7 @@ export function getActiveHitbox(f: Fighter): Rect | null {
   }
 
   if (isKickAction(f.action)) {
-    const atk = KICK_SPECS[f.action];
+    const atk = getKickAttackSpec(f.action, f.comboStep);
     const x = f.facing === 1 ? f.x + 10 : f.x - 10 - atk.reach;
     return {
       x,
@@ -2042,17 +2101,24 @@ function startAttack(
   kind: 'light' | 'heavy' | 'kick' | 'throw' | 'surge',
   comboStep: 1 | 2 | 3 = 1,
   input?: InputState,
+  state?: GameState,
+  isDynamicCancel = false,
 ) {
   const spec = FIGHTER_SPECS[f.style];
   f.facing = opponent.x >= f.x ? 1 : -1;
   f.hasHitCurrentAttack = false;
+  f.lastMoveHitConnected = false;
   f.surgeTriggeredSpawn = false;
   f.actionTime = 0;
   f.attackPhase = 'windup';
   f.comboQueued = false;
+  f.kickComboQueued = false;
   f.comboLinkTimer = 0;
   f.airHeavyDiving = false;
   f.grapplePhase = 'none';
+  if (isDynamicCancel) {
+    f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.24);
+  }
 
   const isDisarmed = f.disarmTimer > 0;
   const downHeld = input?.down ?? false;
@@ -2116,25 +2182,116 @@ function startAttack(
     }
   } else if (kind === 'kick') {
     f.attackVariant = 'neutral';
-    f.comboStep = 1;
-    const kickVariant: KickVariant = !f.grounded
-      ? 'kick_jump'
-      : downHeld
-        ? 'kick_sweep'
-        : 'kick_stand';
-    const atk = getEffectiveTimings(f, KICK_SPECS[kickVariant]);
+    const forwardHeld = input
+      ? (f.facing === 1 && input.right && !input.left) ||
+        (f.facing === -1 && input.left && !input.right)
+      : false;
+    const backHeld = input
+      ? (f.facing === 1 && input.left && !input.right) ||
+        (f.facing === -1 && input.right && !input.left)
+      : false;
+    const nearLeftWall = f.x <= STAGE_LEFT + WALL_JUMP_EDGE_MARGIN;
+    const nearRightWall = f.x >= STAGE_RIGHT - WALL_JUMP_EDGE_MARGIN;
+    const distToOpp = Math.abs(opponent.x - f.x);
+
+    let kickVariant: KickVariant;
+    if (!f.grounded) {
+      if ((nearLeftWall || nearRightWall) && f.wallJumpCooldown <= 0) {
+        kickVariant = 'kick_wall_jump';
+      } else if (backHeld) {
+        kickVariant = 'kick_backflip';
+      } else {
+        kickVariant = 'kick_jump';
+      }
+    } else if (downHeld && forwardHeld) {
+      kickVariant = 'kick_handstand_sweep';
+    } else if (downHeld) {
+      kickVariant = 'kick_sweep';
+    } else if (backHeld) {
+      kickVariant = 'kick_back_heel';
+    } else if (forwardHeld && distToOpp <= KNEE_STRIKE_MAX_RANGE) {
+      kickVariant = 'kick_knee';
+    } else {
+      kickVariant = 'kick_stand';
+    }
+
+    f.comboStep = kickVariant === 'kick_stand' ? comboStep : 1;
+    const atk = getEffectiveTimings(
+      f,
+      getKickAttackSpec(kickVariant, f.comboStep),
+    );
     f.action = kickVariant;
     f.actionDuration = atk.windup + atk.active + atk.recovery;
-    if (kickVariant === 'kick_jump') {
+
+    if (kickVariant === 'kick_wall_jump') {
+      const pushIn: 1 | -1 = nearLeftWall ? 1 : -1;
+      f.facing = pushIn;
+      f.vx = pushIn * 640;
+      f.vy = -340;
+      f.wallJumpCooldown = 0.72;
+      f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.34);
+      if (state) {
+        const wallX = nearLeftWall ? STAGE_LEFT + 6 : STAGE_RIGHT - 6;
+        for (let i = 0; i < 10; i++) {
+          state.particles.push({
+            x: wallX,
+            y: f.y - 72 + (Math.random() - 0.5) * 44,
+            vx: pushIn * (140 + Math.random() * 240),
+            vy: (Math.random() - 0.5) * 180,
+            size: 4 + Math.random() * 4.5,
+            color: i % 2 === 0 ? '#e7e5e4' : spec.accentSecondary,
+            alpha: 0.9,
+            life: 0.24 + Math.random() * 0.16,
+            maxLife: 0.4,
+            gravity: 160,
+            kind: 'dust',
+          });
+        }
+        state.particles.push({
+          x: wallX,
+          y: f.y - 74,
+          vx: 0,
+          vy: 0,
+          size: 26,
+          color: spec.accentSecondary,
+          alpha: 0.85,
+          life: 0.22,
+          maxLife: 0.22,
+          gravity: 0,
+          kind: 'ring',
+        });
+      }
+      sound.playKickWhoosh('jump');
+    } else if (kickVariant === 'kick_backflip') {
+      f.vx = -f.facing * 245;
+      f.vy = Math.min(f.vy, -390);
+      f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.28);
+      sound.playKickWhoosh('jump');
+    } else if (kickVariant === 'kick_jump') {
       f.vx = f.facing * Math.max(Math.abs(f.vx), spec.walkSpeed * 1.18);
       if (f.vy > 180) f.vy = 140;
       sound.playKickWhoosh('jump');
+    } else if (kickVariant === 'kick_handstand_sweep') {
+      f.vx = f.facing * 275;
+      f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.28);
+      sound.playKickWhoosh('sweep');
     } else if (kickVariant === 'kick_sweep') {
       f.vx = f.facing * 145;
       sound.playKickWhoosh('sweep');
-    } else {
-      f.vx = f.facing * 95;
+    } else if (kickVariant === 'kick_back_heel') {
+      f.vx = f.facing * 65;
+      f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.24);
       sound.playKickWhoosh('stand');
+    } else if (kickVariant === 'kick_knee') {
+      f.vx = f.facing * 215;
+      f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.2);
+      sound.playKickWhoosh('stand');
+    } else {
+      f.vx = f.facing * (f.comboStep === 3 ? 165 : f.comboStep === 2 ? 125 : 95);
+      if (f.comboStep >= 2) {
+        f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.24);
+      }
+      sound.playKickWhoosh(f.comboStep === 3 ? 'jump' : 'stand');
     }
   } else if (kind === 'throw') {
     f.attackVariant = 'neutral';
@@ -2331,10 +2488,28 @@ function bufferInputs(f: Fighter, input: InputState, elapsed: number) {
     f.buffer = {
       command: cmd,
       expiresAt: elapsed + INPUT_BUFFER_WINDOW,
+      left: input.left,
+      right: input.right,
+      up: input.up,
+      down: input.down,
     };
   } else if (f.buffer && elapsed > f.buffer.expiresAt) {
     f.buffer = null;
   }
+}
+
+function getEffectiveBufferedInput(f: Fighter, live: InputState): InputState {
+  const buf = f.buffer;
+  if (!buf) return live;
+  const hasLiveDir = live.left || live.right || live.up || live.down;
+  if (hasLiveDir) return live;
+  return {
+    ...live,
+    left: Boolean(buf.left),
+    right: Boolean(buf.right),
+    up: Boolean(buf.up),
+    down: Boolean(buf.down),
+  };
 }
 
 function isHoldingAway(f: Fighter, input: InputState): boolean {
@@ -2394,6 +2569,8 @@ function updateFighter(
   f.solarFlareFlashTimer = Math.max(0, f.solarFlareFlashTimer - dt);
   f.secondWindFlashTimer = Math.max(0, f.secondWindFlashTimer - dt);
   f.parryFlashTimer = Math.max(0, f.parryFlashTimer - dt);
+  f.dynamicCancelSmearTimer = Math.max(0, f.dynamicCancelSmearTimer - dt);
+  f.wallJumpCooldown = Math.max(0, f.wallJumpCooldown - dt);
 
   if (state.phase === 'FIGHTING') {
     const awayNow = isHoldingAway(f, input);
@@ -3261,6 +3438,16 @@ function updateFighter(
       f.comboQueued = true;
     }
 
+    // Queue next hit in 3-hit standing kick chain (Snap -> Roundhouse -> Crescent Axe)
+    if (
+      state.phase === 'FIGHTING' &&
+      f.action === 'kick_stand' &&
+      f.comboStep < 3 &&
+      input.kickPressed
+    ) {
+      f.kickComboQueued = true;
+    }
+
     let windup = 0;
     let active = 0;
     let recovery = 0;
@@ -3287,7 +3474,10 @@ function updateFighter(
       active = atk.active;
       recovery = atk.recovery;
     } else if (isKickAction(f.action)) {
-      const atk = getEffectiveTimings(f, KICK_SPECS[f.action]);
+      const atk = getEffectiveTimings(
+        f,
+        getKickAttackSpec(f.action, f.comboStep),
+      );
       windup = atk.windup;
       active = atk.active;
       recovery = atk.recovery;
@@ -3420,12 +3610,111 @@ function updateFighter(
       f.attackVariant === 'neutral' &&
       f.comboQueued &&
       f.comboStep < 3 &&
-      f.actionTime >= windup + active + recovery * 0.35
+      f.actionTime >= windup + active + recovery * 0.3
     ) {
       const nextStep = (f.comboStep + 1) as 2 | 3;
       f.buffer = null;
-      startAttack(f, opponent, 'light', nextStep);
+      startAttack(f, opponent, 'light', nextStep, input, state, false);
       return;
+    }
+
+    // Cancel standing kick directly into next hit of 3-hit Kick Chain (Snap -> Roundhouse -> Axe)
+    if (
+      state.phase === 'FIGHTING' &&
+      f.action === 'kick_stand' &&
+      f.kickComboQueued &&
+      f.comboStep < 3 &&
+      f.actionTime >=
+        (f.lastMoveHitConnected
+          ? windup + active * 0.55
+          : windup + active + recovery * 0.25)
+    ) {
+      const nextStep = (f.comboStep + 1) as 2 | 3;
+      const cancelInput = getEffectiveBufferedInput(f, input);
+      f.buffer = null;
+      startAttack(f, opponent, 'kick', nextStep, cancelInput, state, true);
+      return;
+    }
+
+    // Dynamic Free-Flow Combo Cancel Windows (active hit-frames & early recovery on hit, Armed & Unarmed)
+    if (
+      state.phase === 'FIGHTING' &&
+      f.lastMoveHitConnected &&
+      f.actionTime >= windup + active * 0.48
+    ) {
+      const bufferedCmd = f.buffer?.command ?? null;
+      const cancelInput = getEffectiveBufferedInput(f, input);
+
+      // Launcher -> Jump Cancel (Up + Heavy on hit -> Jump -> Air Light / Air Kick)
+      if (
+        f.action === 'attack_heavy' &&
+        f.attackVariant === 'up' &&
+        f.grounded &&
+        (bufferedCmd === 'jump' || (input.up && !f.wasUpHeld))
+      ) {
+        f.buffer = null;
+        f.action = 'jump';
+        f.actionTime = 0;
+        f.attackPhase = 'none';
+        f.attackVariant = 'neutral';
+        f.comboStep = 1;
+        f.grounded = false;
+        f.vy = jumpVel * 0.94;
+        f.vx = f.facing * Math.max(195, effectiveWalkSpeed * 0.72);
+        f.dynamicCancelSmearTimer = 0.24;
+        for (let i = 0; i < 6; i++) {
+          state.particles.push({
+            x: f.x + (Math.random() - 0.5) * 34,
+            y: FLOOR_Y - 4,
+            vx: (Math.random() - 0.5) * 140,
+            vy: -40 - Math.random() * 90,
+            size: 3.5 + Math.random() * 3,
+            color: i % 2 === 0 ? '#e7e5e4' : spec.accentSecondary,
+            alpha: 0.85,
+            life: 0.2,
+            maxLife: 0.2,
+            gravity: 220,
+            kind: 'dust',
+          });
+        }
+        return;
+      }
+
+      // Light -> Kick / Directional Kick  OR  Light -> Directional Heavy
+      if (f.action === 'attack_light') {
+        if (bufferedCmd === 'kick' || input.kickPressed) {
+          f.buffer = null;
+          startAttack(f, opponent, 'kick', 1, cancelInput, state, true);
+          return;
+        }
+        if (bufferedCmd === 'heavy' || input.heavyPressed) {
+          f.buffer = null;
+          startAttack(f, opponent, 'heavy', 1, cancelInput, state, true);
+          return;
+        }
+      }
+
+      // Kick -> Heavy  OR  Kick -> Signature Skill
+      if (
+        isKickAction(f.action) &&
+        f.action !== 'kick_sweep' &&
+        f.action !== 'kick_handstand_sweep'
+      ) {
+        if (
+          (bufferedCmd === 'skill' || input.skillPressed) &&
+          f.skillCooldown <= 0
+        ) {
+          f.buffer = null;
+          f.dynamicCancelSmearTimer = 0.26;
+          startSignatureSkill(state, f, opponent, cancelInput);
+          return;
+        }
+        if (bufferedCmd === 'heavy' || input.heavyPressed) {
+          f.buffer = null;
+          startAttack(f, opponent, 'heavy', 1, cancelInput, state, true);
+          return;
+        }
+      }
     }
 
     // Allow shadow-step dodge cancel out of light attack recovery
@@ -3833,7 +4122,8 @@ function updateFighter(
     if (
       f.grounded &&
       f.action !== 'surge' &&
-      f.action !== 'kick_jump' &&
+      !isAerialKickAction(f.action) &&
+      f.action !== 'kick_handstand_sweep' &&
       !(
         f.style === 'wind' &&
         f.action === 'attack_heavy' &&
@@ -3842,14 +4132,17 @@ function updateFighter(
       )
     ) {
       f.vx *= Math.pow(0.02, dt);
+    } else if (f.grounded && f.action === 'kick_handstand_sweep') {
+      f.vx *= Math.pow(0.22, dt);
     }
     if (!(f.action === 'surge' && f.style === 'void' && f.attackPhase === 'active')) {
       applyPhysics(state, f, dt);
     }
 
     if (f.actionTime >= f.actionDuration) {
-      const wasNeutralLight =
-        f.action === 'attack_light' && f.attackVariant === 'neutral';
+      const wasChainable =
+        (f.action === 'attack_light' && f.attackVariant === 'neutral') ||
+        f.action === 'kick_stand';
       const finishedStep = f.comboStep;
       f.attackPhase = 'none';
       f.attackVariant = 'neutral';
@@ -3857,7 +4150,7 @@ function updateFighter(
       f.action = f.grounded ? 'idle' : 'jump';
       f.actionTime = 0;
 
-      if (wasNeutralLight && finishedStep < 3) {
+      if (wasChainable && finishedStep < 3) {
         f.comboLinkTimer = COMBO_LINK_WINDOW;
       } else {
         f.comboStep = 1;
@@ -3920,6 +4213,7 @@ function updateFighter(
       }
     }
     if (cmd === 'heavy') {
+      const bufInput = getEffectiveBufferedInput(f, input);
       f.buffer = null;
       // Allow responsive Up + Heavy anti-air even if Jump started within 75ms
       if (
@@ -3927,21 +4221,27 @@ function updateFighter(
         f.action === 'jump' &&
         f.actionTime < 0.075 &&
         f.vy < 0 &&
-        input.up
+        bufInput.up
       ) {
         f.y = FLOOR_Y;
         f.vy = 0;
         f.grounded = true;
       }
-      startAttack(f, opponent, 'heavy', 1, input);
+      startAttack(f, opponent, 'heavy', 1, bufInput, state);
       return;
     }
     if (cmd === 'kick') {
+      const bufInput = getEffectiveBufferedInput(f, input);
       f.buffer = null;
-      startAttack(f, opponent, 'kick', 1, input);
+      const nextKickStep: 1 | 2 | 3 =
+        f.comboLinkTimer > 0 && f.comboStep < 3
+          ? ((f.comboStep + 1) as 2 | 3)
+          : 1;
+      startAttack(f, opponent, 'kick', nextKickStep, bufInput, state);
       return;
     }
     if (cmd === 'light') {
+      const bufInput = getEffectiveBufferedInput(f, input);
       f.buffer = null;
       // Allow responsive Up + Light anti-air even if Jump started within 75ms
       if (
@@ -3949,7 +4249,7 @@ function updateFighter(
         f.action === 'jump' &&
         f.actionTime < 0.075 &&
         f.vy < 0 &&
-        input.up
+        bufInput.up
       ) {
         f.y = FLOOR_Y;
         f.vy = 0;
@@ -3959,7 +4259,7 @@ function updateFighter(
         f.comboLinkTimer > 0 && f.comboStep < 3
           ? ((f.comboStep + 1) as 2 | 3)
           : 1;
-      startAttack(f, opponent, 'light', nextStep, input);
+      startAttack(f, opponent, 'light', nextStep, bufInput, state);
       return;
     }
     if (cmd === 'throw' && f.throwCooldown <= 0) {
@@ -4158,7 +4458,7 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
                 ? 'wind'
                 : 'ember',
         );
-      } else if (f.action === 'jump' || f.action === 'kick_jump') {
+      } else if (f.action === 'jump' || isAerialKickAction(f.action)) {
         f.action = 'idle';
         f.attackPhase = 'none';
         f.actionTime = 0;
@@ -4431,6 +4731,7 @@ function applyDamageHit(
     !isProjectile &&
     !isCounterSlash &&
     (attacker.action === 'kick_sweep' ||
+      attacker.action === 'kick_handstand_sweep' ||
       ((attacker.action === 'attack_light' ||
         attacker.action === 'attack_heavy') &&
         attacker.attackVariant === 'down'));
@@ -4634,9 +4935,13 @@ function applyDamageHit(
     defender.action !== 'skill' &&
     guardingHighOrLow;
 
-  // Flying Jump Kick bounces back slightly upon striking or being guarded
-  if (!isProjectile && !isCounterSlash && attacker.action === 'kick_jump') {
-    attacker.vx = -attacker.facing * 175;
+  // Flying Jump / Wall-Jump Kick bounces back slightly upon striking or being guarded
+  if (
+    !isProjectile &&
+    !isCounterSlash &&
+    (attacker.action === 'kick_jump' || attacker.action === 'kick_wall_jump')
+  ) {
+    attacker.vx = -attacker.facing * (attacker.action === 'kick_wall_jump' ? 210 : 175);
     attacker.vy = Math.min(attacker.vy, -320);
     attacker.grounded = false;
   }
@@ -4804,7 +5109,8 @@ function applyDamageHit(
       nextComboHit === 1
         ? (attacker.action === 'attack_light' &&
             attacker.attackVariant === 'down') ||
-          attacker.action === 'kick_stand'
+          attacker.action === 'kick_stand' ||
+          attacker.action === 'kick_knee'
           ? 'fast'
           : attacker.action === 'attack_heavy' || isCounterHit
             ? 'heavy_counter'
@@ -4923,6 +5229,10 @@ function applyDamageHit(
       );
     }
 
+    if (!isProjectile && !isCounterSlash) {
+      attacker.lastMoveHitConnected = true;
+    }
+
     const triggersSweepKnockdown =
       !hasPoise &&
       !isSurge &&
@@ -4931,6 +5241,7 @@ function applyDamageHit(
       defenderWasGrounded &&
       defender.hp > 0 &&
       (attacker.action === 'kick_sweep' ||
+        attacker.action === 'kick_handstand_sweep' ||
         (attacker.action === 'attack_heavy' &&
           attacker.attackVariant === 'down'));
 
@@ -4985,6 +5296,37 @@ function applyDamageHit(
         defender.invulnTimer = Math.max(defender.invulnTimer, 0.45);
       } else {
         defender.vx = knockDir * (triggeredDisarm ? Math.max(knockback, 310) : knockback);
+        // Up + Heavy Rising Launcher pops foe upward for Jump Cancel aerial follow-ups
+        if (
+          !isProjectile &&
+          !isCounterSlash &&
+          attacker.action === 'attack_heavy' &&
+          attacker.attackVariant === 'up' &&
+          defender.hp > 0
+        ) {
+          defender.vy = -560;
+          defender.vx = knockDir * 110;
+          defender.grounded = false;
+        } else if (
+          !isProjectile &&
+          !isCounterSlash &&
+          attacker.action === 'kick_stand' &&
+          attacker.comboStep === 3 &&
+          !defender.grounded
+        ) {
+          // Overhead Crescent Axe Kick slams airborne foes downward
+          defender.vy = Math.max(defender.vy, 680);
+          defender.vx = knockDir * 190;
+        } else if (
+          !isProjectile &&
+          !isCounterSlash &&
+          attacker.action === 'kick_backflip' &&
+          defender.hp > 0
+        ) {
+          // Backflip Somersault Kick clips chin with upward pop
+          defender.vy = Math.min(defender.vy, -390);
+          defender.grounded = false;
+        }
         if (stunDuration > 0) {
           defender.action = 'stunned';
           defender.stunTimer = stunDuration;
@@ -4994,7 +5336,9 @@ function applyDamageHit(
           defender.actionTime = 0;
           defender.actionDuration = triggeredDisarm
             ? Math.max(hitstun, 0.36)
-            : hitstun;
+            : attacker.action === 'attack_heavy' && attacker.attackVariant === 'up'
+              ? Math.max(hitstun, 0.56)
+              : hitstun;
         }
       }
 
@@ -5066,8 +5410,17 @@ function applyDamageHit(
       comboTracker.fadeTimer = COMBO_FADE_DURATION;
       comboTracker.hitPulseId += 1;
 
+      const moveCategory = deriveComboMoveCategory(
+        attacker,
+        isSurge,
+        isProjectile,
+        isCounterSlash,
+      );
+
       if (nextComboHit === 1) {
         comboTracker.isNewRecord = false;
+        comboTracker.dynamicBonusTriggered = false;
+        comboTracker.moveCategories = [moveCategory];
         comboTracker.moves = [
           {
             id: state.nextEntityId++,
@@ -5077,6 +5430,9 @@ function applyDamageHit(
           },
         ];
       } else {
+        if (!comboTracker.moveCategories.includes(moveCategory)) {
+          comboTracker.moveCategories.push(moveCategory);
+        }
         const lastMove = comboTracker.moves[comboTracker.moves.length - 1];
         if (isMultiHitTick && lastMove && lastMove.label === resolvedMoveLabel) {
           lastMove.damage += finalDamage;
@@ -5095,6 +5451,43 @@ function applyDamageHit(
               damage: finalDamage,
             },
           ].slice(-4);
+        }
+
+        // Dynamic Combo Variety Bonus: 4+ hits mixing 3+ distinct move types -> +10% Surge energy
+        if (
+          nextComboHit >= 4 &&
+          comboTracker.moveCategories.length >= 3 &&
+          !comboTracker.dynamicBonusTriggered
+        ) {
+          comboTracker.dynamicBonusTriggered = true;
+          const bonusEnergy = Math.round(
+            attacker.maxEnergy * DYNAMIC_COMBO_ENERGY_BONUS_PCT,
+          );
+          attacker.energy = Math.min(
+            attacker.maxEnergy,
+            attacker.energy + bonusEnergy,
+          );
+          spawnFloatingText(
+            state,
+            attacker.x,
+            attacker.y - 210,
+            'DYNAMIC COMBO! +10% SURGE',
+            '#38bdf8',
+            1.02,
+          );
+          state.particles.push({
+            x: attacker.x,
+            y: attacker.y - 95,
+            vx: 0,
+            vy: 0,
+            size: 38,
+            color: '#38bdf8',
+            alpha: 0.9,
+            life: 0.3,
+            maxLife: 0.3,
+            gravity: 0,
+            kind: 'ring',
+          });
         }
       }
 
@@ -5210,7 +5603,10 @@ function applyDamageHit(
       } else if (isCrit) {
         sound.playCriticalHit(attacker.style, isHeavy);
       } else if (isKick) {
-        sound.playKickHit(attacker.action === 'kick_jump');
+        sound.playKickHit(
+          isAerialKickAction(attacker.action) ||
+            (attacker.action === 'kick_stand' && attacker.comboStep === 3),
+        );
       } else {
         sound.playHit(attacker.style, isHeavy);
       }
@@ -5476,7 +5872,7 @@ function checkCombatHits(
         isHeadHit,
       );
     } else if (isKickAction(attacker.action)) {
-      const atk = KICK_SPECS[attacker.action];
+      const atk = getKickAttackSpec(attacker.action, attacker.comboStep);
       applyDamageHit(
         state,
         attacker,
@@ -5592,6 +5988,15 @@ function checkCombatHits(
           );
           continue;
         }
+      }
+
+      // Handstand Windmill Sweep ducks beneath high throwing projectiles
+      if (
+        target.action === 'kick_handstand_sweep' &&
+        target.attackPhase !== 'recovery' &&
+        sw.y < FLOOR_Y - 58
+      ) {
+        continue;
       }
 
       const hurtbox = getHurtbox(target);

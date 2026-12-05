@@ -35,6 +35,8 @@ export interface MatchHUDLiveRefs {
   p1ComboBar: HTMLDivElement | null;
   p2ComboRoot: HTMLDivElement | null;
   p2ComboBar: HTMLDivElement | null;
+  fpsCounterBadge: HTMLDivElement | null;
+  fpsCounterText: HTMLSpanElement | null;
 }
 
 interface MatchHUDProps {
@@ -42,6 +44,7 @@ interface MatchHUDProps {
   keybinds?: KeybindConfig;
   comboHudMode?: ComboHudMode;
   touchControlsVisible?: boolean;
+  showFpsCounter?: boolean;
   liveRefs?: MutableRefObject<MatchHUDLiveRefs>;
 }
 
@@ -224,16 +227,24 @@ function LiveComboMeter({
             : elementTheme.glow,
         }}
       >
-        {tracker.isNewRecord && (
+        {(tracker.isNewRecord || tracker.dynamicBonusTriggered) && (
           <div
-            className={`mb-1 flex ${
+            className={`mb-1 flex flex-wrap gap-1 ${
               align === 'right' ? 'justify-end' : 'justify-start'
             }`}
           >
-            <span className="animate-combo-pop inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-yellow-300/80 bg-gradient-to-r from-amber-500/35 to-yellow-400/30 text-yellow-200 font-display text-[9px] sm:text-[10px] font-black tracking-[0.18em] uppercase shadow-[0_0_12px_rgba(250,204,21,0.45)]">
-              <Sparkles className="w-2.5 h-2.5 text-yellow-200 shrink-0" />
-              <span>NEW RECORD!</span>
-            </span>
+            {tracker.isNewRecord && (
+              <span className="animate-combo-pop inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-yellow-300/80 bg-gradient-to-r from-amber-500/35 to-yellow-400/30 text-yellow-200 font-display text-[9px] sm:text-[10px] font-black tracking-[0.18em] uppercase shadow-[0_0_12px_rgba(250,204,21,0.45)]">
+                <Sparkles className="w-2.5 h-2.5 text-yellow-200 shrink-0" />
+                <span>NEW RECORD!</span>
+              </span>
+            )}
+            {tracker.dynamicBonusTriggered && (
+              <span className="animate-combo-pop inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-sky-300/80 bg-sky-500/25 text-sky-200 font-display text-[9px] sm:text-[10px] font-black tracking-[0.14em] uppercase whitespace-nowrap">
+                <Sparkles className="w-2.5 h-2.5 text-sky-200 shrink-0" />
+                <span>DYNAMIC COMBO! +10%</span>
+              </span>
+            )}
           </div>
         )}
 
@@ -554,6 +565,7 @@ export const MatchHUD = memo(function MatchHUD({
   keybinds,
   comboHudMode = 'full',
   touchControlsVisible = false,
+  showFpsCounter = false,
   liveRefs,
 }: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
@@ -601,7 +613,7 @@ export const MatchHUD = memo(function MatchHUD({
   return (
     <>
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 ${
+        className={`hud-top-safe pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 ${
           isTraining
             ? 'px-3 sm:pl-4 sm:pr-56 lg:px-60'
             : 'px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56'
@@ -780,50 +792,70 @@ export const MatchHUD = memo(function MatchHUD({
             </div>
           </div>
 
-          {/* Center Timer & Round / Stage / Survival Streak / Training Badge */}
-          {isTraining ? (
-            <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border border-amber-200/24 rounded-lg shadow-lg min-w-[70px] sm:min-w-[100px]">
-              <span className="text-hud-badge font-semibold tracking-widest uppercase text-amber-300/85 whitespace-nowrap">
-                Dojo
-              </span>
-              <span className="font-display text-hud-name font-bold tracking-wider uppercase text-amber-50 whitespace-nowrap">
-                Training
-              </span>
-            </div>
-          ) : (
-            <div
-              className={`flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border rounded-lg shadow-lg min-w-[76px] sm:min-w-[116px] ${
-                hud.isBossMatch
-                  ? 'border-fuchsia-400/35'
-                  : isSurvival
-                    ? 'border-rose-400/35'
-                    : 'border-amber-200/20'
-              }`}
-            >
-              <span
-                className={`text-hud-badge font-semibold tracking-widest uppercase whitespace-nowrap ${
+          {/* Center Timer & Round / Stage / Survival Streak / Training Badge + Optional FPS Pill */}
+          <div className="flex flex-col items-center gap-1">
+            {isTraining ? (
+              <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border border-amber-200/24 rounded-lg shadow-lg min-w-[70px] sm:min-w-[100px]">
+                <span className="text-hud-badge font-semibold tracking-widest uppercase text-amber-300/85 whitespace-nowrap">
+                  Dojo
+                </span>
+                <span className="font-display text-hud-name font-bold tracking-wider uppercase text-amber-50 whitespace-nowrap">
+                  Training
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border rounded-lg shadow-lg min-w-[76px] sm:min-w-[116px] ${
                   hud.isBossMatch
-                    ? 'text-fuchsia-300/90'
+                    ? 'border-fuchsia-400/35'
                     : isSurvival
-                      ? 'text-rose-300 font-bold'
-                      : 'text-amber-200/75'
+                      ? 'border-rose-400/35'
+                      : 'border-amber-200/20'
                 }`}
               >
-                {hud.mode === 'arcade'
-                  ? `Stage ${hud.arcadeStage}/5 · Rd ${hud.roundNumber}`
-                  : isSurvival
-                    ? `WIN STREAK: ${hud.survivalStreak}`
-                    : `Round ${hud.roundNumber}`}
-              </span>
-              <span
-                className={`font-mono-tabular text-hud-timer font-bold whitespace-nowrap ${
-                  hud.roundTimer <= 10 ? 'text-orange-400' : 'text-amber-50'
-                }`}
+                <span
+                  className={`text-hud-badge font-semibold tracking-widest uppercase whitespace-nowrap ${
+                    hud.isBossMatch
+                      ? 'text-fuchsia-300/90'
+                      : isSurvival
+                        ? 'text-rose-300 font-bold'
+                        : 'text-amber-200/75'
+                  }`}
+                >
+                  {hud.mode === 'arcade'
+                    ? `Stage ${hud.arcadeStage}/5 · Rd ${hud.roundNumber}`
+                    : isSurvival
+                      ? `WIN STREAK: ${hud.survivalStreak}`
+                      : `Round ${hud.roundNumber}`}
+                </span>
+                <span
+                  className={`font-mono-tabular text-hud-timer font-bold whitespace-nowrap ${
+                    hud.roundTimer <= 10 ? 'text-orange-400' : 'text-amber-50'
+                  }`}
+                >
+                  {String(hud.roundTimer).padStart(2, '0')}
+                </span>
+              </div>
+            )}
+
+            {showFpsCounter && (
+              <div
+                ref={(el) => {
+                  if (liveRefs) liveRefs.current.fpsCounterBadge = el;
+                }}
+                aria-label="Live frame rate"
+                className="pointer-events-none select-none inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-[#0e1118]/85 border border-emerald-400/45 text-emerald-300 font-mono-tabular font-semibold tracking-tight leading-none whitespace-nowrap text-[clamp(10px,1.4vw,12px)]"
               >
-                {String(hud.roundTimer).padStart(2, '0')}
-              </span>
-            </div>
-          )}
+                <span
+                  ref={(el) => {
+                    if (liveRefs) liveRefs.current.fpsCounterText = el;
+                  }}
+                >
+                  60 FPS (16.7 ms)
+                </span>
+              </div>
+            )}
+          </div>
 
           {/* Opponent / Dummy HUD (Right - Mirrored) */}
           <div className="flex flex-col gap-1.5">

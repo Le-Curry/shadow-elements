@@ -24,7 +24,7 @@ export function BattleRecordsContent({
       : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="records-root space-y-5">
       {/* Core Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="col-span-2 bg-black/45 border border-amber-100/12 rounded-xl px-4 py-3">
@@ -193,7 +193,7 @@ export function BattleRecordsContent({
                     }`}
                   />
                 </div>
-                <div className="mt-0.5 text-[11px] text-amber-100/60 truncate">
+                <div className="phone-sub-label phone-wrap-text mt-0.5 text-[11px] text-amber-100/60 truncate">
                   {spec.title}
                 </div>
                 <div
@@ -258,7 +258,7 @@ export function BattleRecordsContent({
                     }`}
                   />
                 </div>
-                <div className="mt-0.5 text-[11px] text-amber-100/60 truncate">
+                <div className="phone-sub-label phone-wrap-text mt-0.5 text-[11px] text-amber-100/60 truncate">
                   {spec.title}
                 </div>
                 <div
@@ -353,10 +353,10 @@ export function BattleRecordsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07080d]/88 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="battle-records-title" onClick={onClose}
+      className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/88 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="battle-records-title" onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-y-contain bg-[#120b0f]/96 border border-amber-200/25 rounded-2xl p-5 sm:p-7 shadow-2xl" onClick={(e) => e.stopPropagation()}
+        className="mobile-modal-shell dojo-scroll-y relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-y-contain bg-[#120b0f]/96 border border-amber-200/25 rounded-2xl p-5 sm:p-7 shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <span className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-fuchsia-500" />
 

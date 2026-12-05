@@ -82,8 +82,11 @@ export const STAGE_RIGHT = 1204;
 
 export const GRAVITY = 2150;
 export const ROUND_TIME_SECONDS = 60;
-export const INPUT_BUFFER_WINDOW = 0.16; // 160ms (~10 frames at 60fps)
-export const COMBO_LINK_WINDOW = 0.28; // Rhythm window after light hit to chain next combo step
+export const INPUT_BUFFER_WINDOW = 0.12; // 120ms crisp free-flow input buffer
+export const COMBO_LINK_WINDOW = 0.3; // Rhythm window after light/kick hit to chain next combo step
+export const WALL_JUMP_EDGE_MARGIN = 112; // Proximity to STAGE_LEFT / STAGE_RIGHT to trigger wall-jump kick
+export const KNEE_STRIKE_MAX_RANGE = 132; // Close-range threshold for Forward + Kick knee strike
+export const DYNAMIC_COMBO_ENERGY_BONUS_PCT = 0.1; // +10% Surge energy for 4+ hit, 3+ category combo
 export const ROUNDS_TO_WIN = 2;
 
 export const COMBO_SCALING_CURVE = [1.0, 0.85, 0.7, 0.55, 0.45, 0.35] as const;
@@ -625,7 +628,15 @@ export interface AttackSpec {
   hitboxOffsetY: number;
 }
 
-export type KickVariant = 'kick_stand' | 'kick_sweep' | 'kick_jump';
+export type KickVariant =
+  | 'kick_stand'
+  | 'kick_sweep'
+  | 'kick_jump'
+  | 'kick_knee'
+  | 'kick_back_heel'
+  | 'kick_handstand_sweep'
+  | 'kick_backflip'
+  | 'kick_wall_jump';
 
 export const KICK_SPECS: Record<KickVariant, AttackSpec> = {
   kick_stand: {
@@ -633,8 +644,8 @@ export const KICK_SPECS: Record<KickVariant, AttackSpec> = {
     active: 0.09,
     recovery: 0.14,
     damage: 6,
-    knockback: 185,
-    hitstun: 0.24,
+    knockback: 145,
+    hitstun: 0.28,
     energyOnHit: 10,
     energyOnBlock: 4,
     reach: 88,
@@ -660,14 +671,120 @@ export const KICK_SPECS: Record<KickVariant, AttackSpec> = {
     recovery: 0.14,
     damage: 10,
     knockback: 230,
-    hitstun: 0.29,
+    hitstun: 0.3,
     energyOnHit: 13,
     energyOnBlock: 5,
     reach: 88,
     hitboxHeight: 64,
     hitboxOffsetY: -68,
   },
+  kick_knee: {
+    windup: 0.045,
+    active: 0.085,
+    recovery: 0.14,
+    damage: 7,
+    knockback: 72,
+    hitstun: 0.44,
+    energyOnHit: 11,
+    energyOnBlock: 4,
+    reach: 74,
+    hitboxHeight: 58,
+    hitboxOffsetY: -112,
+  },
+  kick_back_heel: {
+    windup: 0.065,
+    active: 0.1,
+    recovery: 0.16,
+    damage: 9,
+    knockback: 225,
+    hitstun: 0.32,
+    energyOnHit: 12,
+    energyOnBlock: 5,
+    reach: 98,
+    hitboxHeight: 52,
+    hitboxOffsetY: -118,
+  },
+  kick_handstand_sweep: {
+    windup: 0.075,
+    active: 0.13,
+    recovery: 0.19,
+    damage: 9,
+    knockback: 310,
+    hitstun: 0.36,
+    energyOnHit: 13,
+    energyOnBlock: 5,
+    reach: 112,
+    hitboxHeight: 44,
+    hitboxOffsetY: -46,
+  },
+  kick_backflip: {
+    windup: 0.055,
+    active: 0.15,
+    recovery: 0.15,
+    damage: 9,
+    knockback: 180,
+    hitstun: 0.34,
+    energyOnHit: 12,
+    energyOnBlock: 4,
+    reach: 86,
+    hitboxHeight: 74,
+    hitboxOffsetY: -146,
+  },
+  kick_wall_jump: {
+    windup: 0.06,
+    active: 0.28,
+    recovery: 0.15,
+    damage: 13,
+    knockback: 295,
+    hitstun: 0.38,
+    energyOnHit: 16,
+    energyOnBlock: 6,
+    reach: 100,
+    hitboxHeight: 68,
+    hitboxOffsetY: -82,
+  },
 };
+
+// 3-Hit Standing Kick Chain: Snap Kick -> Spinning Roundhouse -> Overhead Crescent Axe Kick
+export const KICK_CHAIN_SPECS: Record<1 | 2 | 3, AttackSpec> = {
+  1: KICK_SPECS.kick_stand,
+  2: {
+    windup: 0.06,
+    active: 0.1,
+    recovery: 0.15,
+    damage: 8,
+    knockback: 165,
+    hitstun: 0.31,
+    energyOnHit: 12,
+    energyOnBlock: 5,
+    reach: 102,
+    hitboxHeight: 58,
+    hitboxOffsetY: -134,
+  },
+  3: {
+    windup: 0.09,
+    active: 0.12,
+    recovery: 0.2,
+    damage: 12,
+    knockback: 290,
+    hitstun: 0.4,
+    energyOnHit: 15,
+    energyOnBlock: 6,
+    reach: 98,
+    hitboxHeight: 84,
+    hitboxOffsetY: -158,
+  },
+};
+
+export function getKickAttackSpec(
+  action: KickVariant,
+  comboStep: 1 | 2 | 3 = 1,
+): AttackSpec {
+  if (action === 'kick_stand') {
+    return KICK_CHAIN_SPECS[comboStep];
+  }
+  return KICK_SPECS[action];
+}
 
 export const UNARMED_SPECS: {
   light: AttackSpec;

@@ -5,6 +5,7 @@ import {
   DIR_UNARMED_LIGHT_SPECS,
   FIGHTER_SPECS,
   GRAPPLE_SPECS,
+  KICK_CHAIN_SPECS,
   KICK_SPECS,
   SWEEP_KNOCKDOWN_SPECS,
   THROW_SPECS,
@@ -2240,6 +2241,111 @@ export function getJointAngles(
     }
 
     case 'kick_stand': {
+      if (comboStep === 2) {
+        // Step 2: Spinning Roundhouse Kick
+        const {windup, active, recovery} = KICK_CHAIN_SPECS[2];
+        const pivotPose: JointAngles = {
+          ...idle,
+          pelvisY: -78,
+          pelvisX: -8,
+          torsoAngle: -0.34,
+          headTilt: 0.16,
+          frontThigh: 1.45,
+          frontShin: 1.92,
+          backThigh: -0.32,
+          backShin: 0.28,
+          frontShoulder: -0.4,
+          frontElbow: 1.5,
+          backShoulder: 0.95,
+          backElbow: 1.3,
+          weaponAngleOffset: -0.9,
+        };
+        const roundhousePose: JointAngles = {
+          ...idle,
+          pelvisY: -82,
+          pelvisX: 18,
+          torsoAngle: -0.58,
+          headTilt: 0.3,
+          frontThigh: 2.18,
+          frontShin: 0.02,
+          backThigh: -0.18,
+          backShin: 0.14,
+          frontShoulder: -0.78,
+          frontElbow: 1.18,
+          backShoulder: 0.85,
+          backElbow: 1.25,
+          weaponAngleOffset: -1.1,
+        };
+        if (actionTime < windup) {
+          return lerpAngles(idle, pivotPose, easeOutCubic(actionTime / windup));
+        }
+        if (actionTime < windup + active) {
+          return lerpAngles(
+            pivotPose,
+            roundhousePose,
+            easeOutCubic((actionTime - windup) / active),
+          );
+        }
+        return lerpAngles(
+          roundhousePose,
+          idle,
+          easeInOutQuad((actionTime - windup - active) / recovery),
+        );
+      }
+
+      if (comboStep === 3) {
+        // Step 3: Overhead Crescent Axe Kick (sky-high rise -> crushing downward slam)
+        const {windup, active, recovery} = KICK_CHAIN_SPECS[3];
+        const apexPose: JointAngles = {
+          ...idle,
+          pelvisY: -92,
+          pelvisX: 4,
+          torsoAngle: -0.44,
+          headTilt: 0.24,
+          frontThigh: 2.92,
+          frontShin: 0.12,
+          backThigh: -0.24,
+          backShin: 0.18,
+          frontShoulder: 0.4,
+          frontElbow: 1.35,
+          backShoulder: -0.85,
+          backElbow: 0.9,
+          weaponAngleOffset: -1.0,
+        };
+        const slamPose: JointAngles = {
+          ...idle,
+          pelvisY: -66,
+          pelvisX: 22,
+          torsoAngle: 0.42,
+          headTilt: -0.18,
+          frontThigh: 1.12,
+          frontShin: 0.05,
+          backThigh: -0.52,
+          backShin: 0.48,
+          frontShoulder: -0.65,
+          frontElbow: 1.1,
+          backShoulder: 0.92,
+          backElbow: 1.25,
+          weaponAngleOffset: -0.75,
+        };
+        if (actionTime < windup) {
+          return lerpAngles(idle, apexPose, easeOutCubic(actionTime / windup));
+        }
+        if (actionTime < windup + active) {
+          return lerpAngles(
+            apexPose,
+            slamPose,
+            easeOutCubic((actionTime - windup) / active),
+          );
+        }
+        return lerpAngles(
+          slamPose,
+          idle,
+          easeInOutQuad((actionTime - windup - active) / recovery),
+        );
+      }
+
+      // Step 1: Standing Snap Kick
       const {windup, active, recovery} = KICK_SPECS.kick_stand;
       const chamberPose: JointAngles = {
         ...idle,
@@ -2395,6 +2501,284 @@ export function getJointAngles(
       }
       return lerpAngles(
         flyPose,
+        airNeutral,
+        easeInOutQuad((actionTime - windup - active) / recovery),
+      );
+    }
+
+    case 'kick_knee': {
+      // Close-Range Lunging Gut-Knee Strike ("Sucker Kick")
+      const {windup, active, recovery} = KICK_SPECS.kick_knee;
+      const coilPose: JointAngles = {
+        ...idle,
+        pelvisY: -70,
+        pelvisX: -6,
+        torsoAngle: 0.24,
+        headTilt: -0.1,
+        frontThigh: 0.55,
+        frontShin: 0.85,
+        backThigh: -0.5,
+        backShin: 0.45,
+        frontShoulder: 1.25,
+        frontElbow: 1.1,
+        backShoulder: 0.9,
+        backElbow: 1.2,
+        weaponAngleOffset: -0.8,
+      };
+      const thrustPose: JointAngles = {
+        ...idle,
+        pelvisY: -84,
+        pelvisX: 20,
+        torsoAngle: -0.24,
+        headTilt: 0.12,
+        frontThigh: 2.08,
+        frontShin: 2.15,
+        backThigh: -0.45,
+        backShin: 0.18,
+        frontShoulder: -0.42,
+        frontElbow: 1.55,
+        backShoulder: -0.72,
+        backElbow: 1.35,
+        weaponAngleOffset: -0.95,
+      };
+      if (actionTime < windup) {
+        return lerpAngles(idle, coilPose, easeOutCubic(actionTime / windup));
+      }
+      if (actionTime < windup + active) {
+        return lerpAngles(
+          coilPose,
+          thrustPose,
+          easeOutCubic((actionTime - windup) / active),
+        );
+      }
+      return lerpAngles(
+        thrustPose,
+        idle,
+        easeInOutQuad((actionTime - windup - active) / recovery),
+      );
+    }
+
+    case 'kick_back_heel': {
+      // Rapid 180-degree Spinning Back Heel Kick (ducks slightly under high slashes)
+      const {windup, active, recovery} = KICK_SPECS.kick_back_heel;
+      const duckSpinPose: JointAngles = {
+        ...idle,
+        pelvisY: -56,
+        pelvisX: -6,
+        torsoAngle: -0.42,
+        headTilt: 0.18,
+        frontThigh: 0.92,
+        frontShin: 1.65,
+        backThigh: -0.35,
+        backShin: 0.95,
+        frontShoulder: -0.6,
+        frontElbow: 1.4,
+        backShoulder: 0.72,
+        backElbow: 1.35,
+        weaponAngleOffset: -1.0,
+      };
+      const heelPose: JointAngles = {
+        ...idle,
+        pelvisY: -62,
+        pelvisX: 16,
+        torsoAngle: -0.82,
+        headTilt: 0.36,
+        frontThigh: 1.78,
+        frontShin: 0.02,
+        backThigh: -0.18,
+        backShin: 0.58,
+        frontShoulder: -0.95,
+        frontElbow: 0.72,
+        backShoulder: 0.55,
+        backElbow: 1.25,
+        weaponAngleOffset: -1.2,
+      };
+      if (actionTime < windup) {
+        return lerpAngles(idle, duckSpinPose, easeOutCubic(actionTime / windup));
+      }
+      if (actionTime < windup + active) {
+        return lerpAngles(
+          duckSpinPose,
+          heelPose,
+          easeOutCubic((actionTime - windup) / active),
+        );
+      }
+      return lerpAngles(
+        heelPose,
+        idle,
+        easeInOutQuad((actionTime - windup - active) / recovery),
+      );
+    }
+
+    case 'kick_handstand_sweep': {
+      // Low-profile Acrobatic Handstand Windmill Sweep (ducks high projectiles)
+      const {windup, active, recovery} = KICK_SPECS.kick_handstand_sweep;
+      const plantPose: JointAngles = {
+        ...idle,
+        pelvisY: -34,
+        pelvisX: -8,
+        torsoAngle: 1.08,
+        headTilt: -0.45,
+        frontThigh: 1.32,
+        frontShin: 1.75,
+        backThigh: -0.65,
+        backShin: 1.22,
+        frontShoulder: 1.62,
+        frontElbow: 0.15,
+        backShoulder: 1.35,
+        backElbow: 0.22,
+        weaponAngleOffset: -1.1,
+      };
+      const flarePose: JointAngles = {
+        ...idle,
+        pelvisY: -28,
+        pelvisX: 22,
+        torsoAngle: -1.18,
+        headTilt: 0.38,
+        frontThigh: 1.52,
+        frontShin: 0.02,
+        backThigh: -0.95,
+        backShin: 0.35,
+        frontShoulder: -1.38,
+        frontElbow: 0.12,
+        backShoulder: -1.62,
+        backElbow: 0.18,
+        weaponAngleOffset: -1.25,
+      };
+      if (actionTime < windup) {
+        return lerpAngles(idle, plantPose, easeOutCubic(actionTime / windup));
+      }
+      if (actionTime < windup + active) {
+        return lerpAngles(
+          plantPose,
+          flarePose,
+          easeOutCubic((actionTime - windup) / active),
+        );
+      }
+      return lerpAngles(
+        flarePose,
+        idle,
+        easeInOutQuad((actionTime - windup - active) / recovery),
+      );
+    }
+
+    case 'kick_backflip': {
+      // Backflip Somersault Kick (evades forward lunges, clips chin upward)
+      const {windup, active, recovery} = KICK_SPECS.kick_backflip;
+      const launchPose: JointAngles = {
+        ...idle,
+        pelvisY: -86,
+        pelvisX: -4,
+        torsoAngle: -0.78,
+        headTilt: 0.35,
+        frontThigh: 2.15,
+        frontShin: 1.35,
+        backThigh: 0.45,
+        backShin: 1.55,
+        frontShoulder: -0.9,
+        frontElbow: 0.85,
+        backShoulder: -1.25,
+        backElbow: 0.6,
+        weaponAngleOffset: -1.0,
+      };
+      const apexWhipPose: JointAngles = {
+        ...idle,
+        pelvisY: -98,
+        pelvisX: 8,
+        torsoAngle: -1.92,
+        headTilt: 0.42,
+        frontThigh: 2.95,
+        frontShin: 0.04,
+        backThigh: 1.18,
+        backShin: 1.48,
+        frontShoulder: -1.55,
+        frontElbow: 0.55,
+        backShoulder: -0.75,
+        backElbow: 0.95,
+        weaponAngleOffset: -1.3,
+      };
+      const airNeutral: JointAngles = {
+        ...idle,
+        pelvisY: -82,
+        torsoAngle: 0.24,
+        frontThigh: 0.95,
+        frontShin: 1.15,
+        backThigh: -0.15,
+        backShin: 1.25,
+      };
+      if (actionTime < windup) {
+        return lerpAngles(airNeutral, launchPose, easeOutCubic(actionTime / windup));
+      }
+      if (actionTime < windup + active) {
+        return lerpAngles(
+          launchPose,
+          apexWhipPose,
+          easeOutCubic((actionTime - windup) / active),
+        );
+      }
+      return lerpAngles(
+        apexWhipPose,
+        airNeutral,
+        easeInOutQuad((actionTime - windup - active) / recovery),
+      );
+    }
+
+    case 'kick_wall_jump': {
+      // Arena Wall-Jump Flying Dive Kick (explosive wall push-off -> high-speed diagonal torpedo)
+      const {windup, active, recovery} = KICK_SPECS.kick_wall_jump;
+      const pushOffPose: JointAngles = {
+        ...idle,
+        pelvisY: -88,
+        pelvisX: -14,
+        torsoAngle: 0.52,
+        headTilt: -0.22,
+        frontThigh: 1.55,
+        frontShin: 1.85,
+        backThigh: -0.82,
+        backShin: 0.35,
+        frontShoulder: 1.15,
+        frontElbow: 0.9,
+        backShoulder: -1.1,
+        backElbow: 0.4,
+        weaponAngleOffset: -0.85,
+      };
+      const torpedoPose: JointAngles = {
+        ...idle,
+        pelvisY: -76,
+        pelvisX: 26,
+        torsoAngle: -0.86,
+        headTilt: 0.38,
+        frontThigh: 1.42,
+        frontShin: 0.02,
+        backThigh: 1.08,
+        backShin: 1.78,
+        frontShoulder: -1.12,
+        frontElbow: 0.55,
+        backShoulder: -1.42,
+        backElbow: 0.32,
+        weaponAngleOffset: -1.15,
+      };
+      const airNeutral: JointAngles = {
+        ...idle,
+        pelvisY: -82,
+        torsoAngle: 0.26,
+        frontThigh: 0.92,
+        frontShin: 1.12,
+        backThigh: -0.18,
+        backShin: 1.2,
+      };
+      if (actionTime < windup) {
+        return lerpAngles(pushOffPose, torpedoPose, easeOutCubic(actionTime / windup) * 0.25);
+      }
+      if (actionTime < windup + active) {
+        return lerpAngles(
+          pushOffPose,
+          torpedoPose,
+          easeOutCubic(Math.min(1, (actionTime - windup) / 0.07)),
+        );
+      }
+      return lerpAngles(
+        torpedoPose,
         airNeutral,
         easeInOutQuad((actionTime - windup - active) / recovery),
       );

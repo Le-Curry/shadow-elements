@@ -49,6 +49,11 @@ export type FighterAction =
   | 'kick_stand'
   | 'kick_sweep'
   | 'kick_jump'
+  | 'kick_knee'
+  | 'kick_back_heel'
+  | 'kick_handstand_sweep'
+  | 'kick_backflip'
+  | 'kick_wall_jump'
   | 'knockdown'
   | 'wakeup_roll'
   | 'wakeup_kick'
@@ -97,6 +102,10 @@ export interface InputState {
 export interface BufferedInput {
   command: BufferedCommand;
   expiresAt: number;
+  left?: boolean;
+  right?: boolean;
+  up?: boolean;
+  down?: boolean;
 }
 
 export interface Rect {
@@ -181,6 +190,10 @@ export interface Fighter {
   comboStep: 1 | 2 | 3;
   comboLinkTimer: number;
   comboQueued: boolean;
+  kickComboQueued: boolean;
+  lastMoveHitConnected: boolean;
+  dynamicCancelSmearTimer: number;
+  wallJumpCooldown: number;
   grapplePhase: GrapplePhase;
   grappleDir: GrappleDir;
   grappleTechWindow: number;
@@ -387,6 +400,14 @@ export type ComboHudMode = 'full' | 'compact' | 'off';
 export type ComboStarterKind = 'fast' | 'standard' | 'heavy_counter';
 export type ComboRankLabel = 'SWIFT' | 'FIERCE' | 'RELENTLESS' | 'MYTHIC';
 export type ComboMoveTag = 'CRIT' | 'HEAD' | 'COUNTER' | 'SURGE';
+export type ComboMoveCategory =
+  | 'light'
+  | 'kick'
+  | 'heavy'
+  | 'throw'
+  | 'skill'
+  | 'projectile'
+  | 'surge';
 
 export interface ComboMoveEntry {
   id: number;
@@ -409,6 +430,8 @@ export interface ComboTracker {
   fadeTimer: number;
   hitPulseId: number;
   moves: ComboMoveEntry[];
+  moveCategories: ComboMoveCategory[];
+  dynamicBonusTriggered: boolean;
   isNewRecord: boolean;
 }
 

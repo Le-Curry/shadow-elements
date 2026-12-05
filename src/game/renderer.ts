@@ -2041,6 +2041,11 @@ export function drawFighterSilhouette(
     (options?.action === 'kick_stand' ||
       options?.action === 'kick_sweep' ||
       options?.action === 'kick_jump' ||
+      options?.action === 'kick_knee' ||
+      options?.action === 'kick_back_heel' ||
+      options?.action === 'kick_handstand_sweep' ||
+      options?.action === 'kick_backflip' ||
+      options?.action === 'kick_wall_jump' ||
       options?.action === 'wakeup_kick')
   ) {
     ctx.save();
@@ -2528,12 +2533,110 @@ function drawTrailList(
   ctx.restore();
 }
 
+function drawDynamicCrescentSmear(
+  ctx: CanvasRenderingContext2D,
+  fighter: Fighter,
+) {
+  const isAcrobaticKick =
+    fighter.action === 'kick_knee' ||
+    fighter.action === 'kick_back_heel' ||
+    fighter.action === 'kick_handstand_sweep' ||
+    fighter.action === 'kick_backflip' ||
+    fighter.action === 'kick_wall_jump' ||
+    (fighter.action === 'kick_stand' && fighter.comboStep >= 2);
+
+  const showSmear =
+    (fighter.dynamicCancelSmearTimer > 0 && fighter.attackPhase !== 'none') ||
+    (isAcrobaticKick && fighter.attackPhase === 'active');
+
+  if (!showSmear) return;
+
+  const spec = FIGHTER_SPECS[fighter.style];
+  const intensity = Math.min(
+    1,
+    Math.max(
+      fighter.dynamicCancelSmearTimer / 0.24,
+      fighter.attackPhase === 'active' ? 0.82 : 0,
+    ),
+  );
+  if (intensity <= 0.04) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(fighter.x, fighter.y);
+  ctx.scale(fighter.facing, 1);
+  ctx.lineCap = 'round';
+
+  let cx = 24;
+  let cy = -98;
+  let radius = 64;
+  let startA = -Math.PI * 0.52;
+  let endA = Math.PI * 0.28;
+
+  if (fighter.action === 'kick_handstand_sweep' || fighter.action === 'kick_sweep') {
+    cx = 26;
+    cy = -28;
+    radius = 74;
+    startA = Math.PI * 0.04;
+    endA = Math.PI * 0.42;
+  } else if (fighter.action === 'kick_backflip') {
+    cx = 16;
+    cy = -112;
+    radius = 68;
+    startA = -Math.PI * 0.92;
+    endA = -Math.PI * 0.08;
+  } else if (fighter.action === 'kick_wall_jump') {
+    cx = 34;
+    cy = -72;
+    radius = 72;
+    startA = -Math.PI * 0.3;
+    endA = Math.PI * 0.34;
+  } else if (fighter.action === 'kick_stand' && fighter.comboStep === 3) {
+    cx = 28;
+    cy = -106;
+    radius = 78;
+    startA = -Math.PI * 0.72;
+    endA = Math.PI * 0.22;
+  } else if (fighter.action === 'kick_back_heel') {
+    cx = 24;
+    cy = -92;
+    radius = 68;
+    startA = -Math.PI * 0.38;
+    endA = Math.PI * 0.26;
+  } else if (fighter.action === 'kick_knee') {
+    cx = 28;
+    cy = -96;
+    radius = 48;
+    startA = -Math.PI * 0.35;
+    endA = Math.PI * 0.32;
+  }
+
+  // Outer translucent crescent smear (no shadowBlur — pure lightweight vector arc)
+  ctx.globalAlpha = 0.28 * intensity;
+  ctx.strokeStyle = spec.accentPrimary;
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, startA, endA);
+  ctx.stroke();
+
+  // Crisp inner white-tinted crescent edge
+  ctx.globalAlpha = 0.62 * intensity;
+  ctx.strokeStyle = spec.accentSecondary;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 3, startA + 0.06, endA - 0.04);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawWeaponTrails(ctx: CanvasRenderingContext2D, fighter: Fighter) {
   drawTrailList(ctx, fighter.style, fighter.weaponTrail);
   if ((fighter.style === 'wind' || fighter.style === 'ice') && fighter.disarmTimer <= 0) {
     drawTrailList(ctx, fighter.style, fighter.offhandTrail);
   }
   drawTrailList(ctx, fighter.style, fighter.kickTrail);
+  drawDynamicCrescentSmear(ctx, fighter);
 }
 
 function renderSingleFighter(
@@ -4137,13 +4240,42 @@ function drawThrowProjectile(
   ctx.restore();
 }
 
-function getPreviewMotion(
-  style: ElementStyle,
-  previewId: MovePreviewId,
-  elapsed: number,
-  baseX: number,
-  floorY: number,
-): {
+export type PreviewInputToken =
+  | 'fwd'
+  | 'back'
+  | 'up'
+  | 'down'
+  | 'light'
+  | 'heavy'
+  | 'kick'
+  | 'grapple'
+  | 'throw'
+  | 'skill'
+  | 'surge';
+
+export interface MovePreviewKeyLabels {
+  fwd: string;
+  back: string;
+  up: string;
+  down: string;
+  light: string;
+  heavy: string;
+  kick: string;
+  grapple: string;
+  throw: string;
+  skill: string;
+  surge: string;
+}
+
+export interface MovePreviewOptions {
+  unarmed?: boolean;
+  showHitboxes?: boolean;
+  keyLabels?: MovePreviewKeyLabels;
+  keycapTone?: 'amber' | 'cyan';
+  inputDisplayMode?: 'keyboard' | 'touch';
+}
+
+interface PreviewMotionState {
   x: number;
   y: number;
   action: FighterAction;
@@ -4170,7 +4302,19 @@ function getPreviewMotion(
   loopProgress: number;
   windupRatio: number;
   activeRatio: number;
-} {
+  superFreezeProgress?: number;
+  showWallProp?: boolean;
+  activeInputs?: PreviewInputToken[];
+  phaseTag?: string;
+}
+
+function getPreviewMotion(
+  style: ElementStyle,
+  previewId: MovePreviewId,
+  elapsed: number,
+  baseX: number,
+  floorY: number,
+): PreviewMotionState {
   const spec = FIGHTER_SPECS[style];
 
   switch (previewId) {
@@ -4670,22 +4814,48 @@ function getPreviewMotion(
     }
 
     case 'surge': {
-      const dur = spec.surge.windup + spec.surge.active + spec.surge.recovery + 0.25;
+      const freezeDur = 0.95;
+      const surgeDur = spec.surge.windup + spec.surge.active + spec.surge.recovery + 0.35;
       const pause = 0.55;
-      const cycle = dur + pause;
+      const cycle = freezeDur + surgeDur + pause;
       const t = elapsed % cycle;
-      const inSurge = t < dur;
+      if (t < freezeDur) {
+        return {
+          x: baseX - 28,
+          y: floorY,
+          action: 'surge',
+          actionTime: Math.min(spec.surge.windup * 0.48, t * 0.25),
+          actionDuration: spec.surge.windup + spec.surge.active + spec.surge.recovery,
+          comboStep: 1,
+          isAttackGlow: true,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: freezeDur / cycle,
+          activeRatio: (freezeDur + spec.surge.windup + spec.surge.active) / cycle,
+          superFreezeProgress: t / freezeDur,
+          activeInputs: t < 0.38 ? ['surge'] : [],
+        };
+      }
+      const st = t - freezeDur;
+      const inSurge = st < surgeDur;
       const dashOffset =
-        style === 'fire' && inSurge && t > spec.surge.windup
-          ? Math.min(1, (t - spec.surge.windup) / (spec.surge.active + 0.1)) * 96 - 32
+        style === 'fire' && inSurge && st > spec.surge.windup
+          ? Math.min(1, (st - spec.surge.windup) / (spec.surge.active + 0.1)) * 102
           : 0;
       const active =
-        inSurge && t >= spec.surge.windup && t <= spec.surge.windup + spec.surge.active + 0.2;
+        inSurge && st >= spec.surge.windup && st <= spec.surge.windup + spec.surge.active + 0.2;
       return {
-        x: baseX - 24 + dashOffset,
+        x: baseX - 28 + dashOffset,
         y: floorY,
         action: inSurge ? 'surge' : 'idle',
-        actionTime: inSurge ? Math.min(t, spec.surge.windup + spec.surge.active + spec.surge.recovery) : 0,
+        actionTime: inSurge
+          ? Math.min(st, spec.surge.windup + spec.surge.active + spec.surge.recovery)
+          : 0,
         actionDuration: spec.surge.windup + spec.surge.active + spec.surge.recovery,
         comboStep: 1,
         isAttackGlow: active || inSurge,
@@ -4693,11 +4863,13 @@ function getPreviewMotion(
         isEnergized: true,
         isDisarmed: false,
         isIronWillFlash: false,
-        showWeaponTrail: inSurge && t >= spec.surge.windup && t <= spec.surge.windup + spec.surge.active + 0.1,
+        showWeaponTrail:
+          inSurge && st >= spec.surge.windup && st <= spec.surge.windup + spec.surge.active + 0.12,
         showKickTrail: false,
         loopProgress: t / cycle,
-        windupRatio: spec.surge.windup / cycle,
-        activeRatio: (spec.surge.windup + spec.surge.active) / cycle,
+        windupRatio: (freezeDur + spec.surge.windup) / cycle,
+        activeRatio: (freezeDur + spec.surge.windup + spec.surge.active) / cycle,
+        activeInputs: [],
       };
     }
 
@@ -4785,6 +4957,374 @@ function getPreviewMotion(
         loopProgress: t / cycle,
         windupRatio: (jumpPre + k.windup) / cycle,
         activeRatio: (jumpPre + k.windup + k.active) / cycle,
+      };
+    }
+
+    case 'kick_chain': {
+      const d1 = 0.28;
+      const d2 = 0.31;
+      const d3 = 0.41;
+      const cycle = d1 + d2 + d3 + 0.45;
+      const t = elapsed % cycle;
+      if (t < d1) {
+        const active = t >= 0.05 && t <= 0.14;
+        return {
+          x: baseX - 14 + (active ? 10 : 0),
+          y: floorY,
+          action: 'kick_stand',
+          actionTime: t,
+          actionDuration: d1,
+          comboStep: 1,
+          isAttackGlow: active,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: t >= 0.03 && t <= 0.2,
+          loopProgress: t / cycle,
+          windupRatio: 0.05 / cycle,
+          activeRatio: (d1 + d2 + 0.21) / cycle,
+        };
+      }
+      if (t < d1 + d2) {
+        const st = t - d1;
+        const active = st >= 0.06 && st <= 0.16;
+        return {
+          x: baseX + 2 + (active ? 10 : 0),
+          y: floorY,
+          action: 'kick_stand',
+          actionTime: st,
+          actionDuration: d2,
+          comboStep: 2,
+          isAttackGlow: active,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: st >= 0.04 && st <= 0.22,
+          loopProgress: t / cycle,
+          windupRatio: 0.05 / cycle,
+          activeRatio: (d1 + d2 + 0.21) / cycle,
+        };
+      }
+      if (t < d1 + d2 + d3) {
+        const st = t - d1 - d2;
+        const active = st >= 0.09 && st <= 0.21;
+        return {
+          x: baseX + 18 + (active ? 12 : 0),
+          y: floorY,
+          action: 'kick_stand',
+          actionTime: st,
+          actionDuration: d3,
+          comboStep: 3,
+          isAttackGlow: active,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: st >= 0.06 && st <= 0.28,
+          loopProgress: t / cycle,
+          windupRatio: 0.05 / cycle,
+          activeRatio: (d1 + d2 + 0.21) / cycle,
+        };
+      }
+      return {
+        x: baseX - 14,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0.45,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0.05 / cycle,
+        activeRatio: (d1 + d2 + 0.21) / cycle,
+      };
+    }
+
+    case 'kick_knee': {
+      const k = KICK_SPECS.kick_knee;
+      const dur = k.windup + k.active + k.recovery;
+      const cycle = dur + 0.42;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const active = inAtk && t >= k.windup && t <= k.windup + k.active;
+      return {
+        x: baseX + (inAtk ? Math.min(18, (t / (k.windup + k.active)) * 18) : 0),
+        y: floorY,
+        action: inAtk ? 'kick_knee' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: inAtk && t >= k.windup * 0.6 && t <= k.windup + k.active + 0.05,
+        loopProgress: t / cycle,
+        windupRatio: k.windup / cycle,
+        activeRatio: (k.windup + k.active) / cycle,
+      };
+    }
+
+    case 'kick_back_heel': {
+      const k = KICK_SPECS.kick_back_heel;
+      const dur = k.windup + k.active + k.recovery;
+      const cycle = dur + 0.44;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const active = inAtk && t >= k.windup && t <= k.windup + k.active;
+      return {
+        x: baseX + (active ? 8 : 0),
+        y: floorY,
+        action: inAtk ? 'kick_back_heel' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: inAtk && t >= k.windup * 0.6 && t <= k.windup + k.active + 0.06,
+        loopProgress: t / cycle,
+        windupRatio: k.windup / cycle,
+        activeRatio: (k.windup + k.active) / cycle,
+      };
+    }
+
+    case 'kick_handstand_sweep': {
+      const k = KICK_SPECS.kick_handstand_sweep;
+      const dur = k.windup + k.active + k.recovery;
+      const cycle = dur + 0.46;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const active = inAtk && t >= k.windup && t <= k.windup + k.active;
+      return {
+        x: baseX - 12 + (inAtk ? Math.min(32, (t / dur) * 32) : 0),
+        y: floorY,
+        action: inAtk ? 'kick_handstand_sweep' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: inAtk && t >= k.windup * 0.6 && t <= k.windup + k.active + 0.07,
+        loopProgress: t / cycle,
+        windupRatio: k.windup / cycle,
+        activeRatio: (k.windup + k.active) / cycle,
+      };
+    }
+
+    case 'kick_backflip': {
+      const k = KICK_SPECS.kick_backflip;
+      const dur = k.windup + k.active + k.recovery;
+      const cycle = dur + 0.44;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const p = inAtk ? t / dur : 0;
+      const active = inAtk && t >= k.windup && t <= k.windup + k.active;
+      return {
+        x: baseX + 18 - p * 44,
+        y: floorY - Math.sin(p * Math.PI) * 58,
+        action: inAtk ? 'kick_backflip' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: inAtk && t >= k.windup * 0.5 && t <= k.windup + k.active + 0.06,
+        loopProgress: t / cycle,
+        windupRatio: k.windup / cycle,
+        activeRatio: (k.windup + k.active) / cycle,
+      };
+    }
+
+    case 'kick_wall_jump': {
+      const k = KICK_SPECS.kick_wall_jump;
+      const jumpUp = 0.22;
+      const dur = k.windup + k.active + k.recovery;
+      const cycle = jumpUp + dur + 0.48;
+      const t = elapsed % cycle;
+      if (t < jumpUp) {
+        const jp = t / jumpUp;
+        return {
+          x: baseX - 58 - jp * 28,
+          y: floorY - jp * 64,
+          action: 'jump',
+          actionTime: t,
+          actionDuration: jumpUp,
+          comboStep: 1,
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: (jumpUp + k.windup) / cycle,
+          activeRatio: (jumpUp + k.windup + k.active) / cycle,
+          showWallProp: true,
+          activeInputs: ['back', 'up'],
+        };
+      }
+      const lt = t - jumpUp;
+      const inAtk = lt < dur;
+      const p = inAtk ? lt / dur : 0;
+      const active = inAtk && lt >= k.windup && lt <= k.windup + k.active;
+      return {
+        x: inAtk ? baseX - 86 + p * 144 : baseX - 58,
+        y: inAtk ? floorY - Math.sin(p * Math.PI) * 34 - (1 - p) * 64 : floorY,
+        action: inAtk ? 'kick_wall_jump' : 'idle',
+        actionTime: inAtk ? lt : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: inAtk,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: inAtk && lt >= k.windup * 0.4 && lt <= k.windup + k.active + 0.08,
+        loopProgress: t / cycle,
+        windupRatio: (jumpUp + k.windup) / cycle,
+        activeRatio: (jumpUp + k.windup + k.active) / cycle,
+        showWallProp: true,
+        activeInputs: inAtk && lt < k.windup + 0.14 ? ['kick'] : [],
+      };
+    }
+
+    case 'dynamic_cancel': {
+      // Live preview: Light -> Knee Strike -> Up Heavy Launcher -> Jump Cancel
+      const s1 = 0.22;
+      const s2 = 0.24;
+      const s3 = 0.36;
+      const s4 = 0.26;
+      const cycle = s1 + s2 + s3 + s4 + 0.4;
+      const t = elapsed % cycle;
+      if (t < s1) {
+        return {
+          x: baseX - 24,
+          y: floorY,
+          action: 'attack_light',
+          actionTime: t,
+          actionDuration: s1,
+          comboStep: 1,
+          isAttackGlow: t >= 0.07,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: t >= 0.05,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0.07 / cycle,
+          activeRatio: (s1 + s2 + s3) / cycle,
+        };
+      }
+      if (t < s1 + s2) {
+        const st = t - s1;
+        return {
+          x: baseX - 8 + st * 48,
+          y: floorY,
+          action: 'kick_knee',
+          actionTime: st,
+          actionDuration: s2,
+          comboStep: 1,
+          isAttackGlow: st >= 0.04,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: st >= 0.03,
+          loopProgress: t / cycle,
+          windupRatio: 0.07 / cycle,
+          activeRatio: (s1 + s2 + s3) / cycle,
+        };
+      }
+      if (t < s1 + s2 + s3) {
+        const st = t - s1 - s2;
+        return {
+          x: baseX + 6,
+          y: floorY,
+          action: 'attack_heavy',
+          attackVariant: 'up',
+          actionTime: st,
+          actionDuration: s3,
+          comboStep: 1,
+          isAttackGlow: st >= 0.1,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: st >= 0.08,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0.07 / cycle,
+          activeRatio: (s1 + s2 + s3) / cycle,
+        };
+      }
+      if (t < s1 + s2 + s3 + s4) {
+        const st = t - s1 - s2 - s3;
+        const p = st / s4;
+        return {
+          x: baseX + 6 + p * 34,
+          y: floorY - Math.sin(p * Math.PI) * 58,
+          action: 'kick_jump',
+          actionTime: st,
+          actionDuration: s4,
+          comboStep: 1,
+          isAttackGlow: st >= 0.06,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: st >= 0.05,
+          loopProgress: t / cycle,
+          windupRatio: 0.07 / cycle,
+          activeRatio: (s1 + s2 + s3) / cycle,
+        };
+      }
+      return {
+        x: baseX - 24,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0.4,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0.07 / cycle,
+        activeRatio: (s1 + s2 + s3) / cycle,
       };
     }
 
@@ -5188,7 +5728,1786 @@ function getPreviewMotion(
         activeRatio: 1,
       };
     }
+
+    case 'light_forward':
+    case 'light_up':
+    case 'light_down':
+    case 'light_air': {
+      const variant: AttackVariant =
+        previewId === 'light_forward'
+          ? 'forward'
+          : previewId === 'light_up'
+            ? 'up'
+            : previewId === 'light_down'
+              ? 'down'
+              : 'air';
+      const atk = DIR_LIGHT_SPECS[style][variant];
+      const dur = atk.windup + atk.active + atk.recovery;
+      const pause = 0.45;
+      const cycle = dur + pause;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const p = inAtk ? t / dur : 0;
+      const active = inAtk && t >= atk.windup && t <= atk.windup + atk.active;
+      const xOff =
+        variant === 'forward'
+          ? inAtk
+            ? Math.sin(Math.min(1, p * 1.4) * Math.PI * 0.5) * 34
+            : 0
+          : variant === 'air'
+            ? inAtk
+              ? p * 28 - 10
+              : -10
+            : 0;
+      const yOff = variant === 'air' && inAtk ? -Math.sin(p * Math.PI) * 62 : 0;
+      const dirTok: PreviewInputToken =
+        variant === 'forward'
+          ? 'fwd'
+          : variant === 'down'
+            ? 'down'
+            : 'up';
+      return {
+        x: baseX + xOff,
+        y: floorY + yOff,
+        action: inAtk ? 'attack_light' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        attackVariant: variant,
+        showWeaponTrail:
+          inAtk && t >= atk.windup * 0.68 && t <= atk.windup + atk.active + 0.08,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: atk.windup / cycle,
+        activeRatio: (atk.windup + atk.active) / cycle,
+        activeInputs: inAtk && t < atk.windup + atk.active ? [dirTok, 'light'] : [],
+      };
+    }
+
+    case 'heavy_forward':
+    case 'heavy_up':
+    case 'heavy_down':
+    case 'heavy_air': {
+      const variant: AttackVariant =
+        previewId === 'heavy_forward'
+          ? 'forward'
+          : previewId === 'heavy_up'
+            ? 'up'
+            : previewId === 'heavy_down'
+              ? 'down'
+              : 'air';
+      const atk = DIR_HEAVY_SPECS[style][variant];
+      const dur = atk.windup + atk.active + atk.recovery;
+      const pause = 0.54;
+      const cycle = dur + pause;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const p = inAtk ? t / dur : 0;
+      const active = inAtk && t >= atk.windup && t <= atk.windup + atk.active;
+      const xOff =
+        variant === 'forward'
+          ? inAtk
+            ? Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5) * 38
+            : 0
+          : variant === 'air'
+            ? inAtk
+              ? Math.min(1, p * 1.25) * 36 - 14
+              : -14
+            : 0;
+      const yOff =
+        variant === 'air' && inAtk
+          ? p < 0.35
+            ? -Math.sin((p / 0.35) * Math.PI * 0.5) * 76
+            : p < 0.68
+              ? -(1 - (p - 0.35) / 0.33) * 76
+              : 0
+          : 0;
+      const dirTok: PreviewInputToken =
+        variant === 'forward'
+          ? 'fwd'
+          : variant === 'down'
+            ? 'down'
+            : 'up';
+      return {
+        x: baseX + xOff,
+        y: floorY + yOff,
+        action: inAtk ? 'attack_heavy' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow:
+          active || (inAtk && t >= atk.windup * 0.65 && t <= atk.windup + atk.active),
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        attackVariant: variant,
+        showWeaponTrail:
+          inAtk && t >= atk.windup * 0.72 && t <= atk.windup + atk.active + 0.1,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: atk.windup / cycle,
+        activeRatio: (atk.windup + atk.active) / cycle,
+        activeInputs: inAtk && t < atk.windup + atk.active ? [dirTok, 'heavy'] : [],
+      };
+    }
+
+    case 'dynamic_cancel_sweep': {
+      // Fwd+Light -> Down+Fwd+Kick (Handstand Windmill Sweep) -> Down+Heavy
+      const s1 = 0.28;
+      const s2 = 0.44;
+      const s3 = 0.48;
+      const cycle = s1 + s2 + s3 + 0.55;
+      const t = elapsed % cycle;
+      if (t < s1) {
+        return {
+          x: baseX - 24 + (t / s1) * 24,
+          y: floorY,
+          action: 'attack_light',
+          actionTime: t,
+          actionDuration: s1,
+          comboStep: 1,
+          attackVariant: 'forward',
+          isAttackGlow: t >= 0.08 && t <= 0.22,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: t >= 0.06,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: t < 0.2 ? ['fwd', 'light'] : [],
+          phaseTag: 'hit1',
+        };
+      }
+      if (t < s1 + s2) {
+        const lt = t - s1;
+        return {
+          x: baseX + (lt / s2) * 30,
+          y: floorY,
+          action: 'kick_handstand_sweep',
+          actionTime: lt,
+          actionDuration: s2,
+          comboStep: 1,
+          isAttackGlow: lt >= 0.1 && lt <= 0.34,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: lt >= 0.08 && lt <= 0.36,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: lt < 0.24 ? ['down', 'fwd', 'kick'] : [],
+          phaseTag: 'hit2',
+        };
+      }
+      if (t < s1 + s2 + s3) {
+        const lt = t - s1 - s2;
+        return {
+          x: baseX + 30 + (lt / s3) * 14,
+          y: floorY,
+          action: 'attack_heavy',
+          actionTime: lt,
+          actionDuration: s3,
+          comboStep: 1,
+          attackVariant: 'down',
+          isAttackGlow: lt >= 0.16 && lt <= 0.36,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: lt >= 0.14 && lt <= 0.4,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: lt < 0.26 ? ['down', 'heavy'] : [],
+          phaseTag: 'hit3',
+        };
+      }
+      return {
+        x: baseX - 24,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+        activeInputs: [],
+      };
+    }
+
+    case 'dynamic_cancel_launcher': {
+      // Light -> Up+Heavy (Launcher) -> Jump Cancel -> Air Kick
+      const s1 = 0.24;
+      const s2 = 0.42;
+      const s3 = 0.2;
+      const s4 = 0.38;
+      const cycle = s1 + s2 + s3 + s4 + 0.56;
+      const t = elapsed % cycle;
+      if (t < s1) {
+        return {
+          x: baseX - 18,
+          y: floorY,
+          action: 'attack_light',
+          actionTime: t,
+          actionDuration: s1,
+          comboStep: 1,
+          isAttackGlow: t >= 0.08 && t <= 0.2,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: t >= 0.06,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: t < 0.18 ? ['light'] : [],
+          phaseTag: 'hit1',
+        };
+      }
+      if (t < s1 + s2) {
+        const lt = t - s1;
+        return {
+          x: baseX - 10 + (lt / s2) * 14,
+          y: floorY,
+          action: 'attack_heavy',
+          actionTime: lt,
+          actionDuration: s2,
+          comboStep: 1,
+          attackVariant: 'up',
+          isAttackGlow: lt >= 0.14 && lt <= 0.34,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: lt >= 0.12 && lt <= 0.36,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: lt < 0.22 ? ['up', 'heavy'] : [],
+          phaseTag: 'hit2',
+        };
+      }
+      if (t < s1 + s2 + s3) {
+        const lt = t - s1 - s2;
+        const p = lt / s3;
+        return {
+          x: baseX + 4 + p * 18,
+          y: floorY - p * 74,
+          action: 'jump',
+          actionTime: lt,
+          actionDuration: s3,
+          comboStep: 1,
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: ['up'],
+          phaseTag: 'jump',
+        };
+      }
+      if (t < s1 + s2 + s3 + s4) {
+        const lt = t - s1 - s2 - s3;
+        const p = lt / s4;
+        return {
+          x: baseX + 22 + p * 26,
+          y: floorY - Math.max(0, (1 - p) * 74),
+          action: 'kick_jump',
+          actionTime: lt,
+          actionDuration: s4,
+          comboStep: 1,
+          isAttackGlow: lt >= 0.06 && lt <= 0.24,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: lt >= 0.05 && lt <= 0.28,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: lt < 0.2 ? ['kick'] : [],
+          phaseTag: 'hit3',
+        };
+      }
+      return {
+        x: baseX - 18,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+        activeInputs: [],
+      };
+    }
+
+    case 'grapple_tech': {
+      const cycle = 1.45;
+      const t = elapsed % cycle;
+      const inClinch = t >= 0.24 && t < 0.48;
+      const pushT = t >= 0.48 ? Math.min(1, (t - 0.48) / 0.35) : 0;
+      const pushX = pushT > 0 ? Math.sin(pushT * Math.PI * 0.5) * -42 : 0;
+      return {
+        x: baseX + 10 + pushX,
+        y: floorY,
+        action: inClinch ? 'attack_grapple' : t >= 0.48 && t < 0.78 ? 'block' : 'idle',
+        actionTime: inClinch ? t - 0.24 : 0,
+        actionDuration: 0.3,
+        comboStep: 1,
+        grappleDir: 'forward',
+        grapplePhase: inClinch ? 'hold' : 'none',
+        isAttackGlow: t >= 0.44 && t <= 0.62,
+        isBlock: t >= 0.48 && t < 0.78,
+        isEnergized: t >= 0.44 && t <= 0.64,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0.24 / cycle,
+        activeRatio: 0.48 / cycle,
+        activeInputs: t >= 0.36 && t <= 0.6 ? ['grapple'] : [],
+      };
+    }
+
+    case 'crouch_block': {
+      const cycle = 1.25;
+      const t = elapsed % cycle;
+      const blocking = t >= 0.2 && t <= 0.88;
+      const recoil = t >= 0.44 && t <= 0.62 ? -8 * Math.sin(((t - 0.44) / 0.18) * Math.PI) : 0;
+      return {
+        x: baseX + recoil,
+        y: floorY,
+        action: blocking ? 'crouch' : 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: blocking,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0.2 / cycle,
+        activeRatio: 0.88 / cycle,
+        activeInputs: blocking ? ['down', 'back'] : [],
+      };
+    }
+
+    case 'parry': {
+      const cycle = 1.3;
+      const t = elapsed % cycle;
+      const parryFlash = t >= 0.42 && t <= 0.66;
+      return {
+        x: baseX,
+        y: floorY,
+        action: t >= 0.38 && t <= 0.78 ? 'block' : 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: parryFlash,
+        isBlock: t >= 0.38 && t <= 0.78,
+        isEnergized: parryFlash,
+        isDisarmed: false,
+        isIronWillFlash: parryFlash,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0.38 / cycle,
+        activeRatio: 0.66 / cycle,
+        activeInputs: t >= 0.36 && t <= 0.56 ? ['back'] : [],
+      };
+    }
+
+    case 'wakeup_stand': {
+      const cycle = 1.55;
+      const t = elapsed % cycle;
+      if (t < 0.26) {
+        return {
+          x: baseX - 10,
+          y: floorY - Math.sin((t / 0.26) * Math.PI) * 20,
+          action: 'knockdown',
+          actionTime: t,
+          actionDuration: 0.26,
+          comboStep: 1,
+          knockdownPhase: 'trip',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: [],
+        };
+      }
+      if (t < 0.72) {
+        return {
+          x: baseX - 18,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 0.26,
+          actionDuration: 0.46,
+          comboStep: 1,
+          knockdownPhase: 'down',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: [],
+        };
+      }
+      if (t < 1.08) {
+        return {
+          x: baseX - 18,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 0.72,
+          actionDuration: 0.36,
+          comboStep: 1,
+          knockdownPhase: 'getup',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: [],
+        };
+      }
+      return {
+        x: baseX - 18,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+        activeInputs: [],
+      };
+    }
+
+    case 'wakeup_roll': {
+      const cycle = 1.65;
+      const t = elapsed % cycle;
+      if (t < 0.24) {
+        return {
+          x: baseX - 12,
+          y: floorY - Math.sin((t / 0.24) * Math.PI) * 18,
+          action: 'knockdown',
+          actionTime: t,
+          actionDuration: 0.24,
+          comboStep: 1,
+          knockdownPhase: 'trip',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: [],
+        };
+      }
+      if (t < 0.62) {
+        return {
+          x: baseX - 18,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 0.24,
+          actionDuration: 0.38,
+          comboStep: 1,
+          knockdownPhase: 'down',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: t > 0.48 ? ['fwd'] : [],
+        };
+      }
+      if (t < 1.08) {
+        const lt = t - 0.62;
+        const p = lt / 0.46;
+        return {
+          x: baseX - 18 + p * 118,
+          y: floorY,
+          action: 'wakeup_roll',
+          actionTime: lt,
+          actionDuration: 0.46,
+          comboStep: 1,
+          knockdownRollDir: 1,
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: ['fwd'],
+        };
+      }
+      return {
+        x: baseX + 100,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+        activeInputs: [],
+      };
+    }
+
+    case 'wakeup_kick': {
+      const cycle = 1.65;
+      const t = elapsed % cycle;
+      if (t < 0.24) {
+        return {
+          x: baseX - 10,
+          y: floorY - Math.sin((t / 0.24) * Math.PI) * 18,
+          action: 'knockdown',
+          actionTime: t,
+          actionDuration: 0.24,
+          comboStep: 1,
+          knockdownPhase: 'trip',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: [],
+        };
+      }
+      if (t < 0.62) {
+        return {
+          x: baseX - 16,
+          y: floorY,
+          action: 'knockdown',
+          actionTime: t - 0.24,
+          actionDuration: 0.38,
+          comboStep: 1,
+          knockdownPhase: 'down',
+          isAttackGlow: false,
+          isBlock: false,
+          isEnergized: false,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: false,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: t > 0.5 ? ['kick'] : [],
+        };
+      }
+      if (t < 1.1) {
+        const lt = t - 0.62;
+        const active = lt >= 0.1 && lt <= 0.3;
+        return {
+          x: baseX - 16 + (active ? 14 : 0),
+          y: floorY,
+          action: 'wakeup_kick',
+          actionTime: lt,
+          actionDuration: 0.48,
+          comboStep: 1,
+          isAttackGlow: active,
+          isBlock: false,
+          isEnergized: true,
+          isDisarmed: false,
+          isIronWillFlash: false,
+          showWeaponTrail: false,
+          showKickTrail: lt >= 0.08 && lt <= 0.34,
+          loopProgress: t / cycle,
+          windupRatio: 0,
+          activeRatio: 1,
+          activeInputs: lt < 0.24 ? ['kick'] : [],
+        };
+      }
+      return {
+        x: baseX - 12,
+        y: floorY,
+        action: 'idle',
+        actionTime: 0,
+        actionDuration: 0,
+        comboStep: 1,
+        isAttackGlow: false,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        showWeaponTrail: false,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+        activeInputs: [],
+      };
+    }
   }
+}
+
+interface PreviewDummyState {
+  style: ElementStyle;
+  x: number;
+  y: number;
+  action: FighterAction;
+  actionTime: number;
+  actionDuration: number;
+  isBlock?: boolean;
+  isAttackGlow?: boolean;
+  isHitFlash?: boolean;
+  attackVariant?: AttackVariant;
+  grappleDir?: GrappleDir;
+  grapplePhase?: GrapplePhase;
+  knockdownPhase?: 'none' | 'trip' | 'down' | 'getup';
+  impact?: {
+    x: number;
+    y: number;
+    color: string;
+    ring?: boolean;
+    label?: string;
+  };
+  droppedWeapon?: {
+    x: number;
+    y: number;
+    angle: number;
+  };
+  chilled?: boolean;
+}
+
+function getPreviewKeyStripTokens(previewId: MovePreviewId): PreviewInputToken[] {
+  switch (previewId) {
+    case 'light':
+    case 'combo3':
+    case 'disarmed':
+    case 'enchant_overcharge':
+      return ['light'];
+    case 'light_forward':
+      return ['fwd', 'light'];
+    case 'light_up':
+    case 'light_air':
+      return ['up', 'light'];
+    case 'light_down':
+      return ['down', 'light'];
+    case 'dir_lights':
+      return ['fwd', 'up', 'down', 'light'];
+    case 'heavy':
+    case 'enchant_lifesteal':
+    case 'enchant_iron_will':
+      return ['heavy'];
+    case 'heavy_forward':
+      return ['fwd', 'heavy'];
+    case 'heavy_up':
+    case 'heavy_air':
+      return ['up', 'heavy'];
+    case 'heavy_down':
+      return ['down', 'heavy'];
+    case 'dir_heavies':
+      return ['fwd', 'up', 'down', 'heavy'];
+    case 'throw':
+      return ['throw'];
+    case 'skill':
+      return ['skill'];
+    case 'surge':
+      return ['surge'];
+    case 'kick_stand':
+    case 'kick_chain':
+    case 'wakeup_kick':
+      return ['kick'];
+    case 'kick_knee':
+      return ['fwd', 'kick'];
+    case 'kick_back_heel':
+      return ['back', 'kick'];
+    case 'kick_sweep':
+      return ['down', 'kick'];
+    case 'kick_handstand_sweep':
+      return ['down', 'fwd', 'kick'];
+    case 'kick_jump':
+      return ['up', 'kick'];
+    case 'kick_backflip':
+    case 'kick_wall_jump':
+      return ['back', 'up', 'kick'];
+    case 'dynamic_cancel':
+      return ['light', 'fwd', 'kick', 'heavy'];
+    case 'dynamic_cancel_sweep':
+      return ['fwd', 'light', 'down', 'kick', 'heavy'];
+    case 'dynamic_cancel_launcher':
+      return ['light', 'up', 'heavy', 'kick'];
+    case 'grapple_forward':
+    case 'grapple_tech':
+      return ['grapple'];
+    case 'grapple_back':
+      return ['back', 'grapple'];
+    case 'block':
+    case 'parry':
+      return ['back'];
+    case 'crouch_block':
+      return ['down', 'back'];
+    case 'dodge':
+    case 'wakeup_roll':
+      return ['fwd'];
+    case 'crouch':
+      return ['down'];
+    case 'wakeup':
+      return ['fwd', 'kick'];
+    case 'wakeup_stand':
+      return [];
+    case 'clash':
+      return ['light'];
+  }
+}
+
+function getActivePreviewInputs(
+  previewId: MovePreviewId,
+  m: PreviewMotionState,
+): PreviewInputToken[] {
+  if (m.activeInputs) return m.activeInputs;
+  const active = m.action !== 'idle';
+  if (!active) return [];
+  switch (previewId) {
+    case 'light':
+    case 'combo3':
+    case 'clash':
+    case 'enchant_overcharge':
+      return m.actionTime < 0.16 ? ['light'] : [];
+    case 'heavy':
+    case 'enchant_lifesteal':
+    case 'enchant_iron_will':
+      return m.actionTime < 0.22 ? ['heavy'] : [];
+    case 'dir_lights': {
+      const d: PreviewInputToken =
+        m.attackVariant === 'down'
+          ? 'down'
+          : m.attackVariant === 'up' || m.attackVariant === 'air'
+            ? 'up'
+            : 'fwd';
+      return m.actionTime < 0.18 ? [d, 'light'] : [];
+    }
+    case 'dir_heavies': {
+      const d: PreviewInputToken =
+        m.attackVariant === 'down'
+          ? 'down'
+          : m.attackVariant === 'up' || m.attackVariant === 'air'
+            ? 'up'
+            : 'fwd';
+      return m.actionTime < 0.24 ? [d, 'heavy'] : [];
+    }
+    case 'throw':
+      return m.actionTime < 0.18 ? ['throw'] : [];
+    case 'skill':
+      return m.actionTime < 0.22 ? ['skill'] : [];
+    case 'kick_stand':
+    case 'kick_chain':
+      return m.actionTime < 0.16 ? ['kick'] : [];
+    case 'kick_knee':
+      return m.actionTime < 0.18 ? ['fwd', 'kick'] : [];
+    case 'kick_back_heel':
+      return m.actionTime < 0.2 ? ['back', 'kick'] : [];
+    case 'kick_sweep':
+      return m.actionTime < 0.2 ? ['down', 'kick'] : [];
+    case 'kick_handstand_sweep':
+      return m.actionTime < 0.24 ? ['down', 'fwd', 'kick'] : [];
+    case 'kick_jump':
+      return m.actionTime < 0.2 ? ['up', 'kick'] : [];
+    case 'kick_backflip':
+      return m.actionTime < 0.22 ? ['back', 'up', 'kick'] : [];
+    case 'dynamic_cancel':
+      if (m.action === 'attack_light') return ['light'];
+      if (m.action === 'kick_knee') return ['fwd', 'kick'];
+      if (m.action === 'attack_heavy') return ['heavy'];
+      return [];
+    case 'grapple_forward':
+      return m.actionTime < 0.2 ? ['grapple'] : [];
+    case 'grapple_back':
+      return m.actionTime < 0.2 ? ['back', 'grapple'] : [];
+    case 'block':
+      return m.isBlock ? ['back'] : [];
+    case 'dodge':
+      return m.action === 'dodge' ? ['fwd'] : [];
+    case 'crouch':
+      return m.action === 'crouch' ? ['down'] : [];
+    case 'disarmed':
+      return m.action === 'attack_light' || m.action === 'attack_heavy'
+        ? ['light']
+        : [];
+    case 'wakeup':
+      if (m.action === 'wakeup_roll') return ['fwd'];
+      if (m.action === 'wakeup_kick') return ['kick'];
+      return [];
+    default:
+      return [];
+  }
+}
+
+function drawPreviewKeycapStrip(
+  ctx: CanvasRenderingContext2D,
+  tokens: PreviewInputToken[],
+  activeTokens: PreviewInputToken[],
+  labels: MovePreviewKeyLabels,
+  tone: 'amber' | 'cyan',
+) {
+  if (tokens.length === 0) return;
+  const activeSet = new Set(activeTokens);
+  const accentBg =
+    tone === 'cyan' ? 'rgba(34, 211, 238, 0.28)' : 'rgba(245, 158, 11, 0.28)';
+  const accentBorder = tone === 'cyan' ? '#22d3ee' : '#f59e0b';
+  const accentText = tone === 'cyan' ? '#ecfeff' : '#fef3c7';
+
+  ctx.save();
+  ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+
+  let cursorX = 10;
+  const topY = 10;
+  const pillH = 20;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const text = labels[tok];
+    const isPressed = activeSet.has(tok);
+    const pillW = Math.max(22, Math.ceil(ctx.measureText(text).width) + 12);
+    const r = 5;
+
+    ctx.fillStyle = isPressed ? accentBg : 'rgba(12, 9, 14, 0.84)';
+    ctx.strokeStyle = isPressed ? accentBorder : 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = isPressed ? 1.5 : 1;
+    ctx.beginPath();
+    ctx.moveTo(cursorX + r, topY);
+    ctx.lineTo(cursorX + pillW - r, topY);
+    ctx.quadraticCurveTo(cursorX + pillW, topY, cursorX + pillW, topY + r);
+    ctx.lineTo(cursorX + pillW, topY + pillH - r);
+    ctx.quadraticCurveTo(cursorX + pillW, topY + pillH, cursorX + pillW - r, topY + pillH);
+    ctx.lineTo(cursorX + r, topY + pillH);
+    ctx.quadraticCurveTo(cursorX, topY + pillH, cursorX, topY + pillH - r);
+    ctx.lineTo(cursorX, topY + r);
+    ctx.quadraticCurveTo(cursorX, topY, cursorX + r, topY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isPressed ? accentText : 'rgba(226, 232, 240, 0.58)';
+    ctx.fillText(text, cursorX + pillW * 0.5, topY + pillH * 0.5 + 0.5);
+
+    cursorX += pillW + 4;
+  }
+  ctx.restore();
+}
+
+const PREVIEW_TOUCH_BTN_META: Record<
+  Exclude<PreviewInputToken, 'fwd' | 'back' | 'up' | 'down'>,
+  {label: string; border: string; fill: string; text: string}
+> = {
+  light: {
+    label: 'LIGHT',
+    border: '#fcd34d',
+    fill: 'rgba(251, 191, 36, 0.36)',
+    text: '#fef3c7',
+  },
+  heavy: {
+    label: 'HEAVY',
+    border: '#fb923c',
+    fill: 'rgba(249, 115, 22, 0.38)',
+    text: '#ffedd5',
+  },
+  kick: {
+    label: 'KICK',
+    border: '#fb7185',
+    fill: 'rgba(244, 63, 94, 0.36)',
+    text: '#ffe4e6',
+  },
+  grapple: {
+    label: 'THROW',
+    border: '#e879f9',
+    fill: 'rgba(217, 70, 239, 0.36)',
+    text: '#fae8ff',
+  },
+  throw: {
+    label: 'WEAPON',
+    border: '#22d3ee',
+    fill: 'rgba(6, 182, 212, 0.36)',
+    text: '#cffafe',
+  },
+  skill: {
+    label: 'SKILL',
+    border: '#fde68a',
+    fill: 'rgba(245, 158, 11, 0.4)',
+    text: '#fffbeb',
+  },
+  surge: {
+    label: 'SURGE',
+    border: '#c4b5fd',
+    fill: 'rgba(139, 92, 246, 0.42)',
+    text: '#ede9fe',
+  },
+};
+
+function drawPreviewTouchStrip(
+  ctx: CanvasRenderingContext2D,
+  tokens: PreviewInputToken[],
+  activeTokens: PreviewInputToken[],
+) {
+  if (tokens.length === 0) return;
+  const activeSet = new Set(activeTokens);
+  const hasDir = tokens.some(
+    (t) => t === 'fwd' || t === 'back' || t === 'up' || t === 'down',
+  );
+  const actionTokens = tokens.filter(
+    (t): t is Exclude<PreviewInputToken, 'fwd' | 'back' | 'up' | 'down'> =>
+      t !== 'fwd' && t !== 'back' && t !== 'up' && t !== 'down',
+  );
+
+  ctx.save();
+  let cursorX = 10;
+  const centerY = 23;
+
+  // Mini Virtual D-Pad matching left-hand TouchControls
+  if (hasDir) {
+    const padR = 14;
+    const cx = cursorX + padR;
+    const upOn = activeSet.has('up');
+    const downOn = activeSet.has('down');
+    const backOn = activeSet.has('back');
+    const fwdOn = activeSet.has('fwd');
+    const anyOn = upOn || downOn || backOn || fwdOn;
+
+    ctx.fillStyle = 'rgba(14, 17, 24, 0.88)';
+    ctx.strokeStyle = anyOn
+      ? 'rgba(251, 191, 36, 0.88)'
+      : 'rgba(253, 230, 138, 0.3)';
+    ctx.lineWidth = anyOn ? 1.6 : 1;
+    ctx.beginPath();
+    ctx.arc(cx, centerY, padR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Directional indicator chevrons
+    const drawArrow = (dx: number, dy: number, active: boolean, shown: boolean) => {
+      if (!shown && !active) return;
+      const tipX = cx + dx * 10.5;
+      const tipY = centerY + dy * 10.5;
+      const baseX = cx + dx * 6.2;
+      const baseY = centerY + dy * 6.2;
+      const px = -dy * 3.1;
+      const py = dx * 3.1;
+      ctx.fillStyle = active ? '#fbbf24' : 'rgba(254, 243, 199, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(baseX + px, baseY + py);
+      ctx.lineTo(baseX - px, baseY - py);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    const tokenSet = new Set(tokens);
+    drawArrow(0, -1, upOn, tokenSet.has('up'));
+    drawArrow(0, 1, downOn, tokenSet.has('down'));
+    drawArrow(-1, 0, backOn, tokenSet.has('back'));
+    drawArrow(1, 0, fwdOn, tokenSet.has('fwd'));
+
+    // Live thumb nub shifted toward active direction
+    const nubDx = (fwdOn ? 1 : 0) - (backOn ? 1 : 0);
+    const nubDy = (downOn ? 1 : 0) - (upOn ? 1 : 0);
+    const len = Math.hypot(nubDx, nubDy) || 1;
+    const nubX = cx + (nubDx / len) * (anyOn ? 4.2 : 0);
+    const nubY = centerY + (nubDy / len) * (anyOn ? 4.2 : 0);
+    ctx.fillStyle = anyOn
+      ? 'rgba(251, 191, 36, 0.9)'
+      : 'rgba(251, 191, 36, 0.25)';
+    ctx.beginPath();
+    ctx.arc(nubX, nubY, anyOn ? 3.8 : 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    cursorX += padR * 2 + 6;
+  }
+
+  // Mini Virtual Action Button Pills/Circles matching right-hand TouchControls
+  ctx.font = '800 8.5px system-ui, -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+
+  const seenActions = new Set<string>();
+  for (let i = 0; i < actionTokens.length; i++) {
+    const tok = actionTokens[i];
+    if (seenActions.has(tok)) continue;
+    seenActions.add(tok);
+    const meta = PREVIEW_TOUCH_BTN_META[tok];
+    const isPressed = activeSet.has(tok);
+    const pillH = 22;
+    const pillW = Math.max(36, Math.ceil(ctx.measureText(meta.label).width) + 12);
+    const topY = centerY - pillH * 0.5;
+    const r = pillH * 0.5;
+
+    ctx.fillStyle = isPressed ? meta.fill : 'rgba(13, 8, 11, 0.84)';
+    ctx.strokeStyle = isPressed ? meta.border : 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = isPressed ? 1.8 : 1;
+    ctx.beginPath();
+    ctx.moveTo(cursorX + r, topY);
+    ctx.lineTo(cursorX + pillW - r, topY);
+    ctx.arc(cursorX + pillW - r, centerY, r, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.lineTo(cursorX + r, topY + pillH);
+    ctx.arc(cursorX + r, centerY, r, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isPressed ? meta.text : 'rgba(245, 239, 230, 0.55)';
+    ctx.fillText(meta.label, cursorX + pillW * 0.5, centerY + 0.5);
+
+    cursorX += pillW + 5;
+  }
+
+  ctx.restore();
+}
+
+function drawPreviewImpactSpark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  elapsed: number,
+  ring?: boolean,
+  label?: string,
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = ring ? 2.6 : 2.1;
+  if (ring) {
+    const r = 14 + ((elapsed * 90) % 16);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 8; i++) {
+    const ang = (i * Math.PI) / 4 + elapsed * 3.5;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(ang) * 5, y + Math.sin(ang) * 5);
+    ctx.lineTo(x + Math.cos(ang) * (ring ? 24 : 18), y + Math.sin(ang) * (ring ? 24 : 18));
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (label) {
+    ctx.font = '900 10px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#09060b';
+    ctx.fillText(label, x + 1, y - 23);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x, y - 24);
+  }
+  ctx.restore();
+}
+
+function drawPreviewHitboxes(
+  ctx: CanvasRenderingContext2D,
+  pose: WorldPose,
+  m: {
+    x: number;
+    y: number;
+    action: FighterAction;
+    isAttackGlow?: boolean;
+    knockdownPhase?: string;
+    showKickTrail?: boolean;
+    showWeaponTrail?: boolean;
+  },
+  isDummy: boolean,
+) {
+  ctx.save();
+  const isLow =
+    m.action === 'crouch' ||
+    m.action === 'kick_sweep' ||
+    m.action === 'kick_handstand_sweep' ||
+    m.action === 'wakeup_roll';
+  const isDown = m.action === 'knockdown' && m.knockdownPhase === 'down';
+
+  // Blue body hurtbox
+  const bw = isDown ? 86 : 44;
+  const bh = isDown ? 26 : isLow ? 78 : 114;
+  const bx = m.x - bw * 0.5;
+  const by = m.y - bh;
+  ctx.fillStyle = isDummy ? 'rgba(56, 189, 248, 0.16)' : 'rgba(59, 130, 246, 0.2)';
+  ctx.strokeStyle = isDummy ? 'rgba(125, 211, 252, 0.85)' : 'rgba(96, 165, 250, 0.9)';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.strokeRect(bx, by, bw, bh);
+
+  // Yellow head-hit zone
+  if (!isDown) {
+    const hs = 28;
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(pose.head.x - hs * 0.5, pose.head.y - hs * 0.5, hs, hs);
+    ctx.strokeRect(pose.head.x - hs * 0.5, pose.head.y - hs * 0.5, hs, hs);
+  }
+
+  // Red active attack hitbox
+  const isAttacking =
+    m.isAttackGlow &&
+    m.action !== 'idle' &&
+    m.action !== 'block' &&
+    m.action !== 'hitstun' &&
+    m.action !== 'knockdown';
+  if (isAttacking) {
+    const isKick =
+      m.action.startsWith('kick_') || m.action === 'wakeup_kick' || m.showKickTrail;
+    const tip = isKick ? pose.frontFoot : pose.weaponTip;
+    const origin = isKick ? pose.frontKnee : pose.frontHand;
+    const minX = Math.min(origin.x, tip.x) - 10;
+    const maxX = Math.max(origin.x, tip.x) + 10;
+    const minY = Math.min(origin.y, tip.y) - 10;
+    const maxY = Math.max(origin.y, tip.y) + 10;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.3)';
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(minX, minY, Math.max(24, maxX - minX), Math.max(20, maxY - minY));
+    ctx.strokeRect(minX, minY, Math.max(24, maxX - minX), Math.max(20, maxY - minY));
+  }
+  ctx.restore();
+}
+
+function computePreviewDummy(
+  style: ElementStyle,
+  previewId: MovePreviewId,
+  elapsed: number,
+  baseX: number,
+  floorY: number,
+  width: number,
+  m: PreviewMotionState,
+): PreviewDummyState | null {
+  const dummyStyle: ElementStyle = style === 'water' ? 'earth' : 'water';
+  const dummyBaseX = Math.min(width - 66, baseX + 108);
+  const spec = FIGHTER_SPECS[style];
+
+  // Weapon clash (mirrored simultaneous strike)
+  if (previewId === 'clash') {
+    const p2X = width * 0.62 + (baseX - 42 - m.x);
+    return {
+      style: dummyStyle,
+      x: p2X,
+      y: floorY,
+      action: m.action,
+      actionTime: m.actionTime,
+      actionDuration: m.actionDuration,
+      isAttackGlow: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {x: (m.x + p2X) * 0.5, y: floorY - 92, color: '#fef08a', ring: true, label: 'CLASH!'}
+        : undefined,
+    };
+  }
+
+  // Forward / Back Grapple Throws
+  if (previewId === 'grapple_forward' || previewId === 'grapple_back') {
+    const dir: GrappleDir = previewId === 'grapple_back' ? 'back' : 'forward';
+    const clinchX = m.x + 48;
+    const targetX = dir === 'forward' ? m.x + 104 : Math.max(44, m.x - 98);
+    let p2X = m.x + 54;
+    let p2Y = floorY;
+    let p2Action: FighterAction = 'idle';
+    let p2Time = 0;
+    let p2Phase: GrapplePhase = 'none';
+    if (m.action === 'attack_grapple') {
+      p2Action = 'thrown';
+      p2Time = m.actionTime;
+      p2Phase = m.grapplePhase ?? 'hold';
+      if (p2Phase === 'toss') {
+        const tossP = Math.min(
+          1,
+          Math.max(
+            0,
+            (m.actionTime - GRAPPLE_SPECS.techWindow) / GRAPPLE_SPECS.tossDuration,
+          ),
+        );
+        const easeP = 1 - Math.pow(1 - tossP, 1.45);
+        p2X = clinchX + (targetX - clinchX) * easeP;
+        p2Y = floorY - Math.sin(tossP * Math.PI) * 86;
+      } else if (p2Phase === 'hold') {
+        p2X = clinchX;
+      } else {
+        p2X = targetX;
+      }
+    }
+    const slammed =
+      m.action === 'attack_grapple' &&
+      m.actionTime >= GRAPPLE_SPECS.techWindow + GRAPPLE_SPECS.tossDuration;
+    return {
+      style: dummyStyle,
+      x: p2X,
+      y: p2Y,
+      action: p2Action,
+      actionTime: p2Time,
+      actionDuration: GRAPPLE_SPECS.totalDuration,
+      isBlock: m.action === 'idle',
+      grappleDir: dir,
+      grapplePhase: p2Phase,
+      impact: slammed
+        ? {x: targetX, y: floorY - 12, color: spec.accentSecondary, ring: true, label: 'SLAM!'}
+        : undefined,
+    };
+  }
+
+  // Throw Tech Escape
+  if (previewId === 'grapple_tech') {
+    const cycle = 1.45;
+    const t = elapsed % cycle;
+    const pushT = t >= 0.48 ? Math.min(1, (t - 0.48) / 0.35) : 0;
+    const p2X = baseX + 58 + Math.sin(pushT * Math.PI * 0.5) * 44;
+    return {
+      style: dummyStyle,
+      x: p2X,
+      y: floorY,
+      action: t >= 0.24 && t < 0.48 ? 'attack_grapple' : t >= 0.48 && t < 0.78 ? 'block' : 'idle',
+      actionTime: t >= 0.24 ? t - 0.24 : 0,
+      actionDuration: 0.3,
+      grappleDir: 'forward',
+      grapplePhase: t >= 0.24 && t < 0.48 ? 'hold' : 'none',
+      isBlock: t >= 0.48 && t < 0.78,
+      impact:
+        t >= 0.45 && t <= 0.68
+          ? {x: (m.x + p2X) * 0.5, y: floorY - 88, color: '#38bdf8', ring: true, label: 'THROW TECH!'}
+          : undefined,
+    };
+  }
+
+  // Standing Guard (dummy attacks high/mid)
+  if (previewId === 'block') {
+    const cycle = 1.25;
+    const t = elapsed % cycle;
+    const inAtk = t >= 0.16 && t <= 0.72;
+    const hit = t >= 0.38 && t <= 0.54;
+    return {
+      style: dummyStyle,
+      x: baseX + 86 - (inAtk ? 12 : 0),
+      y: floorY,
+      action: inAtk ? 'attack_light' : 'idle',
+      actionTime: inAtk ? t - 0.16 : 0,
+      actionDuration: 0.56,
+      isAttackGlow: hit,
+      impact: hit
+        ? {x: m.x + 26, y: floorY - 92, color: '#60a5fa', ring: true, label: 'GUARD'}
+        : undefined,
+    };
+  }
+
+  // Crouch Guard (dummy attacks with Low Sweep)
+  if (previewId === 'crouch_block') {
+    const cycle = 1.25;
+    const t = elapsed % cycle;
+    const inAtk = t >= 0.22 && t <= 0.78;
+    const hit = t >= 0.42 && t <= 0.58;
+    return {
+      style: dummyStyle,
+      x: baseX + 82 - (inAtk ? 10 : 0),
+      y: floorY,
+      action: inAtk ? 'kick_sweep' : 'idle',
+      actionTime: inAtk ? t - 0.22 : 0,
+      actionDuration: 0.56,
+      isAttackGlow: hit,
+      impact: hit
+        ? {x: m.x + 24, y: floorY - 26, color: '#38bdf8', ring: true, label: 'LOW GUARD'}
+        : undefined,
+    };
+  }
+
+  // Perfect Parry
+  if (previewId === 'parry') {
+    const cycle = 1.3;
+    const t = elapsed % cycle;
+    const inAtk = t >= 0.16 && t <= 0.48;
+    const stunned = t > 0.48 && t <= 0.92;
+    const push = stunned ? Math.min(1, (t - 0.48) / 0.25) * 28 : 0;
+    return {
+      style: dummyStyle,
+      x: baseX + 86 + push,
+      y: floorY,
+      action: inAtk ? 'attack_heavy' : stunned ? 'hitstun' : 'idle',
+      actionTime: inAtk ? t - 0.16 : stunned ? t - 0.48 : 0,
+      actionDuration: 0.4,
+      isAttackGlow: inAtk && t >= 0.36,
+      isHitFlash: t >= 0.42 && t <= 0.58,
+      impact:
+        t >= 0.42 && t <= 0.66
+          ? {x: m.x + 28, y: floorY - 94, color: '#facc15', ring: true, label: 'PERFECT PARRY!'}
+          : undefined,
+    };
+  }
+
+  // Ducking & Dodge (dummy swings and whiffs)
+  if (previewId === 'crouch' || previewId === 'dodge') {
+    const cycle = 1.2;
+    const t = elapsed % cycle;
+    const inAtk = t >= 0.2 && t <= 0.72;
+    const active = t >= 0.38 && t <= 0.54;
+    return {
+      style: dummyStyle,
+      x: baseX + 92,
+      y: floorY,
+      action: inAtk ? 'attack_light' : 'idle',
+      actionTime: inAtk ? t - 0.2 : 0,
+      actionDuration: 0.52,
+      isAttackGlow: active,
+      impact:
+        active && (m.action === 'crouch' || m.action === 'dodge')
+          ? {
+              x: m.x + 12,
+              y: previewId === 'crouch' ? floorY - 142 : floorY - 88,
+              color: '#34d399',
+              label: previewId === 'crouch' ? 'DUCKED!' : 'EVADE!',
+            }
+          : undefined,
+    };
+  }
+
+  // Disarmed (weapon pops spinning out on loop start, dummy takes punches)
+  if (previewId === 'disarmed') {
+    const p = m.loopProgress;
+    const hit = m.isAttackGlow;
+    const dropT = Math.min(1, p / 0.36);
+    const showDrop = p < 0.36;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 18 + (hit ? 10 : 0),
+      y: floorY,
+      action: hit ? 'hitstun' : 'idle',
+      actionTime: hit ? 0.08 : 0,
+      actionDuration: 0.24,
+      isHitFlash: hit,
+      droppedWeapon: showDrop
+        ? {
+            x: baseX - 16 - dropT * 46,
+            y: floorY - 76 - Math.sin(dropT * Math.PI) * 52 + dropT * 62,
+            angle: dropT * Math.PI * 3.5,
+          }
+        : undefined,
+      impact: showDrop && dropT < 0.45
+        ? {x: baseX - 12, y: floorY - 96, color: '#fb7185', ring: true, label: 'DISARM!'}
+        : hit
+          ? {x: dummyBaseX - 30, y: floorY - 92, color: spec.accentSecondary}
+          : undefined,
+    };
+  }
+
+  // Signature Skills: attacking dummy triggers counter/shield for Fire, Ice, Earth!
+  if (previewId === 'skill') {
+    if (style === 'fire' || style === 'ice' || style === 'earth') {
+      const cycle = 1.65;
+      const t = elapsed % cycle;
+      const dummySwings = t >= 0.22 && t < 0.62;
+      const countered = t >= 0.62 && t < 1.18;
+      const push = countered ? Math.sin(Math.min(1, (t - 0.62) / 0.32) * Math.PI * 0.5) * 48 : 0;
+      const label =
+        style === 'fire'
+          ? 'COUNTER!'
+          : style === 'ice'
+            ? 'REFLECT!'
+            : 'ARMOR!';
+      const sparkColor =
+        style === 'fire'
+          ? '#fb923c'
+          : style === 'ice'
+            ? '#38bdf8'
+            : '#facc15';
+      return {
+        style: dummyStyle,
+        x: baseX + 84 - (dummySwings ? 14 : 0) + push,
+        y: floorY,
+        action: dummySwings ? 'attack_light' : countered ? 'hitstun' : 'idle',
+        actionTime: dummySwings ? t - 0.22 : countered ? t - 0.62 : 0,
+        actionDuration: 0.42,
+        isAttackGlow: dummySwings && t >= 0.45,
+        isHitFlash: t >= 0.6 && t <= 0.82,
+        chilled: style === 'ice' && countered,
+        impact:
+          t >= 0.58 && t <= 0.86
+            ? {x: baseX + 46, y: floorY - 92, color: sparkColor, ring: true, label}
+            : undefined,
+      };
+    }
+    const reacted = m.isAttackGlow || m.isSolarFlareFlash;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX + (reacted ? 22 : 0),
+      y: floorY,
+      action: reacted ? 'hitstun' : 'idle',
+      actionTime: reacted ? 0.12 : 0,
+      actionDuration: 0.32,
+      isHitFlash: reacted,
+      impact: reacted
+        ? {
+            x: dummyBaseX - 8,
+            y: floorY - 94,
+            color: spec.accentSecondary,
+            ring: true,
+            label: style === 'light' ? 'BLIND!' : undefined,
+          }
+        : undefined,
+    };
+  }
+
+  // Elemental Surge (frozen during 0.95s Super-Freeze, then blasted back!)
+  if (previewId === 'surge') {
+    if (m.superFreezeProgress !== undefined) {
+      return {
+        style: dummyStyle,
+        x: dummyBaseX + 10,
+        y: floorY,
+        action: 'block',
+        actionTime: 0,
+        actionDuration: 0,
+        isBlock: true,
+      };
+    }
+    const hitActive = m.action === 'surge' && m.actionTime >= spec.surge.windup;
+    const hitP = hitActive
+      ? Math.min(1, (m.actionTime - spec.surge.windup) / Math.max(0.24, spec.surge.active + 0.18))
+      : 0;
+    const isDown = hitP > 0.52;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX + 10 + hitP * 44,
+      y: hitActive && !isDown ? floorY - Math.sin(hitP * 2 * Math.PI) * 28 : floorY,
+      action: hitActive ? (isDown ? 'knockdown' : 'hitstun') : 'idle',
+      actionTime: hitActive ? hitP * 0.45 : 0,
+      actionDuration: 0.45,
+      knockdownPhase: isDown ? 'down' : 'none',
+      isHitFlash: hitActive && hitP < 0.45,
+      chilled: style === 'ice' && hitActive,
+      impact:
+        hitActive && hitP >= 0.08 && hitP <= 0.55
+          ? {
+              x: dummyBaseX + 4 + hitP * 28,
+              y: floorY - 82,
+              color: spec.accentSecondary,
+              ring: true,
+              label: 'GUARD BREAK!',
+            }
+          : undefined,
+    };
+  }
+
+  // Wakeups
+  if (
+    previewId === 'wakeup' ||
+    previewId === 'wakeup_stand' ||
+    previewId === 'wakeup_roll' ||
+    previewId === 'wakeup_kick'
+  ) {
+    const kickHit = m.action === 'wakeup_kick' && m.isAttackGlow;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 24 + (kickHit ? 28 : 0),
+      y: floorY,
+      action: kickHit ? 'hitstun' : 'idle',
+      actionTime: kickHit ? 0.1 : 0,
+      actionDuration: 0.28,
+      isHitFlash: kickHit,
+      impact: kickHit
+        ? {x: dummyBaseX - 30, y: floorY - 56, color: '#fbbf24', label: 'REVERSAL!'}
+        : undefined,
+    };
+  }
+
+  // Iron Will poise showcase (dummy pokes during windup and gets absorbed)
+  if (previewId === 'enchant_iron_will') {
+    const poke = m.isIronWillFlash && !m.isAttackGlow;
+    const smashed = m.isAttackGlow;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 18 + (smashed ? 30 : poke ? -14 : 0),
+      y: floorY,
+      action: smashed ? 'hitstun' : poke ? 'attack_light' : 'idle',
+      actionTime: 0.1,
+      actionDuration: 0.28,
+      isAttackGlow: poke,
+      isHitFlash: smashed,
+      impact: poke
+        ? {x: m.x + 18, y: floorY - 88, color: '#94a3b8', ring: true, label: 'POISE!'}
+        : smashed
+          ? {x: dummyBaseX - 12, y: floorY - 92, color: '#facc15', ring: true, label: 'CRUSH!'}
+          : undefined,
+    };
+  }
+
+  // Up Heavy Launcher (high launch arc)
+  if (previewId === 'heavy_up') {
+    const lp = m.loopProgress;
+    const launched = lp >= m.windupRatio && lp <= Math.min(0.92, m.activeRatio + 0.42);
+    const arcP = launched
+      ? (lp - m.windupRatio) / Math.max(0.15, Math.min(0.92, m.activeRatio + 0.42) - m.windupRatio)
+      : 0;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 10 + arcP * 26,
+      y: floorY - Math.sin(arcP * Math.PI) * 84,
+      action: launched ? 'hitstun' : 'idle',
+      actionTime: arcP * 0.4,
+      actionDuration: 0.4,
+      isHitFlash: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {x: dummyBaseX - 16, y: floorY - 108, color: '#facc15', ring: true, label: 'LAUNCH!'}
+        : undefined,
+    };
+  }
+
+  // Hard Sweep Knockdowns
+  if (
+    previewId === 'kick_sweep' ||
+    previewId === 'kick_handstand_sweep' ||
+    previewId === 'heavy_down'
+  ) {
+    const lp = m.loopProgress;
+    const tripped = lp >= m.windupRatio && lp <= 0.9;
+    const tripP = tripped ? (lp - m.windupRatio) / Math.max(0.1, 0.9 - m.windupRatio) : 0;
+    const phase: 'none' | 'trip' | 'down' | 'getup' = !tripped
+      ? 'none'
+      : tripP < 0.34
+        ? 'trip'
+        : tripP < 0.78
+          ? 'down'
+          : 'getup';
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 12 + (tripped ? Math.min(1, tripP * 2) * 20 : 0),
+      y: phase === 'trip' ? floorY - Math.sin((tripP / 0.34) * Math.PI) * 24 : floorY,
+      action: tripped ? 'knockdown' : 'idle',
+      actionTime: tripP * 0.45,
+      actionDuration: 0.45,
+      knockdownPhase: phase,
+      isHitFlash: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {x: dummyBaseX - 18, y: floorY - 22, color: '#f97316', ring: true, label: 'SWEEP!'}
+        : undefined,
+    };
+  }
+
+  // Knee Strike (Crumple Stagger)
+  if (previewId === 'kick_knee') {
+    const stunned = m.loopProgress >= m.windupRatio && m.loopProgress <= 0.84;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 28 + (stunned ? 6 : 0),
+      y: floorY,
+      action: stunned ? 'hitstun' : 'idle',
+      actionTime: stunned ? 0.16 : 0,
+      actionDuration: 0.36,
+      isHitFlash: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {x: dummyBaseX - 32, y: floorY - 76, color: '#fbbf24', label: 'CRUMPLE!'}
+        : undefined,
+    };
+  }
+
+  // Dynamic Cancel Launcher Juggle
+  if (previewId === 'dynamic_cancel_launcher') {
+    const phase = m.phaseTag;
+    const inAir = phase === 'hit2' || phase === 'jump' || phase === 'hit3';
+    const yOff =
+      phase === 'hit2'
+        ? -38
+        : phase === 'jump'
+          ? -78
+          : phase === 'hit3'
+            ? -48
+            : 0;
+    const xOff =
+      phase === 'hit1' ? 4 : phase === 'hit2' ? 14 : phase === 'jump' ? 20 : phase === 'hit3' ? 38 : 0;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 20 + xOff,
+      y: floorY + yOff,
+      action: inAir || phase === 'hit1' ? 'hitstun' : 'idle',
+      actionTime: 0.14,
+      actionDuration: 0.34,
+      isHitFlash: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {
+            x: dummyBaseX - 24 + xOff,
+            y: floorY - 82 + yOff,
+            color: phase === 'hit3' ? '#facc15' : spec.accentSecondary,
+            ring: phase === 'hit3',
+            label: phase === 'hit2' ? 'LAUNCH!' : phase === 'hit3' ? 'AIR JUGGLE!' : undefined,
+          }
+        : undefined,
+    };
+  }
+
+  // Dynamic Cancel Sweep Chain
+  if (previewId === 'dynamic_cancel_sweep') {
+    const phase = m.phaseTag;
+    const floored = phase === 'hit2' || phase === 'hit3';
+    return {
+      style: dummyStyle,
+      x: dummyBaseX - 18 + (phase === 'hit2' ? 16 : phase === 'hit3' ? 32 : 0),
+      y: floorY,
+      action: floored ? 'knockdown' : phase === 'hit1' ? 'hitstun' : 'idle',
+      actionTime: 0.18,
+      actionDuration: 0.36,
+      knockdownPhase: phase === 'hit2' ? 'trip' : phase === 'hit3' ? 'down' : 'none',
+      isHitFlash: m.isAttackGlow,
+      impact: m.isAttackGlow
+        ? {
+            x: dummyBaseX - 18 + (phase === 'hit3' ? 24 : 0),
+            y: floored ? floorY - 26 : floorY - 88,
+            color: spec.accentSecondary,
+            ring: phase === 'hit3',
+            label: phase === 'hit3' ? 'DYNAMIC!' : undefined,
+          }
+        : undefined,
+    };
+  }
+
+  // Throw projectile hit reaction
+  if (previewId === 'throw') {
+    const atk = THROW_SPECS[style];
+    const dur = atk.windup + atk.active + atk.recovery;
+    const cycle = dur + 0.65;
+    const t = elapsed % cycle;
+    const flyT = t - atk.windup;
+    const projX = m.x + 34 + flyT * 360;
+    const hit = t >= atk.windup && projX >= dummyBaseX - 14 && projX <= dummyBaseX + 95;
+    return {
+      style: dummyStyle,
+      x: dummyBaseX + 12 + (hit ? 14 : 0),
+      y: floorY,
+      action: hit ? 'hitstun' : 'idle',
+      actionTime: hit ? 0.1 : 0,
+      actionDuration: 0.24,
+      isHitFlash: hit && projX < dummyBaseX + 34,
+      impact:
+        hit && projX < dummyBaseX + 34
+          ? {x: dummyBaseX + 2, y: floorY - 96, color: spec.accentSecondary}
+          : undefined,
+    };
+  }
+
+  // Default reactive sparring dummy for all other strikes, combos & kicks
+  const isHeavy =
+    previewId === 'heavy' ||
+    previewId === 'heavy_forward' ||
+    previewId === 'heavy_air' ||
+    previewId === 'dir_heavies' ||
+    previewId === 'enchant_lifesteal';
+  const hitNow = m.isAttackGlow;
+  const recentRecoil =
+    m.action !== 'idle' &&
+    m.actionTime >= m.actionDuration * 0.35 &&
+    m.actionTime <= m.actionDuration * 0.92;
+  const kb = isHeavy ? (recentRecoil ? 26 : 0) : recentRecoil ? 12 : 0;
+  const sparkY =
+    previewId === 'light_down'
+      ? floorY - 30
+      : previewId === 'light_up' || previewId === 'kick_jump' || previewId === 'kick_wall_jump'
+        ? floorY - 118
+        : floorY - 90;
+
+  return {
+    style: dummyStyle,
+    x: dummyBaseX - (previewId === 'kick_wall_jump' ? 6 : 12) + kb,
+    y: floorY,
+    action: hitNow || recentRecoil ? 'hitstun' : 'idle',
+    actionTime: hitNow ? 0.08 : 0.16,
+    actionDuration: 0.3,
+    isHitFlash: hitNow,
+    impact: hitNow
+      ? {
+          x: dummyBaseX - 18 + kb * 0.5,
+          y: sparkY,
+          color: isHeavy ? '#facc15' : spec.accentSecondary,
+          ring: isHeavy || m.comboStep === 3,
+          label: isHeavy ? 'CRIT!' : previewId === 'dynamic_cancel' && m.action === 'attack_heavy' ? 'DYNAMIC!' : undefined,
+        }
+      : undefined,
+  };
 }
 
 export function renderMovePreview(
@@ -5198,18 +7517,19 @@ export function renderMovePreview(
   elapsed: number,
   width: number,
   height: number,
+  options?: MovePreviewOptions,
 ) {
   ctx.clearRect(0, 0, width, height);
   const spec = FIGHTER_SPECS[style];
 
   // Dark dojo backdrop + subtle elemental radial glow
   const bg = ctx.createRadialGradient(
-    width * 0.45,
+    width * 0.46,
     height * 0.56,
     14,
-    width * 0.45,
+    width * 0.46,
     height * 0.56,
-    width * 0.68,
+    width * 0.72,
   );
   if (style === 'fire') {
     bg.addColorStop(0, 'rgba(255, 95, 32, 0.3)');
@@ -5247,21 +7567,113 @@ export function renderMovePreview(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  const floorY = height - 30;
-  const baseX = width * 0.39;
+  // Subtle shoji dojo framing bars (crisp, zero blur)
+  ctx.fillStyle = 'rgba(255, 220, 175, 0.035)';
+  ctx.fillRect(width * 0.22, 0, 1, height - 28);
+  ctx.fillRect(width * 0.5, 0, 1, height - 28);
+  ctx.fillRect(width * 0.78, 0, 1, height - 28);
+
+  const floorY = height - 28;
+  const baseX = width * 0.36;
 
   // Floor horizon & sheen
-  ctx.fillStyle = 'rgba(255, 195, 120, 0.22)';
-  ctx.fillRect(20, floorY, width - 40, 1.5);
-  ctx.fillStyle = 'rgba(12, 6, 10, 0.6)';
-  ctx.fillRect(20, floorY + 1.5, width - 40, height - floorY);
+  ctx.fillStyle = 'rgba(255, 195, 120, 0.24)';
+  ctx.fillRect(14, floorY, width - 28, 1.5);
+  ctx.fillStyle = 'rgba(10, 5, 9, 0.68)';
+  ctx.fillRect(14, floorY + 1.5, width - 28, height - floorY);
 
-  const m = getPreviewMotion(style, previewId, elapsed, baseX, floorY);
+  const rawM = getPreviewMotion(style, previewId, elapsed, baseX, floorY);
+  const m: PreviewMotionState = options?.unarmed
+    ? {...rawM, isDisarmed: true}
+    : rawM;
 
-  // Contact shadow
+  // 0.95s Super-Freeze dark cut-in overlay for Elemental Surge
+  if (m.superFreezeProgress !== undefined) {
+    const fp = m.superFreezeProgress;
+    ctx.save();
+    ctx.fillStyle = `rgba(4, 2, 8, ${0.72 * Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5)})`;
+    ctx.fillRect(0, 0, width, height);
+
+    // Dramatic diagonal speed lines converging on fighter
+    ctx.strokeStyle = spec.accentPrimary;
+    ctx.globalAlpha = 0.28 + Math.sin(fp * Math.PI) * 0.35;
+    ctx.lineWidth = 1.5;
+    const cx = m.x;
+    const cy = floorY - 82;
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + fp * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * (42 + (1 - fp) * 28), cy + Math.sin(ang) * (42 + (1 - fp) * 28));
+      ctx.lineTo(cx + Math.cos(ang) * 240, cy + Math.sin(ang) * 240);
+      ctx.stroke();
+    }
+
+    // Crisp cut-in flash band
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = 'rgba(10, 6, 14, 0.85)';
+    ctx.fillRect(0, floorY - 126, width, 26);
+    ctx.fillStyle = spec.accentSecondary;
+    ctx.fillRect(0, floorY - 126, width, 1.5);
+    ctx.fillRect(0, floorY - 101.5, width, 1.5);
+    ctx.font = '900 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = spec.accentSecondary;
+    ctx.fillText(
+      `SURGE FREEZE · ${SURGE_CALLOUTS[style] ?? spec.surgeName.toUpperCase()}`,
+      width * 0.5 + (1 - Math.min(1, fp * 4)) * 30,
+      floorY - 113,
+    );
+    ctx.restore();
+  }
+
+  // Glowing Dojo Wall Pillar prop for Arena Wall-Jump Flying Kick
+  if (m.showWallProp) {
+    const wallX = 24;
+    ctx.save();
+    ctx.fillStyle = '#140c16';
+    ctx.fillRect(wallX - 16, 12, 18, floorY - 12);
+    ctx.fillStyle = spec.accentPrimary;
+    ctx.fillRect(wallX + 1, 12, 2.5, floorY - 12);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.fillRect(wallX + 2.5, 18, 1, floorY - 24);
+    // Wall dust burst right after kicking off
+    if (m.action === 'kick_wall_jump' && m.actionTime < 0.24) {
+      const dp = m.actionTime / 0.24;
+      ctx.globalAlpha = Math.max(0, 1 - dp) * 0.78;
+      ctx.fillStyle = '#e7e5e4';
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.arc(
+          wallX + 8 + dp * 26,
+          floorY - 72 + i * (8 + dp * 10),
+          4 + dp * 6,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Reactive sparring dummy state
+  const dummy = computePreviewDummy(style, previewId, elapsed, baseX, floorY, width, m);
+
+  // Dummy contact shadow
+  if (dummy) {
+    const dLift = Math.max(0, floorY - dummy.y);
+    const dScale = Math.max(0.42, 1 - dLift / 220);
+    ctx.fillStyle = `rgba(4, 2, 4, ${0.46 * dScale})`;
+    ctx.beginPath();
+    ctx.ellipse(dummy.x, floorY + 3, 30 * dScale, 6 * dScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Attacker contact shadow
   const lift = Math.max(0, floorY - m.y);
   const shadowScale = Math.max(0.45, 1 - lift / 220);
-  ctx.fillStyle = `rgba(4, 2, 4, ${0.58 * shadowScale})`;
+  ctx.fillStyle = `rgba(4, 2, 4, ${0.6 * shadowScale})`;
   ctx.beginPath();
   ctx.ellipse(m.x, floorY + 3, 34 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -5282,9 +7694,16 @@ export function renderMovePreview(
       drawFighterSilhouette(ctx, style, ghostPose, 1, elapsed, {
         alpha: 0.42 - i * 0.1,
         tint: '#1d1526',
+        isDisarmed: m.isDisarmed,
       });
     }
-  } else if (previewId === 'surge' && style === 'fire' && m.action === 'surge' && m.actionTime > spec.surge.windup) {
+  } else if (
+    previewId === 'surge' &&
+    style === 'fire' &&
+    m.superFreezeProgress === undefined &&
+    m.action === 'surge' &&
+    m.actionTime > spec.surge.windup
+  ) {
     for (let i = 1; i <= 3; i++) {
       const ghostPose = solveWorldPose(
         m.x - i * 26,
@@ -5299,7 +7718,53 @@ export function renderMovePreview(
       drawFighterSilhouette(ctx, style, ghostPose, 1, elapsed, {
         alpha: 0.48 - i * 0.12,
         tint: spec.accentPrimary,
+        isDisarmed: m.isDisarmed,
       });
+    }
+  }
+
+  // Draw dummy silhouette behind attacker
+  let dummyPose: WorldPose | null = null;
+  if (dummy) {
+    dummyPose = solveWorldPose(
+      dummy.x,
+      dummy.y,
+      -1,
+      dummy.style,
+      dummy.action,
+      dummy.actionTime,
+      dummy.actionDuration,
+      elapsed,
+      1,
+      false,
+      dummy.attackVariant ?? 'neutral',
+      dummy.grappleDir ?? 'forward',
+      dummy.grapplePhase ?? 'none',
+      dummy.knockdownPhase ?? 'none',
+      1,
+    );
+    drawFighterSilhouette(ctx, dummy.style, dummyPose, -1, elapsed, {
+      alpha: dummy.isHitFlash ? 0.92 : 0.72,
+      tint: dummy.isHitFlash
+        ? '#fca5a5'
+        : dummy.chilled
+          ? '#38bdf8'
+          : '#1e2433',
+      isBlock: dummy.isBlock,
+      isAttackGlow: dummy.isAttackGlow,
+      action: dummy.action,
+    });
+    if (dummy.droppedWeapon) {
+      ctx.save();
+      ctx.translate(dummy.droppedWeapon.x, dummy.droppedWeapon.y);
+      ctx.rotate(dummy.droppedWeapon.angle);
+      ctx.strokeStyle = spec.accentSecondary;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(22, 0);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -5310,8 +7775,9 @@ export function renderMovePreview(
     const offhandPts: TrailPoint[] = [];
     const kickPts: TrailPoint[] = [];
     for (let i = samples; i >= 0; i--) {
-      const sampleElapsed = elapsed - i * 0.016;
+      const sampleElapsed = Math.max(0, elapsed - i * 0.016);
       const sm = getPreviewMotion(style, previewId, sampleElapsed, baseX, floorY);
+      const smDisarmed = options?.unarmed ? true : sm.isDisarmed;
       const sp = solveWorldPose(
         sm.x,
         sm.y,
@@ -5322,7 +7788,7 @@ export function renderMovePreview(
         sm.actionDuration,
         sampleElapsed,
         sm.comboStep,
-        sm.isDisarmed,
+        smDisarmed,
         sm.attackVariant ?? 'neutral',
         sm.grappleDir ?? 'forward',
         sm.grapplePhase ?? 'none',
@@ -5334,11 +7800,11 @@ export function renderMovePreview(
         trailPts.push({
           x1: sp.frontHand.x,
           y1: sp.frontHand.y,
-          x2: sp.weaponTip.x,
-          y2: sp.weaponTip.y,
+          x2: smDisarmed ? sp.frontHand.x + 14 : sp.weaponTip.x,
+          y2: smDisarmed ? sp.frontHand.y - 4 : sp.weaponTip.y,
           alpha,
         });
-        if (style === 'wind' || style === 'ice') {
+        if (!smDisarmed && (style === 'wind' || style === 'ice')) {
           offhandPts.push({
             x1: sp.backHand.x,
             y1: sp.backHand.y,
@@ -5382,128 +7848,24 @@ export function renderMovePreview(
     m.knockdownRollDir ?? 1,
   );
 
-  // Special preview overlays: Weapon Clash partner & spark burst
-  if (previewId === 'clash') {
-    const p2X = width * 0.61 + (baseX - 42 - m.x);
-    const p2Pose = solveWorldPose(
-      p2X,
-      floorY,
-      -1,
-      'water',
-      m.action,
-      m.actionTime,
-      m.actionDuration,
-      elapsed,
-      1,
-      false,
-    );
-    drawFighterSilhouette(ctx, 'water', p2Pose, -1, elapsed, {
-      isAttackGlow: m.isAttackGlow,
-      action: m.action,
-    });
-    if (m.isAttackGlow) {
-      const cx = (pose.weaponTip.x + p2Pose.weaponTip.x) * 0.5;
-      const cy = (pose.weaponTip.y + p2Pose.weaponTip.y) * 0.5;
-      ctx.save();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2.6;
-      for (let i = 0; i < 8; i++) {
-        const ang = (i * Math.PI) / 4 + elapsed * 4;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(ang) * 6, cy + Math.sin(ang) * 6);
-        ctx.lineTo(cx + Math.cos(ang) * 24, cy + Math.sin(ang) * 24);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-
-  // Special preview overlays: Grapple Dummy Partner & Floor Slam Ring
-  if (previewId === 'grapple_forward' || previewId === 'grapple_back') {
-    const partnerStyle: ElementStyle = style === 'water' ? 'fire' : 'water';
-    const dir: GrappleDir = previewId === 'grapple_back' ? 'back' : 'forward';
-    const clinchX = m.x + 48;
-    const targetX = dir === 'forward' ? m.x + 102 : m.x - 102;
-    let p2X = clinchX;
-    let p2Y = floorY;
-    let p2Action: FighterAction = 'idle';
-    let p2Time = 0;
-    let p2Phase: GrapplePhase = 'none';
-    if (m.action === 'attack_grapple') {
-      p2Action = 'thrown';
-      p2Time = m.actionTime;
-      p2Phase = m.grapplePhase ?? 'hold';
-      if (p2Phase === 'toss') {
-        const tossP = Math.min(
-          1,
-          Math.max(
-            0,
-            (m.actionTime - GRAPPLE_SPECS.techWindow) / GRAPPLE_SPECS.tossDuration,
-          ),
-        );
-        const easeP = 1 - Math.pow(1 - tossP, 1.45);
-        p2X = clinchX + (targetX - clinchX) * easeP;
-        p2Y = floorY - Math.sin(tossP * Math.PI) * 86;
-      }
-    } else {
-      p2X = m.x + 54;
-    }
-    const p2Pose = solveWorldPose(
-      p2X,
-      p2Y,
-      -1,
-      partnerStyle,
-      p2Action,
-      p2Time,
-      GRAPPLE_SPECS.totalDuration,
-      elapsed,
-      1,
-      false,
-      'neutral',
-      dir,
-      p2Phase,
-    );
-    drawFighterSilhouette(ctx, partnerStyle, p2Pose, -1, elapsed, {
-      action: p2Action,
-      isBlock: m.action === 'idle',
-    });
-
-    if (
-      m.action === 'attack_grapple' &&
-      m.actionTime >= GRAPPLE_SPECS.techWindow + GRAPPLE_SPECS.tossDuration
-    ) {
-      const impactP = Math.min(
-        1,
-        (m.actionTime - (GRAPPLE_SPECS.techWindow + GRAPPLE_SPECS.tossDuration)) /
-          0.18,
-      );
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - impactP);
-      ctx.strokeStyle = spec.accentSecondary;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.ellipse(targetX, floorY, 16 + impactP * 38, 6 + impactP * 10, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // Floor slam burst ring on Air + Heavy Dive Slam in Directional Heavies preview
+  // Floor slam burst ring on Air + Heavy Dive Slam
   if (
-    previewId === 'dir_heavies' &&
+    (previewId === 'dir_heavies' || previewId === 'heavy_air') &&
     m.attackVariant === 'air' &&
     m.action === 'attack_heavy' &&
-    m.y >= floorY - 2
+    m.y >= floorY - 2 &&
+    m.actionTime >= m.actionDuration * 0.55
   ) {
     ctx.save();
     ctx.strokeStyle = spec.accentSecondary;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.ellipse(m.x, floorY, 34, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(m.x, floorY, 38, 10, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
+  // Draw primary fighter silhouette
   drawFighterSilhouette(ctx, style, pose, 1, elapsed, {
     alpha:
       m.action === 'dodge' || m.action === 'wakeup_roll'
@@ -5524,9 +7886,12 @@ export function renderMovePreview(
     action: m.action,
   });
 
-  // Floor dust burst on sweep floor slam in Wakeup Recovery preview
+  // Floor dust burst on sweep floor slam in Wakeup previews
   if (
-    previewId === 'wakeup' &&
+    (previewId === 'wakeup' ||
+      previewId === 'wakeup_stand' ||
+      previewId === 'wakeup_roll' ||
+      previewId === 'wakeup_kick') &&
     m.action === 'knockdown' &&
     m.knockdownPhase === 'down' &&
     m.actionTime < 0.28
@@ -5549,11 +7914,18 @@ export function renderMovePreview(
     ctx.restore();
   }
 
-  // Preview extras for Signature Skills (Tidal Blink mist cloud & Gale Vault vortex rings)
+  // Preview extras for Signature Skills (Tidal Blink mist & Gale Vault rings)
   if (previewId === 'skill') {
-    if (style === 'water' && (elapsed % 1.65) >= 0.45) {
+    if (style === 'water' && elapsed % 1.65 >= 0.45) {
       ctx.save();
-      const grad = ctx.createRadialGradient(baseX - 38, floorY - 22, 6, baseX - 38, floorY - 22, 54);
+      const grad = ctx.createRadialGradient(
+        baseX - 38,
+        floorY - 22,
+        6,
+        baseX - 38,
+        floorY - 22,
+        54,
+      );
       grad.addColorStop(0, 'rgba(103, 232, 249, 0.42)');
       grad.addColorStop(1, 'rgba(6, 182, 212, 0)');
       ctx.fillStyle = grad;
@@ -5574,7 +7946,7 @@ export function renderMovePreview(
     }
   }
 
-  // Ducking Head-Hit visual guide (shows high slash trajectory passing above crouching head)
+  // Ducking Head-Hit visual guide
   if (previewId === 'crouch') {
     ctx.save();
     const highSlashY = floorY - 142;
@@ -5597,8 +7969,13 @@ export function renderMovePreview(
     ctx.restore();
   }
 
-  // Elemental Surge visual effects inside preview viewport
-  if (previewId === 'surge' && m.action === 'surge' && m.actionTime >= spec.surge.windup) {
+  // Elemental Surge visual effects (after 0.95s Super-Freeze ends)
+  if (
+    previewId === 'surge' &&
+    m.superFreezeProgress === undefined &&
+    m.action === 'surge' &&
+    m.actionTime >= spec.surge.windup
+  ) {
     const surgeP = Math.min(
       1,
       (m.actionTime - spec.surge.windup) / Math.max(0.18, spec.surge.active + 0.12),
@@ -5630,7 +8007,8 @@ export function renderMovePreview(
       for (let i = 0; i <= 10; i++) {
         const pt = i / 10;
         const px = pose.frontHand.x + (tipX - pose.frontHand.x) * pt;
-        const py = yMid + Math.sin(pt * Math.PI * 3 - elapsed * 20) * 9 * Math.sin(pt * Math.PI);
+        const py =
+          yMid + Math.sin(pt * Math.PI * 3 - elapsed * 20) * 9 * Math.sin(pt * Math.PI);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
@@ -5649,11 +8027,19 @@ export function renderMovePreview(
           r % 2 === 0 ? 'rgba(236, 253, 245, 0.85)' : 'rgba(52, 211, 153, 0.8)';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(cx + Math.sin(elapsed * 16 + r) * 4, ry, rx, 5 + frac * 3, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          cx + Math.sin(elapsed * 16 + r) * 4,
+          ry,
+          rx,
+          5 + frac * 3,
+          0,
+          0,
+          Math.PI * 2,
+        );
         ctx.stroke();
       }
     } else if (style === 'lightning') {
-      const px = m.x + 92;
+      const px = m.x + 112;
       const pillarGrad = ctx.createLinearGradient(px - 28, 0, px + 28, 0);
       pillarGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
       pillarGrad.addColorStop(0.5, 'rgba(243, 232, 255, 0.92)');
@@ -5685,7 +8071,7 @@ export function renderMovePreview(
       }
     } else if (style === 'light') {
       const beamY = floorY - 82;
-      const beamW = 55 + surgeP * 155;
+      const beamW = 55 + surgeP * 165;
       const beamGrad = ctx.createLinearGradient(0, beamY - 24, 0, beamY + 24);
       beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
       beamGrad.addColorStop(0.5, 'rgba(254, 252, 232, 0.95)');
@@ -5722,7 +8108,7 @@ export function renderMovePreview(
       const flyT = t - atk.windup;
       const projX = m.x + 34 + flyT * 360;
       const projY = floorY - 96;
-      if (projX < width + 40) {
+      if (projX < (dummy ? dummy.x + 6 : width + 40)) {
         drawThrowProjectile(ctx, style, projX, projY, 1, elapsed);
       }
     }
@@ -5730,8 +8116,7 @@ export function renderMovePreview(
 
   // Rising crimson lifesteal / golden overcharge particles in enchantment preview
   if (previewId === 'enchant_lifesteal' || previewId === 'enchant_overcharge') {
-    const pColor =
-      previewId === 'enchant_lifesteal' ? '#ef4444' : '#facc15';
+    const pColor = previewId === 'enchant_lifesteal' ? '#ef4444' : '#facc15';
     ctx.save();
     ctx.fillStyle = pColor;
     for (let i = 0; i < 6; i++) {
@@ -5745,4 +8130,48 @@ export function renderMovePreview(
     }
     ctx.restore();
   }
+
+  // Reactive impact sparks & callout badge
+  if (dummy?.impact) {
+    drawPreviewImpactSpark(
+      ctx,
+      dummy.impact.x,
+      dummy.impact.y,
+      dummy.impact.color,
+      elapsed,
+      dummy.impact.ring,
+      dummy.impact.label,
+    );
+  }
+
+  // Optional crisp Hitbox / Hurtbox / Head-Hit overlay (zero shadowBlur)
+  if (options?.showHitboxes) {
+    if (dummy && dummyPose) {
+      drawPreviewHitboxes(ctx, dummyPose, dummy, true);
+    }
+    drawPreviewHitboxes(ctx, pose, m, false);
+  }
+
+  // Synchronized Live Input Strip (top-left, frame-accurate, zero React re-renders)
+  if (options?.inputDisplayMode === 'touch') {
+    const stripTokens = getPreviewKeyStripTokens(previewId);
+    const activeTokens = getActivePreviewInputs(previewId, m);
+    drawPreviewTouchStrip(ctx, stripTokens, activeTokens);
+  } else if (options?.keyLabels) {
+    const stripTokens = getPreviewKeyStripTokens(previewId);
+    const activeTokens = getActivePreviewInputs(previewId, m);
+    drawPreviewKeycapStrip(
+      ctx,
+      stripTokens,
+      activeTokens,
+      options.keyLabels,
+      options.keycapTone ?? 'amber',
+    );
+  }
+
+  // Subtle loop progress bar at bottom edge of mini-dojo
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.fillRect(14, height - 6, width - 28, 2.5);
+  ctx.fillStyle = spec.accentPrimary;
+  ctx.fillRect(14, height - 6, (width - 28) * Math.max(0, Math.min(1, m.loopProgress)), 2.5);
 }

@@ -383,3 +383,25 @@ export function saveShowAiInputDisplay(enabled: boolean): void {
   }
 }
 
+const FPS_COUNTER_STORAGE_KEY = 'shadow_elements_fps_counter_v1';
+
+export function loadShowFpsCounter(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(FPS_COUNTER_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowFpsCounter(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      FPS_COUNTER_STORAGE_KEY,
+      enabled ? 'on' : 'off',
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+}

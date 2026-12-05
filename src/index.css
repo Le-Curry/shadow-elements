@@ -7,9 +7,18 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html,
   body,
   #root {
+    width: 100%;
+    max-width: 100vw;
+    max-width: 100dvw;
     height: 100%;
     height: 100vh;
     height: 100dvh;
@@ -34,6 +43,9 @@
    ========================================================================== */
 
 .screen-dvh {
+  width: 100%;
+  max-width: 100vw;
+  max-width: 100dvw;
   height: 100vh;
   height: 100dvh;
   max-height: 100vh;
@@ -58,6 +70,97 @@
   touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(251, 191, 36, 0.36) rgba(12, 8, 12, 0.45);
+}
+
+/* Strict Two-Pane Movelist Cutout Architecture (zero scroll coupling) */
+.movelist-split-panes {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.movelist-cutout-pane {
+  flex-shrink: 0;
+  height: clamp(175px, 30dvh, 230px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.movelist-split-stacked > .movelist-cutout-pane {
+  height: clamp(205px, 35dvh, 275px);
+}
+
+.movelist-list-pane {
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+@media (min-width: 641px) and (min-height: 560px) {
+  .movelist-split-panes:not(.movelist-split-stacked) {
+    flex-direction: row;
+    gap: 1rem;
+  }
+
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-cutout-pane {
+    width: 44%;
+    height: 100%;
+  }
+
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-list-pane {
+    width: 56%;
+    height: 100%;
+  }
+}
+
+/* Mobile Portrait Movelist Cutout (locked 185px top cutout + scrollable move list) */
+@media (max-width: 640px) and (min-height: 560px) {
+  .movelist-split-panes {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .movelist-cutout-pane {
+    width: 100%;
+    height: 185px;
+    flex-shrink: 0;
+  }
+
+  .movelist-list-pane {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* Mobile Landscape Movelist Cutout (42% locked left cutout + 58% scrollable move list) */
+@media (max-height: 559px) {
+  .movelist-split-panes:not(.movelist-split-stacked) {
+    flex-direction: row;
+    gap: 0.65rem;
+  }
+
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-cutout-pane {
+    width: 42%;
+    height: 100%;
+    padding: 0.35rem 0.45rem;
+    gap: 0.25rem;
+  }
+
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-list-pane {
+    width: 58%;
+    height: 100%;
+    overflow-y: auto;
+  }
 }
 
 .dojo-scroll-x {
@@ -284,33 +387,225 @@
   line-height: 1;
 }
 
-/* Short mobile landscape viewport refinements */
-@media (max-height: 500px) and (orientation: landscape) {
+/* ==========================================================================
+   Mobile & Tablet Scoped Overrides (Desktop >=1025px & >=560px untouched)
+   ========================================================================== */
+
+@media (max-width: 1024px), (max-height: 559px) {
+  .safe-screen {
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .safe-header {
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .safe-footer {
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .safe-modal-backdrop {
+    padding:
+      max(0.45rem, env(safe-area-inset-top))
+      max(0.45rem, env(safe-area-inset-right))
+      max(0.45rem, env(safe-area-inset-bottom))
+      max(0.45rem, env(safe-area-inset-left));
+  }
+
+  .mobile-modal-shell {
+    width: min(96dvw, 900px);
+    max-width: 96dvw;
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hud-top-safe {
+    padding-top: max(2.65rem, calc(env(safe-area-inset-top) + 2.25rem));
+    padding-left: max(0.6rem, env(safe-area-inset-left));
+    padding-right: max(0.6rem, env(safe-area-inset-right));
+  }
+
+  .bracket-columns-grid {
+    grid-template-columns: repeat(3, 195px);
+    min-width: 625px;
+    gap: 1rem;
+  }
+}
+
+/* Narrow Mobile Portrait (max-width: 640px & min-height: 560px) */
+@media (max-width: 640px) and (min-height: 560px) {
+  .mode-select-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+  }
+
+  .mode-select-card {
+    min-height: 68px;
+    padding: 0.7rem 0.9rem;
+  }
+
+  .fighter-roster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .fighter-tile-btn {
+    padding: 0.35rem 0.25rem;
+  }
+
+  .fighter-tile-sub {
+    display: none;
+  }
+}
+
+/* Short Mobile Landscape Viewport Refinements (max-height: 559px) */
+@media (max-height: 559px) {
   .text-title-logo {
-    font-size: clamp(1.85rem, 5.2vw, 3rem);
+    font-size: clamp(1.75rem, 5vw, 2.85rem);
   }
 
   .title-stack-compact {
-    gap: 1.25rem;
+    gap: 1rem;
   }
 
   .modal-header-compact {
-    padding-top: 0.65rem;
-    padding-bottom: 0.5rem;
+    padding-top: 0.38rem;
+    padding-bottom: 0.35rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .modal-header-compact .modal-eyebrow {
+    display: none;
   }
 
   .modal-tabs-compact {
-    padding-top: 0.375rem;
-    padding-bottom: 0.375rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+    white-space: nowrap;
+  }
+
+  .modal-tabs-compact button {
+    min-height: 32px;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
   }
 
   .modal-footer-compact {
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
+    padding-top: 0.35rem;
+    padding-bottom: 0.35rem;
+  }
+
+  .modal-footer-compact button {
+    min-height: 34px;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+
+  .movelist-fighter-tabs button {
+    min-height: 30px;
+    padding: 0.2rem 0.5rem;
+  }
+
+  .movelist-fighter-tabs .fighter-tab-sub {
+    display: none;
   }
 
   .text-modal-heading {
-    font-size: clamp(1.05rem, 2.2vw, 1.35rem);
+    font-size: clamp(0.98rem, 2.1vw, 1.25rem);
+  }
+
+  .mode-select-wrap {
+    padding-top: 0.65rem;
+    padding-bottom: 0.85rem;
+    justify-content: flex-start;
+  }
+
+  .mode-select-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .mode-select-card {
+    min-height: 56px;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .fighter-loadout-main {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fighter-loadout-shell {
+    flex: 1 1 0%;
+    min-height: 0;
+    height: 100%;
+    flex-direction: row;
+    gap: 0.65rem;
+    padding: 0.45rem 0.75rem;
+    overflow: hidden;
+  }
+
+  .fighter-loadout-left {
+    width: 45%;
+    flex-shrink: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 0.2rem;
+  }
+
+  .fighter-loadout-right {
+    width: 55%;
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .fighter-roster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .fighter-tile-btn {
+    padding: 0.28rem 0.2rem;
+  }
+
+  .fighter-tile-sub {
+    display: none;
+  }
+
+  .fighter-header-compact {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+
+  .fighter-footer-compact {
+    padding-top: 0.35rem;
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+  }
+
+  .hud-top-safe {
+    padding-top: max(0.45rem, env(safe-area-inset-top));
+    padding-left: max(0.6rem, env(safe-area-inset-left));
+    padding-right: max(9.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (max-height: 559px) and (min-width: 720px) {
+  .mode-select-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -341,3 +636,539 @@
 .animate-announcer-brush {
   animation: announcerBrushIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* Hidden on Tablet & Desktop; shown inline in Fighter tab strip on phones only */
+.movelist-inline-player-toggle {
+  display: none;
+}
+
+/* ==========================================================================
+   Phone-Only UI Refinements (Tablet >=768px & >=500px and Desktop untouched)
+   ========================================================================== */
+
+@media only screen and (max-width: 767px), only screen and (max-height: 499px) {
+  /* Full-screen mobile modal containers respecting safe-area insets */
+  .safe-modal-backdrop {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+    touch-action: pan-y;
+  }
+
+  .mobile-modal-shell {
+    width: 98dvw;
+    max-width: 98dvw;
+    height: 96dvh;
+    max-height: 96dvh;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 0.75rem;
+  }
+
+  /* Restore smooth vertical touch scrolling inside all mobile scroll regions */
+  .dojo-scroll-y,
+  .settings-tab-body,
+  .movelist-list-pane,
+  .fighter-loadout-main {
+    touch-action: pan-y !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .movelist-list-pane button,
+  .settings-tab-body button,
+  .mode-select-grid button,
+  .fighter-loadout-main button {
+    touch-action: pan-y !important;
+  }
+
+  /* Horizontal swipe strips with hidden scrollbar tracks */
+  .dojo-scroll-x,
+  .modal-tabs-compact,
+  .movelist-fighter-tabs,
+  .phone-tab-strip {
+    height: auto;
+    padding: 3px 6px;
+    gap: 5px;
+    flex-shrink: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x !important;
+    white-space: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .dojo-scroll-x::-webkit-scrollbar,
+  .modal-tabs-compact::-webkit-scrollbar,
+  .movelist-fighter-tabs::-webkit-scrollbar,
+  .phone-tab-strip::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .modal-tabs-compact button,
+  .movelist-fighter-tabs button,
+  .phone-tab-strip button {
+    touch-action: pan-x !important;
+    font-size: 10.5px;
+    line-height: 1.15;
+    padding: 4px 8px;
+    min-height: 26px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .movelist-fighter-tabs {
+    padding: 2px 0;
+  }
+
+  .movelist-fighter-tabs .fighter-tab-sub {
+    display: none;
+  }
+
+  /* Combine P1/P2 toggle inline into the single Fighter selector row */
+  .movelist-desktop-switcher-bar,
+  .movelist-helper-text {
+    display: none !important;
+  }
+
+  .movelist-inline-player-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .movelist-inline-player-toggle button {
+    min-height: 24px;
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+
+  /* Slim top header & compact footer chrome */
+  .modal-header-compact {
+    padding: 4px 8px;
+    min-height: 32px;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .modal-header-compact .modal-eyebrow {
+    display: none;
+  }
+
+  .modal-header-compact > button {
+    min-width: 28px;
+    min-height: 28px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .modal-footer-compact {
+    padding: 5px 8px;
+    gap: 8px;
+  }
+
+  .settings-tab-body {
+    padding: 8px 10px 24px;
+  }
+
+  .settings-tab-body-movelist {
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .movelist-content-root,
+  .movelist-pane-root {
+    gap: 4px;
+    min-height: 0;
+  }
+
+  /* Nested flexbox containment for Movelist two-pane split */
+  .movelist-split-panes,
+  .movelist-split-panes:not(.movelist-split-stacked) {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .movelist-cutout-pane {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    padding: 3px 5px;
+    gap: 3px;
+    overflow: hidden;
+    touch-action: none;
+    border-radius: 0.55rem;
+  }
+
+  .movelist-cutout-header {
+    padding: 1px 2px;
+    gap: 4px;
+    line-height: 1.1;
+    flex-shrink: 0;
+  }
+
+  .movelist-cutout-header span {
+    font-size: 10.5px;
+    line-height: 1.15;
+  }
+
+  .movelist-cutout-badge {
+    font-size: 9.5px !important;
+    padding: 1px 5px !important;
+    white-space: nowrap;
+  }
+
+  /* Canvas stage & HTML5 canvas fill all remaining cutout height */
+  .movelist-canvas-stage {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 120px;
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    overflow: hidden;
+  }
+
+  .movelist-preview-canvas {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto !important;
+    display: block;
+    flex: 1 1 auto;
+  }
+
+  .movelist-cutout-toolbar {
+    padding: 1px 2px;
+    gap: 3px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    touch-action: pan-x !important;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .movelist-cutout-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .movelist-cutout-toolbar > div {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .movelist-cutout-toolbar button {
+    min-height: 20px;
+    padding: 2px 5px;
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    touch-action: pan-x !important;
+  }
+
+  /* Global flex & grid horizontal containment inside phone menus */
+  .mobile-modal-shell section,
+  .mobile-modal-shell article,
+  .mobile-modal-shell .grid > *,
+  .mode-select-grid > *,
+  .fighter-loadout-shell section,
+  .fighter-loadout-shell .grid > *,
+  .movelist-list-pane > *,
+  .movelist-move-card,
+  .movelist-move-card > div,
+  .replays-root > div,
+  .records-root > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Eliminate text clipping & allow clean wrapping */
+  .movelist-move-card {
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px;
+    border-radius: 0.625rem;
+  }
+
+  .movelist-move-card .phone-card-title,
+  .mode-select-card .text-mode-title,
+  .phone-wrap-text {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    line-height: 1.32;
+  }
+
+  .movelist-move-card p,
+  .movelist-move-card li,
+  .movelist-list-pane p,
+  .settings-tab-body p,
+  .mode-select-card .text-mode-sub,
+  .fighter-loadout-shell p,
+  .replays-root p,
+  .records-root p,
+  .phone-keybind-label,
+  .phone-keybind-hint {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  /* Typography Calibration (Phone-Only) */
+  /* Screen & Modal Headings: 15px */
+  .text-modal-heading,
+  .text-mode-heading,
+  .phone-screen-heading {
+    font-size: 15px;
+    line-height: 1.15;
+  }
+
+  /* Card Titles: 12px bold */
+  .text-mode-title,
+  .text-modal-row,
+  .text-fighter-name,
+  .phone-card-title,
+  .settings-tab-body h3,
+  .movelist-list-pane h3,
+  .replays-root h3 {
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  /* Move Descriptions, Bios, Subtitles & Stat Labels: 11px */
+  .text-mode-sub,
+  .text-modal-body,
+  .text-fighter-title,
+  .phone-sub-label,
+  .movelist-stat-label {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  /* Keycap Badges & Tags: 9.5px */
+  .mobile-modal-shell kbd,
+  .fighter-loadout-shell kbd,
+  .text-modal-keycap,
+  .phone-badge {
+    font-size: 9.5px;
+    line-height: 1.15;
+    padding: 2px 5px;
+    white-space: nowrap;
+  }
+
+  /* Primary Action Buttons: 13px, min-height 36px */
+  .phone-primary-btn,
+  .text-title-cta,
+  .text-title-secondary,
+  .text-fight-cta {
+    font-size: 13px;
+    min-height: 36px;
+    line-height: 1.15;
+  }
+
+  .phone-primary-btn {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  /* Controls & Keybinds narrow-phone row spacing */
+  .phone-keybind-row {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .phone-keybind-btn {
+    min-width: 82px;
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 9.5px;
+  }
+
+  /* Mode Select cards height unlock for wrapped text */
+  .mode-select-wrap {
+    padding-top: 12px;
+    padding-bottom: 28px;
+    justify-content: flex-start;
+  }
+
+  .mode-select-card {
+    height: auto;
+    min-height: 58px;
+    padding: 9px 11px;
+    gap: 10px;
+  }
+
+  /* Fighter Select phone container containment & clean tiles */
+  .fighter-loadout-shell {
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 10px 24px;
+    gap: 10px;
+  }
+
+  .phone-fighter-tile {
+    padding: 5px 4px;
+    min-width: 0;
+  }
+
+  .phone-fighter-tile canvas {
+    width: 100%;
+    max-width: 62px;
+    height: auto;
+    aspect-ratio: 5 / 4;
+  }
+
+  .phone-fighter-sub {
+    display: none;
+  }
+
+  .fighter-header-compact {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .fighter-footer-compact {
+    padding: 7px 10px max(7px, env(safe-area-inset-bottom));
+  }
+
+  /* General & Audio / Records / Replays compact card padding */
+  .settings-tab-body > section,
+  .replays-card,
+  .records-stat-card {
+    padding: 10px 11px;
+  }
+
+  .text-stat-value {
+    font-size: 16px;
+    line-height: 1.15;
+  }
+}
+
+/* Mobile Portrait (max-width: 767px & min-height: 500px): balanced 185px top cutout */
+@media only screen and (max-width: 767px) and (min-height: 500px) {
+  .movelist-split-panes,
+  .movelist-split-panes:not(.movelist-split-stacked) {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .movelist-split-panes > .movelist-cutout-pane,
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-cutout-pane {
+    width: 100%;
+    height: 185px;
+    min-height: 185px;
+    max-height: 185px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .movelist-canvas-stage {
+    min-height: 135px;
+  }
+
+  .movelist-split-panes > .movelist-list-pane,
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-list-pane {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    touch-action: pan-y !important;
+    padding-bottom: 24px;
+  }
+
+  .fighter-roster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+}
+
+/* Mobile Landscape (max-height: 499px): full-height 46%/54% split + hide redundant footer */
+@media only screen and (max-height: 499px) {
+  .modal-footer-compact {
+    display: none !important;
+  }
+
+  .movelist-split-panes,
+  .movelist-split-panes:not(.movelist-split-stacked) {
+    flex-direction: row;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .movelist-split-panes > .movelist-cutout-pane,
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-cutout-pane {
+    width: 46%;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .movelist-canvas-stage {
+    flex: 1 1 auto;
+    min-height: 120px;
+    width: 100%;
+  }
+
+  .movelist-split-panes > .movelist-list-pane,
+  .movelist-split-panes:not(.movelist-split-stacked) > .movelist-list-pane {
+    width: 54%;
+    height: 100%;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    touch-action: pan-y !important;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 20px;
+  }
+
+  .movelist-cutout-toolbar button {
+    min-height: 20px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .fighter-loadout-left,
+  .fighter-loadout-right {
+    touch-action: pan-y !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+

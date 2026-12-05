@@ -949,11 +949,11 @@ export function TournamentBracketScreen({
         )}
 
         {/* 3-Column Single-Elimination Tournament Tree (Horizontally scrollable on narrow phones) */}
-        <section className="w-full dojo-scroll-x [touch-action:pan-x_pan-y] pb-3">
-          <div className=" lg:hidden mb-2 text-[11px] font-medium text-amber-200/60 flex items-center justify-between gap-2">
+        <section className="w-full dojo-scroll-xy pb-3">
+          <div className="lg:hidden mb-2 text-[11px] font-medium text-amber-200/60 flex items-center justify-between gap-2">
             <span>Swipe horizontally to pan Quarterfinals → Semifinals → Grand Final</span>
           </div>
-          <div className="min-w-[840px] lg:min-w-0 grid grid-cols-3 gap-5 lg:gap-7 items-stretch">
+          <div className="bracket-columns-grid min-w-[840px] lg:min-w-0 grid grid-cols-3 gap-5 lg:gap-7 items-stretch">
             {/* Column 1: Quarterfinals (4) */}
             <div className="flex flex-col gap-3">
               <div className="text-center font-display text-xs font-extrabold uppercase tracking-[0.2em] text-amber-200/80 pb-1 border-b border-amber-100/12">

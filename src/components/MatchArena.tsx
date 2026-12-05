@@ -129,6 +129,8 @@ interface MatchArenaProps {
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
   onChangeShowAiInputDisplay: (enabled: boolean) => void;
+  showFpsCounter: boolean;
+  onChangeShowFpsCounter: (enabled: boolean) => void;
   highestComboRecord: number;
   stats: PlayerStats;
   onResetStats: () => void;
@@ -220,6 +222,8 @@ export function MatchArena({
   onChangeComboHudMode,
   showAiInputDisplay,
   onChangeShowAiInputDisplay,
+  showFpsCounter,
+  onChangeShowFpsCounter,
   highestComboRecord,
   stats,
   onResetStats,
@@ -316,6 +320,8 @@ export function MatchArena({
   replayDataRef.current = replayData;
   const showAiInputDisplayRef = useRef(showAiInputDisplay);
   showAiInputDisplayRef.current = showAiInputDisplay;
+  const showFpsCounterRef = useRef(showFpsCounter);
+  showFpsCounterRef.current = showFpsCounter;
   const spectatorShowTapsRef = useRef(spectatorShowTaps);
   spectatorShowTapsRef.current = spectatorShowTaps;
   const movelistOpenRef = useRef(false);
@@ -344,6 +350,8 @@ export function MatchArena({
     p1ComboBar: null,
     p2ComboRoot: null,
     p2ComboBar: null,
+    fpsCounterBadge: null,
+    fpsCounterText: null,
   });
 
   // Track held keys & edge-triggered attack/dodge presses for P1 and P2
@@ -1133,6 +1141,9 @@ export function MatchArena({
     });
     let lastHudKey = '';
     let replayUiAccum = 0;
+    let fpsElapsedMs = 0;
+    let fpsFrameCount = 0;
+    let lastFpsTier: '' | 'good' | 'warn' | 'bad' = '';
     let lastPulse1 = gameRef.current!.ai1InputLog.pulseSeq;
     let lastPulse2 = gameRef.current!.ai2InputLog.pulseSeq;
     const isLocalPvP = mode === 'local_pvp';
@@ -1155,8 +1166,50 @@ export function MatchArena({
     });
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTimeRef.current) / 1000));
+      const rawDeltaMs = Math.max(0, now - lastTimeRef.current);
+      const dt = Math.min(0.05, rawDeltaMs / 1000);
       lastTimeRef.current = now;
+
+      // Zero-overhead rolling FPS & frame-time monitor (updated every 250ms via DOM refs only)
+      if (showFpsCounterRef.current) {
+        const fpsTextEl = hudLiveRefs.current.fpsCounterText;
+        const fpsBadgeEl = hudLiveRefs.current.fpsCounterBadge;
+        if (fpsTextEl && fpsBadgeEl) {
+          if (rawDeltaMs > 0 && rawDeltaMs < 1000) {
+            fpsElapsedMs += rawDeltaMs;
+            fpsFrameCount += 1;
+          }
+          if (fpsElapsedMs >= 250 && fpsFrameCount > 0) {
+            const avgMs = fpsElapsedMs / fpsFrameCount;
+            const avgFps = Math.round(1000 / Math.max(0.1, avgMs));
+            fpsTextEl.textContent = `${avgFps} FPS (${avgMs.toFixed(1)} ms)`;
+            const nextTier: 'good' | 'warn' | 'bad' =
+              avgFps >= 55 ? 'good' : avgFps >= 40 ? 'warn' : 'bad';
+            if (nextTier !== lastFpsTier) {
+              lastFpsTier = nextTier;
+              if (nextTier === 'good') {
+                fpsBadgeEl.style.color = '#34d399';
+                fpsBadgeEl.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+              } else if (nextTier === 'warn') {
+                fpsBadgeEl.style.color = '#fbbf24';
+                fpsBadgeEl.style.borderColor = 'rgba(251, 191, 36, 0.48)';
+              } else {
+                fpsBadgeEl.style.color = '#fb7185';
+                fpsBadgeEl.style.borderColor = 'rgba(251, 113, 133, 0.58)';
+              }
+            }
+            fpsElapsedMs = 0;
+            fpsFrameCount = 0;
+          }
+        } else {
+          lastFpsTier = '';
+        }
+      } else if (lastFpsTier !== '' || fpsFrameCount !== 0) {
+        fpsElapsedMs = 0;
+        fpsFrameCount = 0;
+        lastFpsTier = '';
+      }
+
       const state = gameRef.current!;
       const rng = rngRef.current!;
       const activeReplayData = replayDataRef.current;
@@ -1537,8 +1590,8 @@ export function MatchArena({
         `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|${q10(p2.throwCooldown)}|` +
         `${q10(p2.skillCooldown)}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
         `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
-        `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}|` +
-        `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}|` +
+        `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}:${c1.dynamicBonusTriggered ? 1 : 0}|` +
+        `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}:${c2.dynamicBonusTriggered ? 1 : 0}|` +
         `${trackP1Input ? curPulse1 : 0}:${trackP2Input ? curPulse2 : 0}`;
 
       if (inputTriggered || hudKey !== lastHudKey) {
@@ -1661,7 +1714,9 @@ export function MatchArena({
   return (
     <div
       onPointerDown={handleArenaPointerDown}
-      className="relative w-full screen-dvh bg-[#09070a] flex items-center justify-center overflow-hidden touch-none select-none"
+      className={`relative w-full screen-dvh bg-[#09070a] flex items-center justify-center overflow-hidden select-none ${
+        movelistOpen || keybindsOpen || paused ? 'touch-auto' : 'touch-none'
+      }`}
     >
       {/* Scaled 16:9 Arena Canvas (Fixed 1280x720 Logical Coordinates) */}
       <div className="relative w-full max-w-[177.78dvh] max-h-[56.25vw] aspect-video shadow-2xl overflow-hidden">
@@ -1766,7 +1821,9 @@ export function MatchArena({
             </div>
             {hud.isRound1Intro && !isReplayMode && (
               <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
-                Press Attack, Space, or Tap to Skip
+                {showTouchControls
+                  ? 'Tap Any Button to Skip'
+                  : 'Press Attack, Space, or Tap to Skip'}
               </div>
             )}
           </div>
@@ -1779,6 +1836,7 @@ export function MatchArena({
         keybinds={keybinds}
         comboHudMode={comboHudMode}
         touchControlsVisible={showTouchControls}
+        showFpsCounter={showFpsCounter}
         liveRefs={hudLiveRefs}
       />
 
@@ -2135,7 +2193,9 @@ export function MatchArena({
                     Both fighters are controlled by independent AI tiers ({hud.ai1DifficultyLevel} vs. {hud.ai2DifficultyLevel}).
                   </div>
                   <div className="text-amber-100/60">
-                    Use the bottom spectator bar to toggle Live AI Taps or switch speed (0.5x / 1.0x / 1.5x). Press Space/Enter or tap during Round 1 intros to skip.
+                    {showTouchControls
+                      ? 'Use the bottom spectator bar to toggle Live AI Taps or switch speed (0.5x / 1.0x / 1.5x). Tap anywhere during Round 1 intros to skip.'
+                      : 'Use the bottom spectator bar to toggle Live AI Taps or switch speed (0.5x / 1.0x / 1.5x). Press Space/Enter or tap during Round 1 intros to skip.'}
                   </div>
                 </div>
               ) : showTouchControls ? (
@@ -3043,6 +3103,7 @@ export function MatchArena({
           p2Style={hud.p2.style}
           initialTab={initialMovelistTab}
           keybinds={keybinds}
+          touchUiMode={touchUiMode}
           onClose={closeMovelist}
         />
       )}
@@ -3063,6 +3124,8 @@ export function MatchArena({
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
           onChangeShowAiInputDisplay={onChangeShowAiInputDisplay}
+          showFpsCounter={showFpsCounter}
+          onChangeShowFpsCounter={onChangeShowFpsCounter}
           stats={stats}
           onResetStats={onResetStats}
           replays={replays}
