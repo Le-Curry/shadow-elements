@@ -192,40 +192,54 @@ class SoundEngine {
         (window as unknown as {webkitAudioContext: typeof AudioContext})
           .webkitAudioContext;
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
-        const now = this.ctx.currentTime;
+        try {
+          this.ctx = new AudioCtx();
+          const now = this.ctx.currentTime;
 
-        this.masterMuteGain = this.ctx.createGain();
-        this.masterMuteGain.gain.setValueAtTime(this.muted ? 0 : 1, now);
-        this.masterMuteGain.connect(this.ctx.destination);
+          this.masterMuteGain = this.ctx.createGain();
+          this.masterMuteGain.gain.setValueAtTime(this.muted ? 0 : 1, now);
+          this.masterMuteGain.connect(this.ctx.destination);
 
-        this.sfxGain = this.ctx.createGain();
-        this.sfxGain.gain.setValueAtTime(this.volume, now);
-        this.sfxGain.connect(this.masterMuteGain);
+          this.sfxGain = this.ctx.createGain();
+          this.sfxGain.gain.setValueAtTime(this.volume, now);
+          this.sfxGain.connect(this.masterMuteGain);
 
-        this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.setValueAtTime(
-          this.musicPlaying && !this.musicPaused ? this.musicVolume : 0,
-          now,
-        );
-        this.musicGain.connect(this.masterMuteGain);
+          this.musicGain = this.ctx.createGain();
+          this.musicGain.gain.setValueAtTime(
+            this.musicPlaying && !this.musicPaused ? this.musicVolume : 0,
+            now,
+          );
+          this.musicGain.connect(this.masterMuteGain);
+        } catch {
+          this.ctx = null;
+        }
       }
     }
     if (!this.ctx) return;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    if (!this.silentUnlocked) {
-      this.silentUnlocked = true;
+    const playSilentUnlock = (ctx: AudioContext) => {
+      if (this.silentUnlocked || ctx.state !== 'running') return;
       try {
-        const buf = this.ctx.createBuffer(1, 1, 22050);
-        const src = this.ctx.createBufferSource();
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
         src.buffer = buf;
-        src.connect(this.ctx.destination);
+        src.connect(ctx.destination);
         src.start(0);
+        this.silentUnlocked = true;
       } catch {
         // Ignore if context cannot start yet
       }
+    };
+    if (this.ctx.state === 'suspended') {
+      const ctxRef = this.ctx;
+      this.ctx
+        .resume()
+        .then(() => {
+          playSilentUnlock(ctxRef);
+          this.syncBuses();
+        })
+        .catch(() => {});
+    } else {
+      playSilentUnlock(this.ctx);
     }
   }
 
@@ -248,8 +262,14 @@ class SoundEngine {
     const length = Math.floor(ctx.sampleRate * 0.6);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+    // Use a local deterministic xorshift32 PRNG so lazy noise buffer creation
+    // during combat SFX never consumes seeded replay Math.random() calls.
+    let s = 0x6d2b79f5;
     for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      data[i] = (s >>> 0) / 0x80000000 - 1;
     }
     this.noiseBuffer = buffer;
     return buffer;
@@ -2023,6 +2043,9 @@ class SoundEngine {
       this.ensureMusicScheduler();
     } else if (!opts.playing) {
       this.stopMusic();
+    } else if (this.musicTimerId !== null) {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
     }
     this.syncBuses();
   }

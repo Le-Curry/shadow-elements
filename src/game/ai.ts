@@ -2,10 +2,8 @@ import {
   FIGHTER_SPECS,
   FLOOR_Y,
   GRAPPLE_SPECS,
-  STAGE_LEFT,
-  STAGE_RIGHT,
-  WALL_JUMP_EDGE_MARGIN,
 } from './constants';
+import {FIGHTER_COMBO_SKILLS} from './skills';
 import {
   AIDifficultyLevel,
   AIState,
@@ -13,6 +11,7 @@ import {
   FighterAction,
   GameState,
   InputState,
+  SkillSlot,
 } from './types';
 
 function isAnyKickAction(action: FighterAction): boolean {
@@ -63,10 +62,37 @@ export function computeAIInput(
     heavyPressed: false,
     kickPressed: false,
     surgePressed: false,
-    throwPressed: false,
+    skill1Pressed: false,
+    skill2Pressed: false,
+    skill3Pressed: false,
     grapplePressed: false,
-    skillPressed: false,
     dodgeDir: 0,
+  };
+
+  const triggerSkillSlot = (slot: SkillSlot): boolean => {
+    if (aiFighter.skillCooldowns[slot - 1] > 0) return false;
+    if (slot === 1) input.skill1Pressed = true;
+    else if (slot === 2) input.skill2Pressed = true;
+    else input.skill3Pressed = true;
+    return true;
+  };
+
+  const pickReadySkillForRange = (
+    dist: number,
+    preferNonCounter = true,
+  ): SkillSlot | null => {
+    const skills = FIGHTER_COMBO_SKILLS[aiFighter.style];
+    const candidates: SkillSlot[] = [];
+    for (const slot of [3, 2, 1] as SkillSlot[]) {
+      if (aiFighter.skillCooldowns[slot - 1] > 0) continue;
+      const s = skills[slot];
+      if (preferNonCounter && s.isCounterSkill) continue;
+      if (dist >= s.aiMinRange - 25 && dist <= s.aiMaxRange + 20) {
+        candidates.push(slot);
+      }
+    }
+    if (candidates.length === 0) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
   };
 
   if (state.phase !== 'FIGHTING') {
@@ -299,78 +325,26 @@ export function computeAIInput(
     return input;
   }
 
-  // Master & Grandmaster Dynamic Free-Flow Combo Cancels (Light -> Kick -> Heavy / Launcher -> Jump)
-  if (!isNovice && aiFighter.lastMoveHitConnected && absDx < comboReach + 55) {
-    if (
-      aiFighter.action === 'attack_heavy' &&
-      aiFighter.attackVariant === 'up' &&
-      aiFighter.grounded &&
-      aiFighter.actionTime > 0.12 &&
-      ai.reactionCooldown <= 0
-    ) {
-      ai.reactionCooldown = isGrandmaster ? 0.14 : 0.22;
-      if (Math.random() < (isGrandmaster ? 0.68 : 0.4)) {
-        input.up = true;
-        setMoveDir(towardPlayer);
-        return input;
-      }
-    }
-
-    if (
-      aiFighter.action === 'attack_light' &&
-      aiFighter.actionTime > 0.08 &&
-      !aiFighter.comboQueued &&
-      ai.reactionCooldown <= 0
-    ) {
-      const cancelToKickProb = isGrandmaster ? 0.62 : 0.4;
-      if (Math.random() < cancelToKickProb) {
-        ai.reactionCooldown = isGrandmaster ? 0.1 : 0.16;
+  // Effortless On-Hit Cancels: Light -> One-Tap Signature Combo Skill (Master / Grandmaster)
+  if (
+    !isNovice &&
+    aiFighter.lastMoveHitConnected &&
+    aiFighter.action === 'attack_light' &&
+    aiFighter.actionTime > 0.08 &&
+    ai.reactionCooldown <= 0
+  ) {
+    const cancelProb = isGrandmaster ? 0.58 : 0.36;
+    if (Math.random() < cancelProb) {
+      const slot = pickReadySkillForRange(absDx, true);
+      if (slot && triggerSkillSlot(slot)) {
         ai.comboRemaining = 0;
-        if (absDx < 120 && Math.random() < 0.52) {
-          setMoveDir(towardPlayer); // Close-range Knee Strike stagger
-        } else if (Math.random() < 0.22) {
-          setMoveDir(towardPlayer);
-          input.down = true; // Handstand Windmill Sweep finisher
-        }
-        input.kickPressed = true;
-        return input;
-      }
-    }
-
-    if (
-      (aiFighter.action === 'kick_stand' ||
-        aiFighter.action === 'kick_knee' ||
-        aiFighter.action === 'kick_back_heel') &&
-      aiFighter.actionTime > 0.075 &&
-      ai.reactionCooldown <= 0
-    ) {
-      ai.reactionCooldown = isGrandmaster ? 0.11 : 0.18;
-      const roll = Math.random();
-      const heavyCancelProb = isGrandmaster ? 0.72 : 0.48;
-      if (roll < heavyCancelProb) {
-        if (absDx < 118 && Math.random() < (isGrandmaster ? 0.36 : 0.24)) {
-          input.up = true; // Rising Launcher
-        } else if (absDx > 95) {
-          setMoveDir(towardPlayer); // Advancing Forward Heavy
-        }
-        input.heavyPressed = true;
-        return input;
-      }
-      if (
-        aiFighter.skillCooldown <= 0 &&
-        roll < heavyCancelProb + (isGrandmaster ? 0.18 : 0.12)
-      ) {
-        input.skillPressed = true;
-        return input;
-      }
-      if (aiFighter.action === 'kick_stand' && aiFighter.comboStep < 3 && roll < 0.92) {
-        input.kickPressed = true; // Continue 3-hit Kick Chain
+        ai.reactionCooldown = isGrandmaster ? 0.16 : 0.26;
         return input;
       }
     }
   }
 
-  // Continue 3-hit light combo chain if queued
+  // Continue 3-hit light auto-combo chain if queued
   if (
     ai.comboRemaining > 0 &&
     aiFighter.action === 'attack_light' &&
@@ -383,42 +357,7 @@ export function computeAIInput(
     return input;
   }
 
-  // Master & Grandmaster Corner Escape: Arena Wall-Jump Flying Kick when airborne near screen edge
-  const nearLeftEdge = aiFighter.x <= STAGE_LEFT + WALL_JUMP_EDGE_MARGIN;
-  const nearRightEdge = aiFighter.x >= STAGE_RIGHT - WALL_JUMP_EDGE_MARGIN;
-  const corneredByWall =
-    (nearLeftEdge && towardPlayer === 1) ||
-    (nearRightEdge && towardPlayer === -1);
-  if (
-    !isNovice &&
-    !aiFighter.grounded &&
-    aiFighter.action === 'jump' &&
-    corneredByWall &&
-    aiFighter.wallJumpCooldown <= 0 &&
-    absDx < 360
-  ) {
-    if (Math.random() < (isGrandmaster ? 0.88 : 0.65)) {
-      input.kickPressed = true;
-      return input;
-    }
-  }
-  if (
-    !isNovice &&
-    aiFighter.grounded &&
-    corneredByWall &&
-    aiFighter.wallJumpCooldown <= 0 &&
-    absDx < 195 &&
-    ai.reactionCooldown <= 0 &&
-    ai.blockTimer <= 0
-  ) {
-    if (Math.random() < (isGrandmaster ? 0.28 : 0.16)) {
-      ai.reactionCooldown = 0.24;
-      input.up = true;
-      return input;
-    }
-  }
-
-  // Aerial offense when already airborne: mix Jump Kick, Backflip Kick, Air Light, and Air Dive Heavy
+  // Simple aerial offense when already airborne: Jump Kick or Air Light
   if (
     !aiFighter.grounded &&
     aiFighter.action === 'jump' &&
@@ -426,19 +365,14 @@ export function computeAIInput(
     absDx < 138 &&
     ai.reactionCooldown <= 0
   ) {
-    ai.reactionCooldown = isNovice ? 0.45 : isGrandmaster ? 0.12 : isBoss ? 0.16 : 0.25;
+    ai.reactionCooldown = isNovice ? 0.45 : isGrandmaster ? 0.14 : isBoss ? 0.18 : 0.26;
     const airStrikeProb = isNovice
       ? 0.22
       : isGrandmaster
-        ? 0.8
-        : 0.42 + diffScale * 0.3;
+        ? 0.72
+        : 0.42 + diffScale * 0.25;
     if (Math.random() < airStrikeProb) {
-      if (!isNovice && absDx < 96 && aiFighter.y < FLOOR_Y - 62 && Math.random() < (isGrandmaster ? 0.42 : 0.28)) {
-        input.heavyPressed = true;
-      } else if (!isNovice && Math.random() < 0.22 && absDx < 105) {
-        setMoveDir(awayFromPlayer);
-        input.kickPressed = true; // Backflip Somersault Kick
-      } else if (!isNovice && Math.random() < 0.42) {
+      if (Math.random() < 0.45) {
         input.lightPressed = true;
       } else {
         input.kickPressed = true;
@@ -581,20 +515,16 @@ export function computeAIInput(
   ) {
     ai.reactionCooldown = reactionBase;
 
-    // Master / Grandmaster / Boss tactical Signature Skill activation
-    if (
-      !isNovice &&
-      aiFighter.skillCooldown <= 0 &&
-      aiFighter.grounded
-    ) {
-      const skillProb = isGrandmaster ? 0.62 : isBoss ? 0.52 : 0.34;
+    // Master / Grandmaster / Boss tactical Counter & Armored Signature Combo Skills
+    if (!isNovice && aiFighter.grounded) {
+      const skillProb = isGrandmaster ? 0.58 : isBoss ? 0.48 : 0.32;
       if (
         aiFighter.style === 'fire' &&
         (player.attackPhase === 'windup' || player.action === 'attack_heavy') &&
-        absDx < 175 &&
-        Math.random() < skillProb
+        absDx < 185 &&
+        Math.random() < skillProb &&
+        triggerSkillSlot(3)
       ) {
-        input.skillPressed = true;
         return input;
       }
       if (
@@ -602,27 +532,27 @@ export function computeAIInput(
         (player.attackPhase === 'windup' ||
           player.action === 'attack_heavy' ||
           player.action === 'kick_jump') &&
-        absDx < 170 &&
-        Math.random() < skillProb
+        absDx < 180 &&
+        Math.random() < skillProb &&
+        triggerSkillSlot(2)
       ) {
-        input.skillPressed = true;
         return input;
       }
       if (
         aiFighter.style === 'earth' &&
-        absDx < 190 &&
-        Math.random() < skillProb * 0.85
+        absDx < 200 &&
+        Math.random() < skillProb * 0.78 &&
+        triggerSkillSlot(1)
       ) {
-        input.skillPressed = true;
         return input;
       }
       if (
         aiFighter.style === 'void' &&
-        (player.action === 'attack_heavy' || player.action === 'surge') &&
-        absDx < 195 &&
-        Math.random() < skillProb
+        (player.action === 'attack_heavy' || player.action === 'skill') &&
+        absDx < 220 &&
+        Math.random() < skillProb * 0.75 &&
+        triggerSkillSlot(1)
       ) {
-        input.skillPressed = true;
         return input;
       }
     }
@@ -805,33 +735,16 @@ export function computeAIInput(
     }
 
     if (absDx > idealRange + 42) {
-      if (
-        aiFighter.throwCooldown <= 0 &&
-        absDx > 240 &&
-        Math.random() < (isNovice ? 0.16 : isGrandmaster ? 0.42 : 0.28)
-      ) {
-        input.throwPressed = true;
+      const gapSkill = pickReadySkillForRange(absDx, true);
+      const gapSkillProb = isNovice ? 0.14 : isGrandmaster ? 0.46 : 0.3;
+      if (gapSkill && Math.random() < gapSkillProb && triggerSkillSlot(gapSkill)) {
         ai.moveDir = 0;
-      } else if (
-        !isDisarmed &&
-        absDx <= heavyReach + 48 &&
-        Math.random() < (isNovice ? 0.14 : isGrandmaster ? 0.44 : 0.28)
-      ) {
-        // Advancing Forward + Light or Forward + Heavy gap-closer
-        setMoveDir(towardPlayer);
-        ai.moveDir = towardPlayer;
-        if (Math.random() < 0.55) {
-          input.lightPressed = true;
-        } else {
-          input.heavyPressed = true;
-        }
         return input;
-      } else {
-        ai.moveDir = towardPlayer;
-        const jumpProb = isNovice ? 0.06 : aiFighter.style === 'wind' ? 0.22 : 0.12;
-        if (absDx > 240 && Math.random() < jumpProb) {
-          ai.wantsJump = true;
-        }
+      }
+      ai.moveDir = towardPlayer;
+      const jumpProb = isNovice ? 0.06 : aiFighter.style === 'wind' ? 0.2 : 0.11;
+      if (absDx > 240 && Math.random() < jumpProb) {
+        ai.wantsJump = true;
       }
     } else if (absDx <= crowdedRange) {
       // Player is crowding close range: mix Standing/Low Kicks, Low Lights/Heavies, and Lights
@@ -915,16 +828,13 @@ export function computeAIInput(
         input.kickPressed = true;
         ai.wantsCrouch = Math.random() < 0.5;
       } else if (
-        !isNovice &&
-        aiFighter.skillCooldown <= 0 &&
-        ((aiFighter.style === 'water' && absDx < 220) ||
-          (aiFighter.style === 'wind' && absDx < 120) ||
-          (aiFighter.style === 'earth' && absDx < 155) ||
-          (aiFighter.style === 'lightning' && absDx > 95 && absDx < 210) ||
-          (aiFighter.style === 'light' && absDx < 138)) &&
-        Math.random() < (isGrandmaster ? 0.36 : 0.22)
+        Math.random() < (isNovice ? 0.12 : isGrandmaster ? 0.52 : 0.34)
       ) {
-        input.skillPressed = true;
+        const readySkill = pickReadySkillForRange(absDx, false);
+        if (readySkill && triggerSkillSlot(readySkill)) {
+          return input;
+        }
+        ai.moveDir = towardPlayer;
       } else if (roll < 0.84) {
         ai.moveDir = !isDisarmed && aiFighter.style === 'water' ? awayFromPlayer : towardPlayer;
       } else if (roll < 0.92) {

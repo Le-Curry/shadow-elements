@@ -24,8 +24,8 @@ import {
   MARTIAL_PERK_SPECS,
   PLAYABLE_STYLES,
   ROUND_FORMAT_OPTIONS,
-  SIGNATURE_SKILL_SPECS,
 } from '../game/constants';
+import {getFighterComboSkillList} from '../game/skills';
 import {
   formatKeyCode,
   hasModeKeybindConflicts,
@@ -41,19 +41,52 @@ import {
 import {SavedReplay} from '../game/replay';
 import {TournamentRoundFormat} from '../game/tournament';
 import {
+  DEFAULT_FIGHTER_COSMETICS,
+  EquippedCosmeticsMap,
+  HEADGEAR_SPECS,
+  isHeadgearUnlocked,
+  isTrailStyleUnlocked,
+  isWeaponStyleUnlocked,
+  TRAIL_STYLE_SPECS,
+  WEAPON_SILHOUETTE_SPECS,
+} from '../game/cosmetics';
+import {
+  getMasteryRankInfo,
+  MasteryAndBountiesState,
+} from '../game/mastery';
+import {
+  hasClearedRaidBoss,
+  RAID_BOSS_LIST,
+  RAID_BOSS_SPECS,
+  RAID_DIFFICULTY_META,
+  RaidClearsMap,
+} from '../game/raid';
+import {
+  computeTeamResonanceIds,
+  ELEMENTAL_RESONANCES,
+} from '../game/resonance';
+import {
+  countTotalTrialStars,
+  TrialProgressMap,
+} from '../game/trials';
+import {
   AIDifficultyLevel,
   ArenaSelection,
   ArenaStageId,
   ComboHudMode,
+  CrewSubMode,
+  FighterCosmetics,
   MartialPerkId,
   MatchMode,
   PlayableElementStyle,
   PlayerStats,
+  RaidBossId,
+  RaidDifficulty,
   RoundFormat,
   WeaponEnchantment,
 } from '../game/types';
 import {SettingsModal} from './SettingsModal';
-import {TouchUiPreference} from './TouchControls';
+import {TouchLayoutConfig, TouchUiPreference} from './TouchControls';
 import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 
 export type OpponentChoice = 'random' | PlayableElementStyle;
@@ -107,6 +140,8 @@ interface FighterSelectProps {
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
   onChangeTouchUiMode: (next: TouchUiPreference) => void;
+  touchLayout?: TouchLayoutConfig;
+  onChangeTouchLayout?: (next: TouchLayoutConfig) => void;
   comboHudMode: ComboHudMode;
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
@@ -116,10 +151,34 @@ interface FighterSelectProps {
   replays: SavedReplay[];
   onWatchReplay: (replay: SavedReplay) => void;
   onDeleteReplay: (id: string) => void;
+  onImportReplay?: (replay: SavedReplay) => void;
   onStartMatch: () => void;
   tournamentSetup?: boolean;
   tournamentRoundFormat?: TournamentRoundFormat;
   onSelectTournamentRoundFormat?: (format: TournamentRoundFormat) => void;
+  equippedCosmetics?: EquippedCosmeticsMap;
+  onChangeFighterCosmetics?: (
+    style: PlayableElementStyle,
+    next: FighterCosmetics,
+  ) => void;
+  trialProgress?: TrialProgressMap;
+  crewMode?: boolean;
+  crewSubMode?: CrewSubMode;
+  onChangeCrewSubMode?: (sub: CrewSubMode) => void;
+  p1Crew?: PlayableElementStyle[];
+  onChangeP1Crew?: (crew: PlayableElementStyle[]) => void;
+  p2Crew?: PlayableElementStyle[];
+  onChangeP2Crew?: (crew: PlayableElementStyle[]) => void;
+  stageHazardsEnabled?: boolean;
+  onChangeStageHazardsEnabled?: (enabled: boolean) => void;
+  raidBossId?: RaidBossId;
+  onChangeRaidBossId?: (bossId: RaidBossId) => void;
+  raidDifficulty?: RaidDifficulty;
+  onChangeRaidDifficulty?: (diff: RaidDifficulty) => void;
+  raidClears?: RaidClearsMap;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (bountyId: string) => void;
+  onRefreshBounties?: () => void;
 }
 
 function togglePerkSlot(
@@ -133,11 +192,15 @@ function togglePerkSlot(
 function SilhouettePortrait({
   style,
   compact = false,
+  cosmetics,
 }: {
   style: PlayableElementStyle;
   compact?: boolean;
+  cosmetics?: FighterCosmetics;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const headgear = cosmetics?.headgear ?? 'none';
+  const trailStyle = cosmetics?.trailStyle ?? 'default';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -151,12 +214,15 @@ function SilhouettePortrait({
     const frame = (now: number) => {
       syncCanvasDpr(canvas, ctx, 180, 144, 1.5);
       const elapsed = (now - start) / 1000;
-      renderFighterPreview(ctx, style, elapsed, 180, 144);
+      renderFighterPreview(ctx, style, elapsed, 180, 144, 'idle', {
+        headgear,
+        trailStyle,
+      });
       rafId = requestAnimationFrame(frame);
     };
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [style]);
+  }, [style, headgear, trailStyle]);
 
   return (
     <canvas
@@ -216,20 +282,20 @@ function buildControlsSummary(map: KeybindMap) {
   const heavy = formatKeyCode(map.heavy);
   const kick = formatKeyCode(map.kick);
   const grapple = formatKeyCode(map.grapple);
-  const thr = formatKeyCode(map.throw);
-  const skill = formatKeyCode(map.skill);
+  const skill1 = formatKeyCode(map.skill1);
+  const skill2 = formatKeyCode(map.skill2);
+  const skill3 = formatKeyCode(map.skill3);
   const surge = formatKeyCode(map.surge);
 
   return [
     {keys: `${left} / ${right}`, action: 'Walk · Block (Away)'},
     {keys: `2× ${left} / ${right}`, action: 'Shadow-Step Dodge'},
     {keys: `${up} / ${down}`, action: 'Jump · Crouch'},
-    {keys: `${light} (×3)`, action: 'Dir. Light & Combo'},
-    {keys: heavy, action: 'Dir. Heavy (Crit/Disarm)'},
-    {keys: kick, action: 'Kick & Low Sweep'},
-    {keys: grapple, action: 'Close Grab / Tech'},
-    {keys: thr, action: 'Throwing Weapon (6s)'},
-    {keys: skill, action: 'Signature Skill (8s)'},
+    {keys: `${light} (×3)`, action: '3-Tap Auto-Combo'},
+    {keys: heavy, action: 'Heavy (↓ Low Sweep)'},
+    {keys: kick, action: 'Kick (↓ Low Sweep)'},
+    {keys: grapple, action: 'Close Throw / Tech'},
+    {keys: `${skill1} / ${skill2} / ${skill3}`, action: 'Skills 1·2·3 (5/7/9s)'},
     {keys: surge, action: 'Elemental Surge (100%)'},
   ];
 }
@@ -369,6 +435,11 @@ const MODE_META: Record<
     ctaGlow:
       'from-rose-400 via-orange-400 to-amber-400 shadow-[0_0_30px_rgba(244,63,94,0.32)]',
   },
+  eclipse_raid: {
+    title: 'Eclipse Raid',
+    ctaGlow:
+      'from-orange-400 via-amber-400 to-fuchsia-400 shadow-[0_0_32px_rgba(249,115,22,0.38)]',
+  },
   training: {
     title: 'Dojo Training',
     ctaGlow:
@@ -423,6 +494,8 @@ export function FighterSelect({
   onToggleMute,
   touchUiMode,
   onChangeTouchUiMode,
+  touchLayout,
+  onChangeTouchLayout,
   comboHudMode,
   onChangeComboHudMode,
   showAiInputDisplay,
@@ -432,25 +505,52 @@ export function FighterSelect({
   replays,
   onWatchReplay,
   onDeleteReplay,
+  onImportReplay,
   onStartMatch,
   tournamentSetup = false,
   tournamentRoundFormat = 3,
   onSelectTournamentRoundFormat,
+  equippedCosmetics = {},
+  onChangeFighterCosmetics,
+  trialProgress = {},
+  crewMode = false,
+  crewSubMode = 'versus',
+  onChangeCrewSubMode,
+  p1Crew = ['fire', 'wind', 'water'],
+  onChangeP1Crew,
+  p2Crew = ['earth', 'lightning', 'ice'],
+  onChangeP2Crew,
+  stageHazardsEnabled = true,
+  onChangeStageHazardsEnabled,
+  raidBossId = 'magma_colossus',
+  onChangeRaidBossId,
+  raidDifficulty = 'normal',
+  onChangeRaidDifficulty,
+  raidClears,
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
 }: FighterSelectProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activeTab, setActiveTab] = useState<LoadoutDrawerTab>('loadout');
   const [loadoutOwner, setLoadoutOwner] = useState<'p1' | 'p2'>('p1');
+  const [crewDraftTarget, setCrewDraftTarget] = useState<{
+    side: 'p1' | 'p2';
+    slot: number;
+  }>({side: 'p1', slot: 0});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsProfile, setSettingsProfile] =
     useState<KeybindProfileId>('single');
   const isTouchUi = useTouchControlUi(touchUiMode);
+  const totalTrialStars = countTotalTrialStars(trialProgress);
 
   const isTraining = mode === 'training';
   const isArcade = mode === 'arcade';
   const isLocalPvP = mode === 'local_pvp';
   const isAiVsAi = mode === 'ai_vs_ai';
-  const isDualRoster = isLocalPvP || isAiVsAi;
+  const isDualRoster = !crewMode && (isLocalPvP || isAiVsAi);
   const isSurvival = mode === 'survival';
+  const isRaid = mode === 'eclipse_raid';
   const isVersus = mode === 'versus';
   const voidUnlocked = stats.arcadeClears.length > 0;
   const activeDifficultySpec =
@@ -463,13 +563,15 @@ export function FighterSelect({
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === ai2DifficultyLevel) ??
     AI_DIFFICULTY_OPTIONS[1];
 
-  const backdropTheme: ArenaStageId = isArcade
-    ? 'sunset'
-    : arenaSelection === 'random'
+  const backdropTheme: ArenaStageId = isRaid
+    ? RAID_BOSS_SPECS[raidBossId].arena
+    : isArcade
       ? 'sunset'
-      : arenaSelection === 'void_eclipse' && !voidUnlocked
+      : arenaSelection === 'random'
         ? 'sunset'
-        : arenaSelection;
+        : arenaSelection === 'void_eclipse' && !voidUnlocked
+          ? 'sunset'
+          : arenaSelection;
 
   useEffect(() => {
     setLoadoutOwner('p1');
@@ -547,7 +649,7 @@ export function FighterSelect({
     : selectedStyle;
 
   const p1Spec = FIGHTER_SPECS[selectedStyle];
-  const p1Skill = SIGNATURE_SKILL_SPECS[selectedStyle];
+  const p1Skills = getFighterComboSkillList(selectedStyle);
 
   const openKeybindsEditor = (profile: KeybindProfileId) => {
     setSettingsProfile(profile);
@@ -702,7 +804,11 @@ export function FighterSelect({
               </div>
 
               <div className={`relative my-0.5 ${locked ? 'brightness-40 saturate-50' : ''}`}>
-                <SilhouettePortrait style={style} compact={isDualRoster} />
+                <SilhouettePortrait
+                  style={style}
+                  compact={isDualRoster}
+                  cosmetics={equippedCosmetics[style]}
+                />
                 {locked && (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <span className="px-1.5 py-0.5 rounded bg-black/80 border border-fuchsia-400/40 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-fuchsia-200 text-center leading-tight">
@@ -783,10 +889,291 @@ export function FighterSelect({
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
-            {renderFighterStrip('Choose Fighter', selectedStyle, onSelectStyle, 'amber')}
+            {crewMode && onChangeP1Crew && onChangeP2Crew ? (
+              <>
+                {/* 3v3 Crew Battle Sub-Mode & Squad Draft Slots */}
+                <div className="bg-[#101418]/94 border border-teal-300/32 rounded-xl px-3.5 py-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-teal-200">
+                        3v3 Crew Draft
+                      </span>
+                      <span className="text-[10.5px] text-amber-100/65">
+                        Click a slot, then pick a fighter below
+                      </span>
+                    </div>
+                    {onChangeCrewSubMode && (
+                      <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/55 border border-amber-100/14">
+                        {(
+                          [
+                            {id: 'versus', label: 'Player vs AI'},
+                            {id: 'local_pvp', label: 'Local 2P'},
+                            {id: 'ai_vs_ai', label: 'AI vs AI'},
+                          ] as Array<{id: CrewSubMode; label: string}>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangeCrewSubMode(opt.id)}
+                            className={`min-h-[30px] px-2.5 py-1 rounded-md text-[10.5px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                              crewSubMode === opt.id
+                                ? 'bg-teal-400 text-[#071012]'
+                                : 'text-amber-100/70 hover:text-amber-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          side: 'p1' as const,
+                          title: crewSubMode === 'ai_vs_ai' ? 'AI 1 Squad' : 'P1 Squad',
+                          team: p1Crew,
+                          onChange: onChangeP1Crew,
+                          accent: 'border-amber-400/75 bg-amber-500/18 text-amber-100',
+                        },
+                        {
+                          side: 'p2' as const,
+                          title:
+                            crewSubMode === 'local_pvp'
+                              ? 'P2 Squad'
+                              : crewSubMode === 'ai_vs_ai'
+                                ? 'AI 2 Squad'
+                                : 'CPU Squad',
+                          team: p2Crew,
+                          onChange: onChangeP2Crew,
+                          accent: 'border-cyan-400/75 bg-cyan-500/18 text-cyan-100',
+                        },
+                      ]
+                    ).map((grp) => (
+                      <div
+                        key={grp.side}
+                        className="rounded-lg bg-black/45 border border-amber-100/12 p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-200/85">
+                            {grp.title}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pool = [
+                                ...(voidUnlocked
+                                  ? PLAYABLE_STYLES
+                                  : PLAYABLE_STYLES.filter((s) => s !== 'void')),
+                              ];
+                              const next: PlayableElementStyle[] = [];
+                              for (let i = 0; i < 3; i++) {
+                                const idx = Math.floor(Math.random() * pool.length);
+                                next.push(pool.splice(idx, 1)[0] ?? 'fire');
+                              }
+                              grp.onChange(next);
+                              if (grp.side === 'p1') onSelectStyle(next[0]);
+                              else onSelectP2Style(next[0]);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/5 border border-amber-100/18 text-[10px] font-bold uppercase tracking-wider text-amber-100/85 hover:bg-white/10 cursor-pointer"
+                          >
+                            <Shuffle className="w-2.5 h-2.5" />
+                            <span>Randomize Team</span>
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[0, 1, 2].map((slotIdx) => {
+                            const fStyle = grp.team[slotIdx] ?? 'fire';
+                            const focused =
+                              crewDraftTarget.side === grp.side &&
+                              crewDraftTarget.slot === slotIdx;
+                            return (
+                              <button
+                                key={slotIdx}
+                                type="button"
+                                onClick={() =>
+                                  setCrewDraftTarget({side: grp.side, slot: slotIdx})
+                                }
+                                className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                  focused
+                                    ? grp.accent
+                                    : 'border-amber-100/14 bg-black/45 text-amber-100/75 hover:border-amber-200/35'
+                                }`}
+                              >
+                                <div className="text-[9px] font-mono-tabular uppercase opacity-75">
+                                  Slot {slotIdx + 1}
+                                </div>
+                                <div className="font-display text-xs font-bold uppercase truncate">
+                                  {FIGHTER_SPECS[fStyle].name}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {/* Active Elemental Resonance Synergy Badges */}
+                        {(() => {
+                          const resIds = computeTeamResonanceIds(grp.team);
+                          if (resIds.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              {resIds.map((rid) => {
+                                const r = ELEMENTAL_RESONANCES[rid];
+                                return (
+                                  <span
+                                    key={`${grp.side}-${rid}`}
+                                    title={`${r.requirement}: ${r.effectLabel}`}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${r.badgeClass}`}
+                                  >
+                                    <span>{r.shortLabel}</span>
+                                    <span className="opacity-75 font-normal">
+                                      · {r.effectLabel}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {renderFighterStrip(
+                  `Picking ${crewDraftTarget.side === 'p1' ? 'P1' : 'P2'} · Slot ${crewDraftTarget.slot + 1}`,
+                  crewDraftTarget.side === 'p1'
+                    ? (p1Crew[crewDraftTarget.slot] ?? selectedStyle)
+                    : (p2Crew[crewDraftTarget.slot] ?? p2Style),
+                  (picked) => {
+                    if (crewDraftTarget.side === 'p1') {
+                      const next = [...p1Crew];
+                      next[crewDraftTarget.slot] = picked;
+                      onChangeP1Crew(next);
+                      if (crewDraftTarget.slot === 0) onSelectStyle(picked);
+                    } else {
+                      const next = [...p2Crew];
+                      next[crewDraftTarget.slot] = picked;
+                      onChangeP2Crew(next);
+                      if (crewDraftTarget.slot === 0) onSelectP2Style(picked);
+                    }
+                    setCrewDraftTarget((prev) =>
+                      prev.slot < 2
+                        ? {side: prev.side, slot: prev.slot + 1}
+                        : {side: prev.side === 'p1' ? 'p2' : 'p1', slot: 0},
+                    );
+                  },
+                  crewDraftTarget.side === 'p1' ? 'amber' : 'cyan',
+                )}
+              </>
+            ) : (
+              renderFighterStrip('Choose Fighter', selectedStyle, onSelectStyle, 'amber')
+            )}
+
+            {/* Fighter Mastery XP Badge Strip for P1 */}
+            {masteryState && !isAiVsAi && !crewMode && (() => {
+              const xp = masteryState.xpByFighter[selectedStyle] ?? 0;
+              const info = getMasteryRankInfo(xp);
+              return (
+                <div className={`rounded-xl bg-[#120d13]/88 border border-amber-100/18 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 ${info.nameplateBorderClass}`}>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-display font-bold uppercase tracking-wider text-amber-50">
+                      {FIGHTER_SPECS[selectedStyle].name} Mastery
+                    </span>
+                    <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${info.badgeClass}`}>
+                      {info.label}
+                    </span>
+                  </div>
+                  <span className="font-mono-tabular text-[11px] text-amber-100/70">
+                    {xp} XP {info.nextXp ? `/ ${info.nextXp} to next rank` : '· Max Rank'}
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Eclipse Raid Shadow Titan & Difficulty Selector */}
+            {isRaid && (
+              <div className="bg-[#160b10]/94 border border-orange-400/35 rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-display font-extrabold uppercase tracking-wider text-orange-200">
+                      Select Shadow Titan
+                    </div>
+                    <p className="text-[11px] text-amber-100/65">
+                      Shatter elemental armor with Heavy &amp; Combo Skills · Dodge telegraphed floor hazards
+                    </p>
+                  </div>
+                  {onChangeRaidDifficulty && (
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-black/55 border border-amber-100/14">
+                      {(['normal', 'heroic', 'mythic'] as RaidDifficulty[]).map((diff) => {
+                        const meta = RAID_DIFFICULTY_META[diff];
+                        const active = raidDifficulty === diff;
+                        return (
+                          <button
+                            key={diff}
+                            type="button"
+                            onClick={() => onChangeRaidDifficulty(diff)}
+                            className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-all ${
+                              active
+                                ? 'bg-gradient-to-r from-orange-400 to-amber-400 text-[#0b0709]'
+                                : 'text-amber-100/70 hover:text-amber-50'
+                            }`}
+                          >
+                            {meta.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {RAID_BOSS_LIST.map((bId) => {
+                    const spec = RAID_BOSS_SPECS[bId];
+                    const active = raidBossId === bId;
+                    const cleared = hasClearedRaidBoss(raidClears, bId);
+                    return (
+                      <button
+                        key={bId}
+                        type="button"
+                        onClick={() => onChangeRaidBossId?.(bId)}
+                        className={`rounded-xl p-3 border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-orange-950/55 border-orange-300/80 shadow-[0_0_20px_rgba(249,115,22,0.25)]'
+                            : 'bg-black/45 border-amber-100/14 hover:border-orange-300/45'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-display text-xs sm:text-sm font-extrabold uppercase text-amber-50">
+                            {spec.name}
+                          </span>
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{backgroundColor: spec.accentPrimary}}
+                          />
+                        </div>
+                        <div className="text-[10.5px] text-amber-200/70 mt-0.5">
+                          {spec.title}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-1 text-[10px] font-semibold">
+                          <span className="text-orange-200/85 truncate">
+                            Reward: {spec.rewardWeaponName}
+                          </span>
+                          {cleared && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 shrink-0">
+                              Cleared
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Compact AI Opponent / Training Dummy Selector Row */}
-            {((isVersus && !tournamentSetup) || isTraining) && (
+            {!crewMode && !isRaid && ((isVersus && !tournamentSetup) || isTraining) && (
               <div className="bg-[#120d13]/92 border border-amber-100/14 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-200/85">
                   <span>{isTraining ? 'Training Dummy:' : 'AI Opponent:'}</span>
@@ -863,7 +1250,7 @@ export function FighterSelect({
                 {p1Spec.bio}
               </span>
               <span className="phone-wrap-text font-medium text-amber-300/90 whitespace-nowrap">
-                Skill: {p1Skill.name} · Surge: {p1Spec.surgeName}
+                Skills: {p1Skills.map((s) => s.shortLabel).join(' · ')} · Surge: {p1Spec.surgeName}
               </span>
             </div>
           </div>
@@ -1078,6 +1465,191 @@ export function FighterSelect({
                     })}
                   </div>
                 </div>
+
+                {/* Unlockable Silhouette Cosmetics & Elemental Trail Styles */}
+                {onChangeFighterCosmetics && (
+                  <div className="pt-2 border-t border-amber-100/12 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-200/85">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                        <span>
+                          Cosmetics — {FIGHTER_SPECS[activeOwnerStyle].name}
+                        </span>
+                      </span>
+                      <span className="text-[10.5px] text-emerald-300/85">
+                        {isTraining
+                          ? 'Free Preview in Dojo Training'
+                          : `★ ${totalTrialStars}/32 Trial Stars`}
+                      </span>
+                    </div>
+
+                    {(() => {
+                      const currentCos =
+                        equippedCosmetics[activeOwnerStyle] ??
+                        DEFAULT_FIGHTER_COSMETICS;
+                      return (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                          {/* Headgear */}
+                          <div className="space-y-1">
+                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-100/65">
+                              Headgear &amp; Accessories
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {HEADGEAR_SPECS.map((hg) => {
+                                const unlocked = isHeadgearUnlocked(
+                                  hg.id,
+                                  stats,
+                                  totalTrialStars,
+                                  isTraining,
+                                );
+                                const active = currentCos.headgear === hg.id;
+                                return (
+                                  <button
+                                    key={hg.id}
+                                    type="button"
+                                    disabled={!unlocked}
+                                    title={
+                                      unlocked
+                                        ? hg.name
+                                        : `Locked: ${hg.unlockHint}`
+                                    }
+                                    onClick={() =>
+                                      unlocked &&
+                                      onChangeFighterCosmetics(
+                                        activeOwnerStyle,
+                                        {...currentCos, headgear: hg.id},
+                                      )
+                                    }
+                                    className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                      !unlocked
+                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
+                                        : active
+                                          ? 'bg-amber-500/24 border-amber-400/75 text-amber-100 cursor-pointer'
+                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
+                                    }`}
+                                  >
+                                    {!unlocked && (
+                                      <Lock className="w-2.5 h-2.5 shrink-0" />
+                                    )}
+                                    <span>{hg.shortName}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Trail Style */}
+                          <div className="space-y-1">
+                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-100/65">
+                              Motion-Trail &amp; Aura Style
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {TRAIL_STYLE_SPECS.map((tr) => {
+                                const unlocked = isTrailStyleUnlocked(
+                                  tr.id,
+                                  stats,
+                                  totalTrialStars,
+                                  isTraining,
+                                );
+                                const active = currentCos.trailStyle === tr.id;
+                                return (
+                                  <button
+                                    key={tr.id}
+                                    type="button"
+                                    disabled={!unlocked}
+                                    title={
+                                      unlocked
+                                        ? tr.name
+                                        : `Locked: ${tr.unlockHint}`
+                                    }
+                                    onClick={() =>
+                                      unlocked &&
+                                      onChangeFighterCosmetics(
+                                        activeOwnerStyle,
+                                        {...currentCos, trailStyle: tr.id},
+                                      )
+                                    }
+                                    className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                      !unlocked
+                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
+                                        : active
+                                          ? 'bg-amber-500/24 border-amber-400/75 text-amber-100 cursor-pointer'
+                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
+                                    }`}
+                                  >
+                                    {!unlocked ? (
+                                      <Lock className="w-2.5 h-2.5 shrink-0" />
+                                    ) : (
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
+                                        style={{backgroundColor: tr.swatch}}
+                                      />
+                                    )}
+                                    <span>{tr.shortName}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Weapon Silhouette Cosmetics (Unlocked via Eclipse Raid & Fighter Mastery) */}
+                          <div>
+                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-200/70 mb-1.5">
+                              Weapon Silhouette
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {WEAPON_SILHOUETTE_SPECS.map((ws) => {
+                                const unlocked = isWeaponStyleUnlocked(
+                                  ws.id,
+                                  raidClears,
+                                  masteryState,
+                                  isTraining,
+                                );
+                                const active = (currentCos.weaponStyle ?? 'default') === ws.id;
+                                return (
+                                  <button
+                                    key={ws.id}
+                                    type="button"
+                                    disabled={!unlocked}
+                                    title={
+                                      unlocked
+                                        ? ws.name
+                                        : `Locked: ${ws.unlockHint}`
+                                    }
+                                    onClick={() =>
+                                      unlocked &&
+                                      onChangeFighterCosmetics(
+                                        activeOwnerStyle,
+                                        {...currentCos, weaponStyle: ws.id},
+                                      )
+                                    }
+                                    className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                      !unlocked
+                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
+                                        : active
+                                          ? 'bg-orange-500/24 border-orange-300/75 text-orange-100 cursor-pointer'
+                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
+                                    }`}
+                                  >
+                                    {!unlocked ? (
+                                      <Lock className="w-2.5 h-2.5 shrink-0" />
+                                    ) : (
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
+                                        style={{backgroundColor: ws.swatch}}
+                                      />
+                                    )}
+                                    <span>{ws.shortName}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1381,6 +1953,40 @@ export function FighterSelect({
                   </div>
                 )}
 
+                {onChangeStageHazardsEnabled && (
+                  <div className="rounded-xl bg-black/45 border border-amber-100/14 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-100">
+                        Stage Hazards &amp; Weather Shifts
+                      </div>
+                      <p className="text-[11px] text-amber-100/60 mt-0.5">
+                        Storm Peak lightning, Volcanic Forge steam vents &amp; Bamboo/Sunset wind gusts
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-black/60 border border-amber-100/14">
+                      {[true, false].map((val) => {
+                        const active = stageHazardsEnabled === val;
+                        return (
+                          <button
+                            key={String(val)}
+                            type="button"
+                            onClick={() => onChangeStageHazardsEnabled(val)}
+                            className={`min-h-[30px] px-3 py-1 rounded text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-all ${
+                              active
+                                ? val
+                                  ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709]'
+                                  : 'bg-white/20 text-amber-50'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {val ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {isTraining && (
                   <div className="rounded-xl bg-black/45 border border-emerald-400/20 px-3.5 py-2.5 text-xs text-amber-100/75">
                     Dojo Training features unlimited time, toggleable hitboxes, dummy behaviors, and instant skill cooldown inside the Training Options drawer.
@@ -1539,6 +2145,8 @@ export function FighterSelect({
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}
           onChangeTouchUiMode={onChangeTouchUiMode}
+          touchLayout={touchLayout}
+          onChangeTouchLayout={onChangeTouchLayout}
           comboHudMode={comboHudMode}
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
@@ -1546,10 +2154,15 @@ export function FighterSelect({
           showFpsCounter={showFpsCounter}
           onChangeShowFpsCounter={onChangeShowFpsCounter}
           stats={stats}
+          trialProgress={trialProgress}
+          masteryState={masteryState}
+          onClaimBounty={onClaimBounty}
+          onRefreshBounties={onRefreshBounties}
           onResetStats={onResetStats}
           replays={replays}
           onWatchReplay={onWatchReplay}
           onDeleteReplay={onDeleteReplay}
+          onImportReplay={onImportReplay}
           mode={mode}
           p1Style={selectedStyle}
           p2Style={p2Style}

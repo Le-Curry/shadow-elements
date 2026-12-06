@@ -5,13 +5,11 @@ import {
   ChevronRight,
   ChevronUp,
 } from 'lucide-react';
-import {
-  SIGNATURE_SKILL_SPECS,
-  SKILL_COOLDOWN,
-  THROW_COOLDOWN,
-} from '../game/constants';
+import {FIGHTER_SPECS} from '../game/constants';
+import {ASSIST_COOLDOWN} from '../game/resonance';
+import {getFighterComboSkill, SKILL_SLOT_COOLDOWNS} from '../game/skills';
 import {sound} from '../game/sound';
-import {ElementStyle} from '../game/types';
+import {ElementStyle, PlayableElementStyle, SkillSlot} from '../game/types';
 
 export type TouchUiPreference = 'auto' | 'on' | 'off';
 
@@ -37,6 +35,64 @@ export function saveTouchUiPreference(pref: TouchUiPreference): void {
   }
 }
 
+export type TouchSpacing = 'compact' | 'standard' | 'wide';
+
+export interface TouchLayoutConfig {
+  /** 0.80 to 1.25 */
+  scale: number;
+  /** 0.35 to 1.00 */
+  opacity: number;
+  spacing: TouchSpacing;
+}
+
+export const TOUCH_LAYOUT_STORAGE_KEY = 'shadow_elements_touch_layout_v1';
+
+export const DEFAULT_TOUCH_LAYOUT: TouchLayoutConfig = {
+  scale: 1,
+  opacity: 0.92,
+  spacing: 'standard',
+};
+
+export function clampTouchLayout(raw: Partial<TouchLayoutConfig>): TouchLayoutConfig {
+  const scaleNum = typeof raw.scale === 'number' && Number.isFinite(raw.scale) ? raw.scale : 1;
+  const opacityNum =
+    typeof raw.opacity === 'number' && Number.isFinite(raw.opacity) ? raw.opacity : 0.92;
+  const spacing: TouchSpacing =
+    raw.spacing === 'compact' || raw.spacing === 'wide' || raw.spacing === 'standard'
+      ? raw.spacing
+      : 'standard';
+  return {
+    scale: Math.round(Math.max(0.8, Math.min(1.25, scaleNum)) * 100) / 100,
+    opacity: Math.round(Math.max(0.35, Math.min(1, opacityNum)) * 100) / 100,
+    spacing,
+  };
+}
+
+export function loadTouchLayoutConfig(): TouchLayoutConfig {
+  if (typeof window === 'undefined') return DEFAULT_TOUCH_LAYOUT;
+  try {
+    const raw = window.localStorage.getItem(TOUCH_LAYOUT_STORAGE_KEY);
+    if (!raw) return DEFAULT_TOUCH_LAYOUT;
+    const parsed = JSON.parse(raw) as Partial<TouchLayoutConfig>;
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_TOUCH_LAYOUT;
+    return clampTouchLayout(parsed);
+  } catch {
+    return DEFAULT_TOUCH_LAYOUT;
+  }
+}
+
+export function saveTouchLayoutConfig(cfg: TouchLayoutConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      TOUCH_LAYOUT_STORAGE_KEY,
+      JSON.stringify(clampTouchLayout(cfg)),
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
 export interface TouchInputState {
   left: boolean;
   right: boolean;
@@ -46,9 +102,11 @@ export interface TouchInputState {
   heavyPressed: boolean;
   kickPressed: boolean;
   grapplePressed: boolean;
-  throwPressed: boolean;
-  skillPressed: boolean;
+  skill1Pressed: boolean;
+  skill2Pressed: boolean;
+  skill3Pressed: boolean;
   surgePressed: boolean;
+  assistPressed?: boolean;
   dodgeDir: -1 | 0 | 1;
 }
 
@@ -57,18 +115,23 @@ type ActionButtonId =
   | 'heavy'
   | 'kick'
   | 'grapple'
-  | 'throw'
-  | 'skill'
-  | 'surge';
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
+  | 'surge'
+  | 'assist';
 
 interface TouchControlsProps {
   inputRef: MutableRefObject<TouchInputState>;
   fighterStyle: ElementStyle;
   surgeReady: boolean;
   energyPct: number;
-  throwCooldown: number;
-  skillCooldown: number;
+  skillCooldowns: [number, number, number];
+  assistAvailable?: boolean;
+  assistCooldown?: number;
+  assistStyle?: PlayableElementStyle | null;
   disabled?: boolean;
+  layout?: TouchLayoutConfig;
 }
 
 interface DpadVisual {
@@ -186,14 +249,17 @@ export function TouchControls({
   fighterStyle,
   surgeReady,
   energyPct,
-  throwCooldown,
-  skillCooldown,
+  skillCooldowns,
+  assistAvailable = false,
+  assistCooldown = 0,
+  assistStyle = null,
   disabled = false,
+  layout = DEFAULT_TOUCH_LAYOUT,
 }: TouchControlsProps) {
-  const [metrics, setMetrics] = useState(computeTouchMetrics);
+  const [baseMetrics, setBaseMetrics] = useState(computeTouchMetrics);
 
   useEffect(() => {
-    const update = () => setMetrics(computeTouchMetrics());
+    const update = () => setBaseMetrics(computeTouchMetrics());
     window.addEventListener('resize', update);
     window.addEventListener('orientationchange', update);
     return () => {
@@ -202,14 +268,33 @@ export function TouchControls({
     };
   }, []);
 
+  const scale = Math.max(0.8, Math.min(1.25, layout.scale));
+  const spacingGapMult =
+    layout.spacing === 'compact' ? 0.65 : layout.spacing === 'wide' ? 1.55 : 1;
+  const edgePadRem =
+    layout.spacing === 'compact'
+      ? '0.45rem'
+      : layout.spacing === 'wide'
+        ? '1.35rem'
+        : '0.75rem';
+  const metrics = {
+    dpad: Math.round(baseMetrics.dpad * scale),
+    nub: Math.round(baseMetrics.nub * scale),
+    primary: Math.round(baseMetrics.primary * scale),
+    util: Math.round(baseMetrics.util * scale),
+    gap: Math.max(4, Math.round(baseMetrics.gap * spacingGapMult)),
+  };
+
   const dpadRef = useRef<HTMLDivElement | null>(null);
   const lightBtnRef = useRef<HTMLButtonElement | null>(null);
   const heavyBtnRef = useRef<HTMLButtonElement | null>(null);
   const kickBtnRef = useRef<HTMLButtonElement | null>(null);
   const grabBtnRef = useRef<HTMLButtonElement | null>(null);
-  const throwBtnRef = useRef<HTMLButtonElement | null>(null);
-  const skillBtnRef = useRef<HTMLButtonElement | null>(null);
+  const skill1BtnRef = useRef<HTMLButtonElement | null>(null);
+  const skill2BtnRef = useRef<HTMLButtonElement | null>(null);
+  const skill3BtnRef = useRef<HTMLButtonElement | null>(null);
   const surgeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const assistBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const dpadTouchIdRef = useRef<number | null>(null);
   const dpadMouseActiveRef = useRef(false);
@@ -236,9 +321,11 @@ export function TouchControls({
     heavy: false,
     kick: false,
     grapple: false,
-    throw: false,
-    skill: false,
+    skill1: false,
+    skill2: false,
+    skill3: false,
     surge: false,
+    assist: false,
   });
 
   const syncPressedButtonsState = () => {
@@ -247,9 +334,11 @@ export function TouchControls({
       heavy: false,
       kick: false,
       grapple: false,
-      throw: false,
-      skill: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
       surge: false,
+      assist: false,
     };
     buttonTouchMapRef.current.forEach((btnId) => {
       active[btnId] = true;
@@ -263,9 +352,11 @@ export function TouchControls({
         prev.heavy === active.heavy &&
         prev.kick === active.kick &&
         prev.grapple === active.grapple &&
-        prev.throw === active.throw &&
-        prev.skill === active.skill &&
-        prev.surge === active.surge
+        prev.skill1 === active.skill1 &&
+        prev.skill2 === active.skill2 &&
+        prev.skill3 === active.skill3 &&
+        prev.surge === active.surge &&
+        prev.assist === active.assist
       ) {
         return prev;
       }
@@ -318,9 +409,11 @@ export function TouchControls({
     else if (btnId === 'heavy') inputRef.current.heavyPressed = true;
     else if (btnId === 'kick') inputRef.current.kickPressed = true;
     else if (btnId === 'grapple') inputRef.current.grapplePressed = true;
-    else if (btnId === 'throw') inputRef.current.throwPressed = true;
-    else if (btnId === 'skill') inputRef.current.skillPressed = true;
+    else if (btnId === 'skill1') inputRef.current.skill1Pressed = true;
+    else if (btnId === 'skill2') inputRef.current.skill2Pressed = true;
+    else if (btnId === 'skill3') inputRef.current.skill3Pressed = true;
     else if (btnId === 'surge') inputRef.current.surgePressed = true;
+    else if (btnId === 'assist') inputRef.current.assistPressed = true;
   };
 
   useEffect(() => {
@@ -340,9 +433,11 @@ export function TouchControls({
       [heavyBtnRef.current, 'heavy'],
       [kickBtnRef.current, 'kick'],
       [grabBtnRef.current, 'grapple'],
-      [throwBtnRef.current, 'throw'],
-      [skillBtnRef.current, 'skill'],
+      [skill1BtnRef.current, 'skill1'],
+      [skill2BtnRef.current, 'skill2'],
+      [skill3BtnRef.current, 'skill3'],
       [surgeBtnRef.current, 'surge'],
+      [assistBtnRef.current, 'assist'],
     ];
 
     const onDpadTouchStart = (e: TouchEvent) => {
@@ -459,7 +554,7 @@ export function TouchControls({
       window.removeEventListener('touchcancel', onWindowTouchEndOrCancel);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [disabled]);
+  }, [disabled, assistAvailable]);
 
   // Desktop mouse fallback so desktop users can test Touch UI when toggled ON
   useEffect(() => {
@@ -518,15 +613,18 @@ export function TouchControls({
 
   const surgeTheme = SURGE_ACCENTS[fighterStyle];
 
+  const controlOpacity = disabled
+    ? 0.28
+    : Math.max(0.35, Math.min(1, layout.opacity));
+
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 sm:px-6 sm:pb-5 select-none touch-none ${
-        disabled ? 'opacity-30' : 'opacity-100'
-      }`}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between select-none touch-none transition-opacity duration-150"
       style={{
-        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+        opacity: controlOpacity,
+        paddingBottom: `max(${edgePadRem}, env(safe-area-inset-bottom))`,
+        paddingLeft: `max(${edgePadRem}, env(safe-area-inset-left))`,
+        paddingRight: `max(${edgePadRem}, env(safe-area-inset-right))`,
       }}
     >
       {/* Left Thumb Zone: 8-Way Virtual D-Pad */}
@@ -627,135 +725,132 @@ export function TouchControls({
         </span>
       </div>
 
-      {/* Right Thumb Zone: Ergonomic 7-Button Martial Arts Cluster */}
+      {/* Right Thumb Zone: Ergonomic 8-Button Signature Skill Cluster */}
       <div
         className="pointer-events-auto touch-none select-none flex items-end"
         style={{gap: metrics.gap}}
       >
-        {/* Tactical Utility Column: Signature Skill (Top), Throwing Weapon (Middle), Close Grab (Bottom) */}
+        {/* Column 1: 3 Stacked One-Tap Signature Combo Skills (SKILL 3 Top, SKILL 2 Mid, SKILL 1 Bottom) */}
         <div
           className="flex flex-col items-center"
-          style={{gap: Math.max(5, metrics.gap - 2)}}
+          style={{gap: Math.max(4, metrics.gap - 2)}}
         >
-          {(() => {
-            const skillReady = skillCooldown <= 0;
-            const skillAccent = SIGNATURE_SKILL_SPECS[fighterStyle].accent;
+          {([3, 2, 1] as SkillSlot[]).map((slot) => {
+            const btnId: ActionButtonId =
+              slot === 1 ? 'skill1' : slot === 2 ? 'skill2' : 'skill3';
+            const btnRef =
+              slot === 1
+                ? skill1BtnRef
+                : slot === 2
+                  ? skill2BtnRef
+                  : skill3BtnRef;
+            const cd = skillCooldowns[slot - 1] ?? 0;
+            const maxCd = SKILL_SLOT_COOLDOWNS[slot];
+            const ready = cd <= 0;
+            const spec = getFighterComboSkill(fighterStyle, slot);
             const radius = 21;
             const circumference = 2 * Math.PI * radius;
-            const progress = skillReady
+            const progress = ready
               ? 1
-              : Math.max(
-                  0,
-                  Math.min(1, (SKILL_COOLDOWN - skillCooldown) / SKILL_COOLDOWN),
-                );
+              : Math.max(0, Math.min(1, (maxCd - cd) / maxCd));
             const dashOffset = circumference * (1 - progress);
+            const slotRingColor =
+              slot === 1 ? '#38bdf8' : slot === 2 ? spec.accent : '#f472b6';
+            const readyCls =
+              slot === 1
+                ? pressedBtns[btnId]
+                  ? 'scale-[0.92] border-sky-200 bg-sky-500/42 text-sky-50 shadow-[0_0_18px_rgba(56,189,248,0.75)]'
+                  : 'border-sky-300/55 bg-[#0d080b]/72 text-sky-100 hover:border-sky-200/80'
+                : slot === 2
+                  ? pressedBtns[btnId]
+                    ? 'scale-[0.92] border-amber-200 bg-amber-500/42 text-amber-50 shadow-[0_0_18px_rgba(251,191,36,0.75)]'
+                    : 'border-amber-300/55 bg-[#0d080b]/72 text-amber-100 hover:border-amber-200/80'
+                  : pressedBtns[btnId]
+                    ? 'scale-[0.92] border-pink-200 bg-pink-500/42 text-pink-50 shadow-[0_0_18px_rgba(244,114,182,0.75)]'
+                    : 'border-pink-300/55 bg-[#0d080b]/72 text-pink-100 hover:border-pink-200/80';
+
             return (
               <button
-                ref={skillBtnRef}
-                type="button" onMouseDown={handleButtonMouseDown('skill')}
+                key={btnId}
+                ref={btnRef}
+                type="button"
+                onMouseDown={handleButtonMouseDown(btnId)}
                 style={{width: metrics.util, height: metrics.util}}
-                aria-label="Signature Skill" className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
-                  skillReady
-                    ? pressedBtns.skill
-                      ? 'scale-[0.92] border-amber-200 bg-amber-500/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
-                      : 'border-amber-300/50 bg-[#0d080b]/70 text-amber-100 hover:border-amber-300/80'
-                    : 'border-amber-100/18 bg-[#0d080b]/55 text-amber-100/55'
+                aria-label={`Skill ${slot}: ${spec.name}`}
+                className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+                  ready
+                    ? readyCls
+                    : 'border-amber-100/18 bg-[#0d080b]/55 text-amber-100/52'
                 }`}
               >
                 <svg
-                  viewBox="0 0 48 48" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
                 >
                   <circle
-                    cx="24" cy="24" r={radius}
-                    fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="2.5"
+                    cx="24"
+                    cy="24"
+                    r={radius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.1)"
+                    strokeWidth="2.6"
                   />
                   <circle
-                    cx="24" cy="24" r={radius}
-                    fill="none" stroke={skillAccent}
-                    strokeWidth="2.5" strokeLinecap="round" strokeDasharray={circumference}
+                    cx="24"
+                    cy="24"
+                    r={radius}
+                    fill="none"
+                    stroke={slotRingColor}
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
                     strokeDashoffset={dashOffset}
-                    strokeOpacity={skillReady ? 0.92 : 0.72}
+                    strokeOpacity={ready ? 0.94 : 0.72}
                   />
                 </svg>
-                <span className="relative font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center">
-                  SKILL
+                <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
+                  SKILL {slot}
                 </span>
-                {!skillReady && (
-                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-amber-200/85 whitespace-nowrap">
-                    {skillCooldown.toFixed(1)}s
+                {!ready && (
+                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-amber-100/85 leading-none mt-0.5 whitespace-nowrap">
+                    {cd.toFixed(1)}s
                   </span>
                 )}
               </button>
             );
-          })()}
+          })}
+        </div>
 
-          {(() => {
-            const throwReady = throwCooldown <= 0;
-            const fillPct = throwReady
-              ? 100
-              : Math.max(
-                  0,
-                  Math.min(
-                    100,
-                    ((THROW_COOLDOWN - throwCooldown) / THROW_COOLDOWN) * 100,
-                  ),
-                );
-            return (
-              <button
-                ref={throwBtnRef}
-                type="button" onMouseDown={handleButtonMouseDown('throw')}
-                style={{width: metrics.util, height: metrics.util}}
-                aria-label="Throw tactical weapon" className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
-                  throwReady
-                    ? pressedBtns.throw
-                      ? 'scale-[0.92] border-cyan-200 bg-cyan-500/45 text-cyan-50 shadow-[0_0_20px_rgba(34,211,238,0.7)]'
-                      : 'border-cyan-300/45 bg-[#0d080b]/68 text-cyan-100 hover:border-cyan-300/75'
-                    : 'border-amber-100/18 bg-[#0d080b]/55 text-amber-100/50'
-                }`}
-              >
-                {!throwReady && (
-                  <span
-                    className="pointer-events-none absolute inset-x-0 bottom-0 bg-cyan-500/20 transition-[height] duration-75" style={{height: `${fillPct}%`}}
-                  />
-                )}
-                <span className="relative font-display text-touch-secondary font-extrabold tracking-tight whitespace-nowrap text-center">
-                  WEAPON
-                </span>
-                {!throwReady && (
-                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-cyan-200/80 whitespace-nowrap">
-                    {throwCooldown.toFixed(1)}s
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
+        {/* Column 2: THROW (Top), KICK (Mid), LIGHT (Bottom) */}
+        <div
+          className="flex flex-col items-center"
+          style={{gap: metrics.gap}}
+        >
           <button
             ref={grabBtnRef}
-            type="button" onMouseDown={handleButtonMouseDown('grapple')}
+            type="button"
+            onMouseDown={handleButtonMouseDown('grapple')}
             style={{width: metrics.util, height: metrics.util}}
-            aria-label="Close-range throw or grapple" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            aria-label="Close-range throw or grapple"
+            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.grapple
                 ? 'scale-[0.92] border-fuchsia-300 bg-fuchsia-500/40 text-fuchsia-50 shadow-[0_0_20px_rgba(217,70,239,0.7)]'
-                : 'border-fuchsia-300/40 bg-[#0d080b]/68 text-fuchsia-100 hover:border-fuchsia-300/75'
+                : 'border-fuchsia-300/45 bg-[#0d080b]/68 text-fuchsia-100 hover:border-fuchsia-300/75'
             }`}
           >
             <span className="font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center">
               THROW
             </span>
           </button>
-        </div>
 
-        <div
-          className="grid grid-cols-2 items-center"
-          style={{gap: metrics.gap}}
-        >
-          {/* Top Row: KICK + SURGE */}
           <button
             ref={kickBtnRef}
-            type="button" onMouseDown={handleButtonMouseDown('kick')}
+            type="button"
+            onMouseDown={handleButtonMouseDown('kick')}
             style={{width: metrics.primary, height: metrics.primary}}
-            aria-label="Kick attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            aria-label="Kick attack"
+            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.kick
                 ? 'scale-[0.92] border-rose-300 bg-rose-500/40 text-rose-50 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
                 : 'border-amber-200/25 bg-[#0d080b]/62 text-amber-100/90 hover:border-rose-300/50'
@@ -767,10 +862,93 @@ export function TouchControls({
           </button>
 
           <button
-            ref={surgeBtnRef}
-            type="button" onMouseDown={handleButtonMouseDown('surge')}
+            ref={lightBtnRef}
+            type="button"
+            onMouseDown={handleButtonMouseDown('light')}
             style={{width: metrics.primary, height: metrics.primary}}
-            aria-label="Elemental Surge" className={`rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
+            aria-label="Light attack"
+            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+              pressedBtns.light
+                ? 'scale-[0.92] border-amber-300 bg-amber-400/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
+                : 'border-amber-300/30 bg-[#0d080b]/65 text-amber-100 hover:border-amber-300/60'
+            }`}
+          >
+            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
+              LIGHT
+            </span>
+          </button>
+        </div>
+
+        {/* Column 3: Optional ASSIST (Top, Crew Battle), SURGE (Mid), HEAVY (Bottom) */}
+        <div
+          className="flex flex-col items-center"
+          style={{gap: metrics.gap}}
+        >
+          {assistAvailable && (
+            <button
+              ref={assistBtnRef}
+              type="button"
+              onMouseDown={handleButtonMouseDown('assist')}
+              style={{width: metrics.util, height: metrics.util}}
+              aria-label={
+                assistStyle
+                  ? `Call ${FIGHTER_SPECS[assistStyle].name} tag assist`
+                  : 'Call crew tag assist'
+              }
+              className={`relative rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+                assistCooldown <= 0
+                  ? pressedBtns.assist
+                    ? 'scale-[0.92] border-teal-200 bg-teal-500/45 text-teal-50 shadow-[0_0_20px_rgba(45,212,191,0.75)]'
+                    : 'border-teal-300/80 bg-teal-950/70 text-teal-100 hover:border-teal-200'
+                  : 'border-teal-300/25 bg-[#0d080b]/60 text-teal-100/50'
+              }`}
+            >
+              <svg
+                className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+                viewBox="0 0 44 44"
+              >
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="2.4"
+                />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="none"
+                  stroke={assistStyle ? FIGHTER_SPECS[assistStyle].accentPrimary : '#2dd4bf'}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 19}
+                  strokeDashoffset={
+                    2 *
+                    Math.PI *
+                    19 *
+                    Math.max(0, Math.min(1, assistCooldown / ASSIST_COOLDOWN))
+                  }
+                />
+              </svg>
+              <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
+                ASSIST
+              </span>
+              {assistCooldown > 0 && (
+                <span className="relative font-mono-tabular text-touch-sub font-semibold text-teal-100/85 leading-none mt-0.5 whitespace-nowrap">
+                  {assistCooldown.toFixed(1)}s
+                </span>
+              )}
+            </button>
+          )}
+          <button
+            ref={surgeBtnRef}
+            type="button"
+            onMouseDown={handleButtonMouseDown('surge')}
+            style={{width: metrics.primary, height: metrics.primary}}
+            aria-label="Elemental Surge"
+            className={`rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
               surgeReady
                 ? `${surgeTheme.readyClass} ${pressedBtns.surge ? 'scale-[0.92]' : 'animate-pulse'}`
                 : pressedBtns.surge
@@ -792,27 +970,13 @@ export function TouchControls({
             )}
           </button>
 
-          {/* Bottom Row: LIGHT + HEAVY */}
-          <button
-            ref={lightBtnRef}
-            type="button" onMouseDown={handleButtonMouseDown('light')}
-            style={{width: metrics.primary, height: metrics.primary}}
-            aria-label="Light attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
-              pressedBtns.light
-                ? 'scale-[0.92] border-amber-300 bg-amber-400/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
-                : 'border-amber-300/30 bg-[#0d080b]/65 text-amber-100 hover:border-amber-300/60'
-            }`}
-          >
-            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
-              LIGHT
-            </span>
-          </button>
-
           <button
             ref={heavyBtnRef}
-            type="button" onMouseDown={handleButtonMouseDown('heavy')}
+            type="button"
+            onMouseDown={handleButtonMouseDown('heavy')}
             style={{width: metrics.primary, height: metrics.primary}}
-            aria-label="Heavy attack" className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            aria-label="Heavy attack"
+            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.heavy
                 ? 'scale-[0.92] border-orange-300 bg-orange-500/45 text-orange-50 shadow-[0_0_20px_rgba(249,115,22,0.7)]'
                 : 'border-orange-300/30 bg-[#0d080b]/65 text-orange-100 hover:border-orange-300/60'

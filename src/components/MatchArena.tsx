@@ -33,9 +33,16 @@ import {
   drainPendingStats,
   extractHUDSnapshot,
   isCinematicMoment,
+  resetTrainingPositions,
   skipRound1Intro,
   stepGame,
 } from '../game/engine';
+import {
+  COMBO_TRIALS_BY_FIGHTER,
+  countFighterTrialStars,
+  formatTrialStepKey,
+  TrialProgressMap,
+} from '../game/trials';
 import {
   DEFAULT_KEYBINDS,
   formatKeyCode,
@@ -66,34 +73,51 @@ import {
   withSeededRandom,
 } from '../game/replay';
 import {renderGameFrame} from '../game/renderer';
+import {
+  ArenaRenderer3D,
+  renderArenaOverlay2D,
+} from '../game/three/arenaRenderer3D';
+import {scheduleNextFrame} from '../game/three/shared';
 import {sound} from '../game/sound';
 import {
   AIDifficultyLevel,
   AnnouncerKind,
   ArenaStageId,
   ComboHudMode,
+  CrewSubMode,
   DummyBehavior,
   ElementStyle,
+  FighterCosmetics,
   GameState,
   HUDStateSnapshot,
   InputState,
   MartialPerkId,
   MatchMode,
   PendingStatDeltas,
+  PlayableElementStyle,
   PlayerStats,
+  RaidBossId,
+  RaidDifficulty,
   SpectatorSpeed,
   WeaponEnchantment,
 } from '../game/types';
+import {
+  MasteryAndBountiesState,
+  MatchBountyReport,
+} from '../game/mastery';
 import {MovelistTabId} from '../game/movelist';
 import {AIInputVisualizer} from './AIInputVisualizer';
 import {MatchHUD, MatchHUDLiveRefs} from './MatchHUD';
 import {MovelistModal} from './MovelistModal';
 import {SettingsModal} from './SettingsModal';
 import {
+  DEFAULT_TOUCH_LAYOUT,
   TouchControls,
   TouchInputState,
+  TouchLayoutConfig,
   TouchUiPreference,
 } from './TouchControls';
+import {TouchActionPill, TouchDirPill} from './TouchInputBadges';
 
 interface MatchArenaProps {
   mode: MatchMode;
@@ -151,6 +175,25 @@ interface MatchArenaProps {
   replays?: SavedReplay[];
   onWatchReplay?: (replay: SavedReplay) => void;
   onDeleteReplay?: (id: string) => void;
+  p1Crew?: PlayableElementStyle[];
+  p2Crew?: PlayableElementStyle[];
+  crewSubMode?: CrewSubMode;
+  p1CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
+  p2CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
+  touchLayout?: TouchLayoutConfig;
+  onChangeTouchLayout?: (next: TouchLayoutConfig) => void;
+  trialProgress?: TrialProgressMap;
+  onCompleteTrial?: (trialId: string) => void;
+  stageHazardsEnabled?: boolean;
+  raidBossId?: RaidBossId;
+  raidDifficulty?: RaidDifficulty;
+  p1MasteryXp?: number;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (id: string) => void;
+  onRefreshBounties?: () => void;
+  onImportReplay?: (replay: SavedReplay) => void;
+  onMatchBountyReport?: (report: MatchBountyReport) => void;
+  onRaidVictory?: (bossId: RaidBossId, difficulty: RaidDifficulty) => void;
 }
 
 const ANNOUNCER_STYLES: Record<
@@ -238,8 +281,28 @@ export function MatchArena({
   replays = [],
   onWatchReplay,
   onDeleteReplay,
+  p1Crew,
+  p2Crew,
+  crewSubMode,
+  p1CosmeticsMap,
+  p2CosmeticsMap,
+  touchLayout = DEFAULT_TOUCH_LAYOUT,
+  onChangeTouchLayout,
+  trialProgress = {},
+  onCompleteTrial,
+  stageHazardsEnabled,
+  raidBossId,
+  raidDifficulty,
+  p1MasteryXp,
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
+  onImportReplay,
+  onMatchBountyReport,
+  onRaidVictory,
 }: MatchArenaProps) {
   const isReplayMode = Boolean(replayData);
+  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rngRef = useRef<SeededRng | null>(null);
   if (!rngRef.current) {
@@ -277,10 +340,34 @@ export function MatchArena({
         p1Perks,
         p2Perks,
         initialHighestCombo: highestComboRecord,
+        p1Crew: replayData?.p1Crew ?? p1Crew,
+        p2Crew: replayData?.p2Crew ?? p2Crew,
+        crewSubMode: replayData?.crewSubMode ?? crewSubMode,
+        p1CosmeticsMap: replayData?.p1CosmeticsMap ?? p1CosmeticsMap,
+        p2CosmeticsMap: replayData?.p2CosmeticsMap ?? p2CosmeticsMap,
+        stageHazardsEnabled:
+          replayData?.stageHazardsEnabled ?? stageHazardsEnabled,
+        raidBossId: replayData?.raidBossId ?? raidBossId,
+        raidDifficulty: replayData?.raidDifficulty ?? raidDifficulty,
       }),
     );
   }
   const [paused, setPaused] = useState(false);
+  const [comboTrialsOpen, setComboTrialsOpen] = useState(false);
+  const [activeTrialIdx, setActiveTrialIdx] = useState(0);
+  const [trialStepIdx, setTrialStepIdx] = useState(0);
+  const [trialCompletedBanner, setTrialCompletedBanner] = useState(false);
+  const comboTrialsOpenRef = useRef(false);
+  const activeTrialIdxRef = useRef(0);
+  const trialStepIdxRef = useRef(0);
+  const trialCompletedRef = useRef(false);
+  const lastProcessedHitSeqRef = useRef(0);
+  const onCompleteTrialRef = useRef(onCompleteTrial);
+  onCompleteTrialRef.current = onCompleteTrial;
+  const fighterTrials =
+    COMBO_TRIALS_BY_FIGHTER[p1Style as PlayableElementStyle] ??
+    COMBO_TRIALS_BY_FIGHTER.fire;
+  const activeTrial = fighterTrials[activeTrialIdx] ?? fighterTrials[0];
   const [spectatorShowTaps, setSpectatorShowTaps] = useState(true);
   const [spectatorSpeed, setSpectatorSpeed] = useState<SpectatorSpeed>(1);
   const [replaySaved, setReplaySaved] = useState(false);
@@ -333,6 +420,7 @@ export function MatchArena({
   const wasPausedBeforeModalRef = useRef(false);
   const lastTimeRef = useRef<number>(performance.now());
   const bossVictoryHandledRef = useRef(false);
+  const bountyReportedRef = useRef(false);
   const onRecordStatsRef = useRef(onRecordStats);
   onRecordStatsRef.current = onRecordStats;
 
@@ -361,18 +449,22 @@ export function MatchArena({
     heavy: boolean;
     kick: boolean;
     grapple: boolean;
-    throw: boolean;
-    skill: boolean;
+    skill1: boolean;
+    skill2: boolean;
+    skill3: boolean;
     surge: boolean;
+    assist: boolean;
     dodgeDir: -1 | 0 | 1;
   }>({
     light: false,
     heavy: false,
     kick: false,
     grapple: false,
-    throw: false,
-    skill: false,
+    skill1: false,
+    skill2: false,
+    skill3: false,
     surge: false,
+    assist: false,
     dodgeDir: 0,
   });
   const edgePressP2Ref = useRef<{
@@ -380,18 +472,22 @@ export function MatchArena({
     heavy: boolean;
     kick: boolean;
     grapple: boolean;
-    throw: boolean;
-    skill: boolean;
+    skill1: boolean;
+    skill2: boolean;
+    skill3: boolean;
     surge: boolean;
+    assist: boolean;
     dodgeDir: -1 | 0 | 1;
   }>({
     light: false,
     heavy: false,
     kick: false,
     grapple: false,
-    throw: false,
-    skill: false,
+    skill1: false,
+    skill2: false,
+    skill3: false,
     surge: false,
+    assist: false,
     dodgeDir: 0,
   });
 
@@ -404,9 +500,11 @@ export function MatchArena({
     heavyPressed: false,
     kickPressed: false,
     grapplePressed: false,
-    throwPressed: false,
-    skillPressed: false,
+    skill1Pressed: false,
+    skill2Pressed: false,
+    skill3Pressed: false,
     surgePressed: false,
+    assistPressed: false,
     dodgeDir: 0,
   });
 
@@ -449,9 +547,11 @@ export function MatchArena({
       heavy: false,
       kick: false,
       grapple: false,
-      throw: false,
-      skill: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
       surge: false,
+      assist: false,
       dodgeDir: 0,
     };
     edgePressP2Ref.current = {
@@ -459,9 +559,11 @@ export function MatchArena({
       heavy: false,
       kick: false,
       grapple: false,
-      throw: false,
-      skill: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
       surge: false,
+      assist: false,
       dodgeDir: 0,
     };
     touchInputRef.current = {
@@ -473,9 +575,11 @@ export function MatchArena({
       heavyPressed: false,
       kickPressed: false,
       grapplePressed: false,
-      throwPressed: false,
-      skillPressed: false,
+      skill1Pressed: false,
+      skill2Pressed: false,
+      skill3Pressed: false,
       surgePressed: false,
+      assistPressed: false,
       dodgeDir: 0,
     };
     lastTapP1Ref.current = {left: 0, right: 0};
@@ -533,6 +637,7 @@ export function MatchArena({
       onRecordStatsRef.current?.(pending);
     }
     bossVictoryHandledRef.current = false;
+    bountyReportedRef.current = false;
     let nextP2Style = p2Style;
     let nextP2Enchantment = p2Enchantment;
     if (mode === 'survival') {
@@ -575,6 +680,14 @@ export function MatchArena({
           p1Perks,
           p2Perks,
           initialHighestCombo: highestComboRecord,
+          p1Crew,
+          p2Crew,
+          crewSubMode,
+          p1CosmeticsMap,
+          p2CosmeticsMap,
+          stageHazardsEnabled,
+          raidBossId,
+          raidDifficulty,
         },
       ),
     );
@@ -603,12 +716,21 @@ export function MatchArena({
         p1Perks,
         p2Perks,
         initialHighestCombo: 0,
+        p1Crew: replayData.p1Crew,
+        p2Crew: replayData.p2Crew,
+        crewSubMode: replayData.crewSubMode,
+        p1CosmeticsMap: replayData.p1CosmeticsMap,
+        p2CosmeticsMap: replayData.p2CosmeticsMap,
+        stageHazardsEnabled: replayData.stageHazardsEnabled,
+        raidBossId: replayData.raidBossId,
+        raidDifficulty: replayData.raidDifficulty,
       }),
     );
+    replayPlayingRef.current = true;
     setReplayFinished(false);
     setReplayPlaying(true);
     setReplayDisplayFrame(0);
-    setPaused(false);
+    applyPausedState(false);
     setHud(extractHUDSnapshot(gameRef.current));
   };
 
@@ -627,6 +749,11 @@ export function MatchArena({
       arena: state.arena,
       p1Style,
       p2Style: initialMatchMetaRef.current.p2Style,
+      p1Crew: p1Crew && p1Crew.length === 3 ? [...p1Crew] : undefined,
+      p2Crew: p2Crew && p2Crew.length === 3 ? [...p2Crew] : undefined,
+      crewSubMode: p1Crew && p1Crew.length === 3 ? crewSubMode : undefined,
+      p1CosmeticsMap,
+      p2CosmeticsMap,
       p1Enchantment,
       p2Enchantment: initialMatchMetaRef.current.p2Enchantment,
       p1Perks: p1Perks ?? DEFAULT_P1_PERKS,
@@ -643,6 +770,9 @@ export function MatchArena({
       p2RoundsWon: state.p2.roundsWon,
       totalFrames: rec.frame,
       skipIntroFrame: rec.skipIntroFrame,
+      stageHazardsEnabled: state.stageHazardsEnabled,
+      raidBossId: state.raid?.bossId ?? raidBossId,
+      raidDifficulty: state.raid?.difficulty ?? raidDifficulty,
       events: rec.snapshotEvents(),
     };
   };
@@ -703,8 +833,8 @@ export function MatchArena({
     const next = !state.training.instantSkillCooldown;
     state.training.instantSkillCooldown = next;
     if (next) {
-      state.p1.skillCooldown = 0;
-      state.p2.skillCooldown = 0;
+      state.p1.skillCooldowns = [0, 0, 0];
+      state.p2.skillCooldowns = [0, 0, 0];
     }
     setHud(extractHUDSnapshot(state));
   };
@@ -792,8 +922,9 @@ export function MatchArena({
           'heavy',
           'kick',
           'grapple',
-          'throw',
-          'skill',
+          'skill1',
+          'skill2',
+          'skill3',
           'surge',
         ] as const;
         const isSkipKey =
@@ -871,14 +1002,20 @@ export function MatchArena({
         if (isActionCodeMatch(code, 'grapple', kb.p1, DEFAULT_KEYBINDS.p1)) {
           edgePressP1Ref.current.grapple = true;
         }
-        if (isActionCodeMatch(code, 'throw', kb.p1, DEFAULT_KEYBINDS.p1)) {
-          edgePressP1Ref.current.throw = true;
+        if (isActionCodeMatch(code, 'skill1', kb.p1, DEFAULT_KEYBINDS.p1)) {
+          edgePressP1Ref.current.skill1 = true;
         }
-        if (isActionCodeMatch(code, 'skill', kb.p1, DEFAULT_KEYBINDS.p1)) {
-          edgePressP1Ref.current.skill = true;
+        if (isActionCodeMatch(code, 'skill2', kb.p1, DEFAULT_KEYBINDS.p1)) {
+          edgePressP1Ref.current.skill2 = true;
+        }
+        if (isActionCodeMatch(code, 'skill3', kb.p1, DEFAULT_KEYBINDS.p1)) {
+          edgePressP1Ref.current.skill3 = true;
         }
         if (isActionCodeMatch(code, 'surge', kb.p1, DEFAULT_KEYBINDS.p1)) {
           edgePressP1Ref.current.surge = true;
+        }
+        if (code === 'KeyQ') {
+          edgePressP1Ref.current.assist = true;
         }
 
         // Player 2 custom bindings
@@ -961,24 +1098,35 @@ export function MatchArena({
         if (
           isActionCodeMatch(
             code,
-            'throw',
+            'skill1',
             kb.p2,
             DEFAULT_KEYBINDS.p2,
             P2_LEGACY_FALLBACKS,
           )
         ) {
-          edgePressP2Ref.current.throw = true;
+          edgePressP2Ref.current.skill1 = true;
         }
         if (
           isActionCodeMatch(
             code,
-            'skill',
+            'skill2',
             kb.p2,
             DEFAULT_KEYBINDS.p2,
             P2_LEGACY_FALLBACKS,
           )
         ) {
-          edgePressP2Ref.current.skill = true;
+          edgePressP2Ref.current.skill2 = true;
+        }
+        if (
+          isActionCodeMatch(
+            code,
+            'skill3',
+            kb.p2,
+            DEFAULT_KEYBINDS.p2,
+            P2_LEGACY_FALLBACKS,
+          )
+        ) {
+          edgePressP2Ref.current.skill3 = true;
         }
         if (
           isActionCodeMatch(
@@ -990,6 +1138,9 @@ export function MatchArena({
           )
         ) {
           edgePressP2Ref.current.surge = true;
+        }
+        if (code === 'ShiftRight') {
+          edgePressP2Ref.current.assist = true;
         }
       } else {
         // Single-Player modes (Versus AI, Arcade Gauntlet, Endless Survival, Training)
@@ -1072,24 +1223,35 @@ export function MatchArena({
         if (
           isActionCodeMatch(
             code,
-            'throw',
+            'skill1',
             kb.single,
             DEFAULT_KEYBINDS.single,
             SINGLE_LEGACY_FALLBACKS,
           )
         ) {
-          edgePressP1Ref.current.throw = true;
+          edgePressP1Ref.current.skill1 = true;
         }
         if (
           isActionCodeMatch(
             code,
-            'skill',
+            'skill2',
             kb.single,
             DEFAULT_KEYBINDS.single,
             SINGLE_LEGACY_FALLBACKS,
           )
         ) {
-          edgePressP1Ref.current.skill = true;
+          edgePressP1Ref.current.skill2 = true;
+        }
+        if (
+          isActionCodeMatch(
+            code,
+            'skill3',
+            kb.single,
+            DEFAULT_KEYBINDS.single,
+            SINGLE_LEGACY_FALLBACKS,
+          )
+        ) {
+          edgePressP1Ref.current.skill3 = true;
         }
         if (
           isActionCodeMatch(
@@ -1101,6 +1263,9 @@ export function MatchArena({
           )
         ) {
           edgePressP1Ref.current.surge = true;
+        }
+        if (code === 'KeyQ') {
+          edgePressP1Ref.current.assist = true;
         }
       }
     };
@@ -1125,15 +1290,41 @@ export function MatchArena({
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    const webglCanvas = webglCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let rafId = 0;
+    let arena3d: ArenaRenderer3D | null = null;
+    if (webglCanvas) {
+      try {
+        arena3d = new ArenaRenderer3D(webglCanvas);
+      } catch {
+        arena3d = null;
+      }
+    }
+
+    const syncWebglSize = () => {
+      if (!arena3d || !webglCanvas) return;
+      const w = webglCanvas.clientWidth || ARENA_WIDTH;
+      const h = webglCanvas.clientHeight || ARENA_HEIGHT;
+      arena3d.resize(w, h);
+    };
+    syncWebglSize();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && webglCanvas) {
+      ro = new ResizeObserver(syncWebglSize);
+      ro.observe(webglCanvas);
+    }
+
+    let cancelNextFrame: (() => void) | null = null;
+    let disposedLoop = false;
     lastTimeRef.current = performance.now();
     let cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
     const updateCachedTextScale = () => {
       cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
+      syncWebglSize();
     };
     window.addEventListener('resize', updateCachedTextScale, {passive: true});
     window.addEventListener('orientationchange', updateCachedTextScale, {
@@ -1160,8 +1351,10 @@ export function MatchArena({
       kickPressed: false,
       grapplePressed: false,
       surgePressed: false,
-      throwPressed: false,
-      skillPressed: false,
+      skill1Pressed: false,
+      skill2Pressed: false,
+      skill3Pressed: false,
+      assistPressed: false,
       dodgeDir: 0,
     });
 
@@ -1227,6 +1420,7 @@ export function MatchArena({
             simAccumRef.current -= FIXED_SIM_DT;
             const frame = replayFrameRef.current;
             if (frame >= maxEndFrame) {
+              replayPlayingRef.current = false;
               setReplayFinished(true);
               setReplayPlaying(false);
               setReplayDisplayFrame(maxEndFrame);
@@ -1292,9 +1486,12 @@ export function MatchArena({
               kickPressed: edgePressP1Ref.current.kick || touch.kickPressed,
               grapplePressed:
                 edgePressP1Ref.current.grapple || touch.grapplePressed,
-              throwPressed: edgePressP1Ref.current.throw || touch.throwPressed,
-              skillPressed: edgePressP1Ref.current.skill || touch.skillPressed,
+              skill1Pressed: edgePressP1Ref.current.skill1 || touch.skill1Pressed,
+              skill2Pressed: edgePressP1Ref.current.skill2 || touch.skill2Pressed,
+              skill3Pressed: edgePressP1Ref.current.skill3 || touch.skill3Pressed,
               surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
+              assistPressed:
+                edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
               dodgeDir:
                 edgePressP1Ref.current.dodgeDir !== 0
                   ? edgePressP1Ref.current.dodgeDir
@@ -1333,9 +1530,11 @@ export function MatchArena({
               heavyPressed: edgePressP2Ref.current.heavy,
               kickPressed: edgePressP2Ref.current.kick,
               grapplePressed: edgePressP2Ref.current.grapple,
-              throwPressed: edgePressP2Ref.current.throw,
-              skillPressed: edgePressP2Ref.current.skill,
+              skill1Pressed: edgePressP2Ref.current.skill1,
+              skill2Pressed: edgePressP2Ref.current.skill2,
+              skill3Pressed: edgePressP2Ref.current.skill3,
               surgePressed: edgePressP2Ref.current.surge,
+              assistPressed: edgePressP2Ref.current.assist,
               dodgeDir: edgePressP2Ref.current.dodgeDir,
             };
             if (firstSubstep) {
@@ -1344,9 +1543,11 @@ export function MatchArena({
                 heavy: false,
                 kick: false,
                 grapple: false,
-                throw: false,
-                skill: false,
+                skill1: false,
+                skill2: false,
+                skill3: false,
                 surge: false,
+                assist: false,
                 dodgeDir: 0,
               };
               edgePressP2Ref.current = {
@@ -1354,18 +1555,22 @@ export function MatchArena({
                 heavy: false,
                 kick: false,
                 grapple: false,
-                throw: false,
-                skill: false,
+                skill1: false,
+                skill2: false,
+                skill3: false,
                 surge: false,
+                assist: false,
                 dodgeDir: 0,
               };
               touch.lightPressed = false;
               touch.heavyPressed = false;
               touch.kickPressed = false;
               touch.grapplePressed = false;
-              touch.throwPressed = false;
-              touch.skillPressed = false;
+              touch.skill1Pressed = false;
+              touch.skill2Pressed = false;
+              touch.skill3Pressed = false;
               touch.surgePressed = false;
+              touch.assistPressed = false;
               touch.dodgeDir = 0;
             }
             const p1Use = firstSubstep ? p1Raw : stripEdges(p1Raw);
@@ -1422,9 +1627,12 @@ export function MatchArena({
               kickPressed: edgePressP1Ref.current.kick || touch.kickPressed,
               grapplePressed:
                 edgePressP1Ref.current.grapple || touch.grapplePressed,
-              throwPressed: edgePressP1Ref.current.throw || touch.throwPressed,
-              skillPressed: edgePressP1Ref.current.skill || touch.skillPressed,
+              skill1Pressed: edgePressP1Ref.current.skill1 || touch.skill1Pressed,
+              skill2Pressed: edgePressP1Ref.current.skill2 || touch.skill2Pressed,
+              skill3Pressed: edgePressP1Ref.current.skill3 || touch.skill3Pressed,
               surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
+              assistPressed:
+                edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
               dodgeDir:
                 edgePressP1Ref.current.dodgeDir !== 0
                   ? edgePressP1Ref.current.dodgeDir
@@ -1436,18 +1644,22 @@ export function MatchArena({
                 heavy: false,
                 kick: false,
                 grapple: false,
-                throw: false,
-                skill: false,
+                skill1: false,
+                skill2: false,
+                skill3: false,
                 surge: false,
+                assist: false,
                 dodgeDir: 0,
               };
               touch.lightPressed = false;
               touch.heavyPressed = false;
               touch.kickPressed = false;
               touch.grapplePressed = false;
-              touch.throwPressed = false;
-              touch.skillPressed = false;
+              touch.skill1Pressed = false;
+              touch.skill2Pressed = false;
+              touch.skill3Pressed = false;
               touch.surgePressed = false;
+              touch.assistPressed = false;
               touch.dodgeDir = 0;
             }
             const useInput = firstSubstep ? rawInput : stripEdges(rawInput);
@@ -1469,10 +1681,60 @@ export function MatchArena({
         if (pending) {
           onRecordStatsRef.current?.(pending);
         }
+
+        // Interactive Combo Trials step evaluation (training mode, zero per-frame React re-renders)
+        if (state.mode === 'training' && comboTrialsOpenRef.current) {
+          const list =
+            COMBO_TRIALS_BY_FIGHTER[state.p1.style as PlayableElementStyle] ??
+            COMBO_TRIALS_BY_FIGHTER.fire;
+          const curTrial = list[activeTrialIdxRef.current] ?? list[0];
+          const ev = state.lastP1HitEvent;
+          if (ev && ev.seq !== lastProcessedHitSeqRef.current) {
+            lastProcessedHitSeqRef.current = ev.seq;
+            if (!trialCompletedRef.current) {
+              const expected = curTrial.steps[trialStepIdxRef.current];
+              if (expected && expected.matches(ev)) {
+                const nextStep = trialStepIdxRef.current + 1;
+                if (nextStep >= curTrial.steps.length) {
+                  trialStepIdxRef.current = curTrial.steps.length;
+                  trialCompletedRef.current = true;
+                  setTrialStepIdx(curTrial.steps.length);
+                  setTrialCompletedBanner(true);
+                  sound.playGong(false, false);
+                  onCompleteTrialRef.current?.(curTrial.id);
+                } else {
+                  trialStepIdxRef.current = nextStep;
+                  setTrialStepIdx(nextStep);
+                }
+              } else if (curTrial.steps[0]?.matches(ev)) {
+                trialStepIdxRef.current = 1;
+                setTrialStepIdx(1);
+              } else if (trialStepIdxRef.current > 0) {
+                trialStepIdxRef.current = 0;
+                setTrialStepIdx(0);
+              }
+            }
+          } else if (
+            !trialCompletedRef.current &&
+            trialStepIdxRef.current > 0 &&
+            !state.p1Combo.isActive &&
+            state.p2.action !== 'hitstun' &&
+            state.p2.action !== 'stunned' &&
+            state.p2.action !== 'knockdown'
+          ) {
+            trialStepIdxRef.current = 0;
+            setTrialStepIdx(0);
+          }
+        }
       }
 
       syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
-      renderGameFrame(ctx, state, cachedTextScale);
+      if (arena3d) {
+        arena3d.render(state, dt);
+        renderArenaOverlay2D(ctx, state, arena3d, cachedTextScale);
+      } else {
+        renderGameFrame(ctx, state, cachedTextScale);
+      }
 
       // Direct 60 FPS GPU-composited DOM bar & combo fade updates (zero React re-renders)
       const refs = hudLiveRefs.current;
@@ -1582,16 +1844,18 @@ export function MatchArena({
         `${state.winnerId ?? ''}|` +
         `${Math.ceil(p1.hp)}|${Math.floor((p1.energy / Math.max(1, p1.maxEnergy)) * 100)}|` +
         `${p1.roundsWon}|${p1.disarmTimer > 0 ? 1 : 0}|${p1.secondWindUsed ? 1 : 0}|` +
-        `${q10(p1.ironWillCooldown)}|${q10(p1.disarmTimer)}|${q10(p1.throwCooldown)}|` +
-        `${q10(p1.skillCooldown)}|${q10(p1.counterStanceTimer)}|${q10(p1.stoneArmorTimer)}|` +
+        `${q10(p1.ironWillCooldown)}|${q10(p1.disarmTimer)}|` +
+        `${q10(p1.skillCooldowns[0])},${q10(p1.skillCooldowns[1])},${q10(p1.skillCooldowns[2])}|${q10(p1.counterStanceTimer)}|${q10(p1.stoneArmorTimer)}|` +
         `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
         `${Math.ceil(p2.hp)}|${Math.floor((p2.energy / Math.max(1, p2.maxEnergy)) * 100)}|` +
         `${p2.roundsWon}|${p2.disarmTimer > 0 ? 1 : 0}|${p2.voidStance ?? ''}|${p2.secondWindUsed ? 1 : 0}|` +
-        `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|${q10(p2.throwCooldown)}|` +
-        `${q10(p2.skillCooldown)}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
+        `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|` +
+        `${q10(p2.skillCooldowns[0])},${q10(p2.skillCooldowns[1])},${q10(p2.skillCooldowns[2])}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
         `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
         `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}:${c1.dynamicBonusTriggered ? 1 : 0}|` +
         `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}:${c2.dynamicBonusTriggered ? 1 : 0}|` +
+        `${q10(p1.assistCooldown)}:${q10(p2.assistCooldown)}|${state.koFinisherCam ? 1 : 0}|` +
+        `${state.raid ? `${Math.ceil(state.raid.shield)}:${state.raid.phase}:${q10(state.raid.staggerTimer)}` : ''}|` +
         `${trackP1Input ? curPulse1 : 0}:${trackP2Input ? curPulse2 : 0}`;
 
       if (inputTriggered || hudKey !== lastHudKey) {
@@ -1609,12 +1873,25 @@ export function MatchArena({
         }
       }
 
-      rafId = requestAnimationFrame(tick);
+      if (!disposedLoop) {
+        cancelNextFrame = scheduleNextFrame(
+          arena3d ? arena3d.glContext : null,
+          arena3d ? arena3d.isSoftwareGl : false,
+          tick,
+        );
+      }
     };
 
-    rafId = requestAnimationFrame(tick);
+    cancelNextFrame = scheduleNextFrame(
+      arena3d ? arena3d.glContext : null,
+      arena3d ? arena3d.isSoftwareGl : false,
+      tick,
+    );
     return () => {
-      cancelAnimationFrame(rafId);
+      disposedLoop = true;
+      cancelNextFrame?.();
+      ro?.disconnect();
+      arena3d?.dispose();
       window.removeEventListener('resize', updateCachedTextScale);
       window.removeEventListener('orientationchange', updateCachedTextScale);
       if (!replayDataRef.current && gameRef.current) {
@@ -1638,12 +1915,15 @@ export function MatchArena({
 
     sound.updateMusicState({
       playing: hud.phase !== 'MATCH_END',
-      paused,
+      paused: paused || (isReplayMode && (!replayPlaying || replayFinished)),
       isBoss: hud.isBossMatch,
       lowHpTension,
     });
   }, [
     paused,
+    isReplayMode,
+    replayPlaying,
+    replayFinished,
     hud.phase,
     hud.isBossMatch,
     hud.p1.hp,
@@ -1676,6 +1956,44 @@ export function MatchArena({
       }
     }
   }, [isReplayMode, mode, hud.isBossMatch, hud.phase, hud.winnerId, onArcadeStageWin]);
+
+  // Emit Mastery XP, Dojo Bounty progress, and Eclipse Raid clear once per completed match
+  useEffect(() => {
+    if (
+      isReplayMode ||
+      mode === 'training' ||
+      mode === 'ai_vs_ai' ||
+      hud.phase !== 'MATCH_END' ||
+      bountyReportedRef.current
+    ) {
+      return;
+    }
+    const state = gameRef.current;
+    if (!state) return;
+    bountyReportedRef.current = true;
+    const won = state.winnerId === 'p1';
+    const bt = state.bountyTracker;
+    const p1Stats = state.combatStats.p1;
+    const isRaid = state.mode === 'eclipse_raid' && Boolean(state.raid);
+    const fighter: PlayableElementStyle = state.p1.style;
+    onMatchBountyReport?.({
+      fighter,
+      won,
+      wonRoundNoChip: bt.p1WonRoundNoChip,
+      landedSkill1: bt.p1LandedSkill1,
+      landedSkill2: bt.p1LandedSkill2,
+      landedSkill3: bt.p1LandedSkill3,
+      finishedWithSurge: bt.p1FinishedWithSurge,
+      highestCombo: p1Stats.highestCombo,
+      criticalHits: p1Stats.criticalHits,
+      defeatedBossOrRaid: won && (state.isBossMatch || isRaid),
+      shatteredRaidShield: bt.p1ShatteredRaidShield,
+      usedCrewAssist: bt.p1UsedCrewAssist,
+    });
+    if (isRaid && won && state.raid) {
+      onRaidVictory?.(state.raid.bossId, state.raid.difficulty);
+    }
+  }, [isReplayMode, mode, hud.phase, onMatchBountyReport, onRaidVictory]);
 
   const currentBehaviorLabel =
     DUMMY_BEHAVIOR_OPTIONS.find(
@@ -1721,10 +2039,16 @@ export function MatchArena({
       {/* Scaled 16:9 Arena Canvas (Fixed 1280x720 Logical Coordinates) */}
       <div className="relative w-full max-w-[177.78dvh] max-h-[56.25vw] aspect-video shadow-2xl overflow-hidden">
         <canvas
+          ref={webglCanvasRef}
+          width={ARENA_WIDTH}
+          height={ARENA_HEIGHT}
+          className="absolute inset-0 w-full h-full block touch-none"
+        />
+        <canvas
           ref={canvasRef}
           width={ARENA_WIDTH}
           height={ARENA_HEIGHT}
-          className="w-full h-full block touch-none"
+          className="relative z-10 w-full h-full block touch-none pointer-events-none"
         />
 
         {/* Arcade Announcer Brush-Stroke Callout & Disarm Banner (Upper Sky Zone - Non-Obstructing) */}
@@ -1838,6 +2162,7 @@ export function MatchArena({
         touchControlsVisible={showTouchControls}
         showFpsCounter={showFpsCounter}
         liveRefs={hudLiveRefs}
+        p1MasteryXp={p1MasteryXp}
       />
 
       {/* Dismissible Mobile Portrait Landscape Recommendation Banner */}
@@ -1964,6 +2289,39 @@ export function MatchArena({
                     }`}
                   >
                     {hud.training.infiniteEnergy ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    const next = !comboTrialsOpen;
+                    comboTrialsOpenRef.current = next;
+                    setComboTrialsOpen(next);
+                    trialStepIdxRef.current = 0;
+                    trialCompletedRef.current = false;
+                    setTrialStepIdx(0);
+                    setTrialCompletedBanner(false);
+                    if (next) {
+                      resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
+                      gameRef.current.training.dummyBehavior = 'stand';
+                      setHud(extractHUDSnapshot(gameRef.current));
+                    }
+                  }}
+                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
+                >
+                  <span>
+                    Combo Trials (★{countFighterTrialStars(trialProgress, p1Style as PlayableElementStyle)}/4)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                      comboTrialsOpen
+                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
+                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    }`}
+                  >
+                    {comboTrialsOpen ? 'ON' : 'OFF'}
                   </span>
                 </button>
 
@@ -2225,7 +2583,7 @@ export function MatchArena({
                       {`${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)} Move/Block · ${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} Jump/Crouch`}
                     </div>
                     <div>
-                      {`${formatKeyCode(keybinds.p1.light)}×3 Light · ${formatKeyCode(keybinds.p1.heavy)} Heavy · ${formatKeyCode(keybinds.p1.kick)} Kick · ${formatKeyCode(keybinds.p1.grapple)} Grab · ${formatKeyCode(keybinds.p1.throw)} Throw · ${formatKeyCode(keybinds.p1.skill)} Skill · ${formatKeyCode(keybinds.p1.surge)} Surge`}
+                      {`${formatKeyCode(keybinds.p1.light)}×3 Light · ${formatKeyCode(keybinds.p1.heavy)} Heavy · ${formatKeyCode(keybinds.p1.kick)} Kick · ${formatKeyCode(keybinds.p1.grapple)} Throw · ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} Skills · ${formatKeyCode(keybinds.p1.surge)} Surge`}
                     </div>
                   </div>
                   <div>
@@ -2234,7 +2592,7 @@ export function MatchArena({
                       {`${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)} Move/Block · ${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} Jump/Crouch`}
                     </div>
                     <div>
-                      {`${formatKeyCode(keybinds.p2.light)}×3 Light · ${formatKeyCode(keybinds.p2.heavy)} Heavy · ${formatKeyCode(keybinds.p2.kick)} Kick · ${formatKeyCode(keybinds.p2.grapple)} Grab · ${formatKeyCode(keybinds.p2.throw)} Throw · ${formatKeyCode(keybinds.p2.skill)} Skill · ${formatKeyCode(keybinds.p2.surge)} Surge`}
+                      {`${formatKeyCode(keybinds.p2.light)}×3 Light · ${formatKeyCode(keybinds.p2.heavy)} Heavy · ${formatKeyCode(keybinds.p2.kick)} Kick · ${formatKeyCode(keybinds.p2.grapple)} Throw · ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} Skills · ${formatKeyCode(keybinds.p2.surge)} Surge`}
                     </div>
                   </div>
                 </div>
@@ -2262,33 +2620,37 @@ export function MatchArena({
                     <kbd className="font-mono-tabular text-amber-200">
                       {`${formatKeyCode(keybinds.single.light)} (×3)`}
                     </kbd>{' '}
-                    Dir. Light / Combo
+                    Auto-Combo
                   </div>
                   <div>
                     <kbd className="font-mono-tabular text-amber-200">
                       {formatKeyCode(keybinds.single.heavy)}
                     </kbd>{' '}
-                    Dir. Heavy ·{' '}
+                    Heavy ·{' '}
                     <kbd className="font-mono-tabular text-amber-200">
                       {formatKeyCode(keybinds.single.kick)}
                     </kbd>{' '}
-                    Dir. Kick
+                    Kick (↓ Sweep)
                   </div>
                   <div>
                     <kbd className="font-mono-tabular text-fuchsia-200">
                       {formatKeyCode(keybinds.single.grapple)}
                     </kbd>{' '}
-                    Close Grab / Tech
+                    Close Throw / Tech
                   </div>
                   <div>
-                    <kbd className="font-mono-tabular text-cyan-200">
-                      {formatKeyCode(keybinds.single.throw)}
-                    </kbd>{' '}
-                    Throw (6s) ·{' '}
+                    <kbd className="font-mono-tabular text-sky-200">
+                      {formatKeyCode(keybinds.single.skill1)}
+                    </kbd>
+                    /
                     <kbd className="font-mono-tabular text-amber-200">
-                      {formatKeyCode(keybinds.single.skill)}
+                      {formatKeyCode(keybinds.single.skill2)}
+                    </kbd>
+                    /
+                    <kbd className="font-mono-tabular text-pink-200">
+                      {formatKeyCode(keybinds.single.skill3)}
                     </kbd>{' '}
-                    Skill (8s)
+                    Skills 1·2·3
                   </div>
                   <div>
                     <kbd className="font-mono-tabular text-amber-200">
@@ -2804,6 +3166,189 @@ export function MatchArena({
           </div>
         )}
 
+      {/* Interactive Combo Trials Live Sequence HUD (Dojo Training) */}
+      {mode === 'training' && comboTrialsOpen && !hud.isSuperFreeze && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-[74px] sm:top-[84px] left-1/2 -translate-x-1/2 z-20 w-[min(94vw,620px)] rounded-xl border border-emerald-300/35 bg-[#0a0f12]/90 px-3 py-2 shadow-xl space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-emerald-200 truncate">
+                Trial {activeTrial.index}/4: {activeTrial.title}
+              </span>
+              {trialProgress[activeTrial.id] && (
+                <span className="text-amber-300 text-xs font-bold">★</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              {fighterTrials.map((tr, i) => {
+                const done = Boolean(trialProgress[tr.id]);
+                const cur = i === activeTrialIdx;
+                return (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      activeTrialIdxRef.current = i;
+                      trialStepIdxRef.current = 0;
+                      trialCompletedRef.current = false;
+                      setActiveTrialIdx(i);
+                      setTrialStepIdx(0);
+                      setTrialCompletedBanner(false);
+                      resetTrainingPositions(gameRef.current, tr.autoFillSurge);
+                      setHud(extractHUDSnapshot(gameRef.current));
+                    }}
+                    className={`min-w-[26px] h-[22px] px-1.5 rounded text-[10px] font-mono-tabular font-bold border cursor-pointer ${
+                      cur
+                        ? 'bg-emerald-400 text-[#07120e] border-emerald-300'
+                        : done
+                          ? 'bg-amber-500/25 border-amber-300/55 text-amber-200'
+                          : 'bg-black/50 border-white/15 text-amber-100/70'
+                    }`}
+                  >
+                    {done ? `★${tr.index}` : `T${tr.index}`}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  trialStepIdxRef.current = 0;
+                  trialCompletedRef.current = false;
+                  setTrialStepIdx(0);
+                  setTrialCompletedBanner(false);
+                  resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
+                  setHud(extractHUDSnapshot(gameRef.current));
+                }}
+                className="h-[22px] px-2 rounded text-[10px] font-bold uppercase tracking-wider bg-white/8 border border-amber-100/20 text-amber-100/85 hover:bg-white/14 cursor-pointer"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-1.5 py-0.5">
+            {activeTrial.steps.map((step, sIdx) => {
+              const hit = sIdx < trialStepIdx || trialCompletedBanner;
+              const isNext = sIdx === trialStepIdx && !trialCompletedBanner;
+              return (
+                <div key={step.id} className="inline-flex items-center gap-1">
+                  {sIdx > 0 && (
+                    <span className="text-xs font-bold text-amber-200/55">→</span>
+                  )}
+                  <div
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
+                      hit
+                        ? 'bg-emerald-500/32 border-emerald-300 text-emerald-100'
+                        : isNext
+                          ? 'bg-amber-500/20 border-amber-300/75 text-amber-50'
+                          : 'bg-black/55 border-amber-100/18 text-amber-100/65'
+                    }`}
+                  >
+                    {showTouchControls ? (
+                      step.touchTokens.map((tok, tIdx) =>
+                        tok.kind === 'btn' ? (
+                          <TouchActionPill key={tIdx} button={tok.button} compact />
+                        ) : tok.kind === 'dir' ? (
+                          <TouchDirPill key={tIdx} label={tok.label} compact />
+                        ) : (
+                          <span key={tIdx} className="text-[10px] font-bold opacity-80">
+                            {tok.label}
+                          </span>
+                        ),
+                      )
+                    ) : (
+                      <span className="font-mono-tabular text-[11px] font-extrabold tracking-wide whitespace-nowrap">
+                        {formatTrialStepKey(step, keybinds.single)}
+                      </span>
+                    )}
+                    {hit && <Check className="w-3 h-3 text-emerald-300 shrink-0" />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {trialCompletedBanner ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/22 border border-emerald-300/65 px-2.5 py-1.5">
+              <span className="font-display text-xs font-extrabold uppercase tracking-wider text-emerald-200">
+                ★ TRIAL COMPLETE!
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    trialStepIdxRef.current = 0;
+                    trialCompletedRef.current = false;
+                    setTrialStepIdx(0);
+                    setTrialCompletedBanner(false);
+                    resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
+                    setHud(extractHUDSnapshot(gameRef.current));
+                  }}
+                  className="px-2 py-0.5 rounded bg-black/55 border border-emerald-200/40 text-[10px] font-bold uppercase text-emerald-100 cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    const nextIdx = (activeTrialIdx + 1) % fighterTrials.length;
+                    const nextTr = fighterTrials[nextIdx];
+                    activeTrialIdxRef.current = nextIdx;
+                    trialStepIdxRef.current = 0;
+                    trialCompletedRef.current = false;
+                    setActiveTrialIdx(nextIdx);
+                    setTrialStepIdx(0);
+                    setTrialCompletedBanner(false);
+                    resetTrainingPositions(gameRef.current, nextTr.autoFillSurge);
+                    setHud(extractHUDSnapshot(gameRef.current));
+                  }}
+                  className="px-2.5 py-0.5 rounded bg-emerald-400 text-[#06130e] text-[10px] font-extrabold uppercase cursor-pointer"
+                >
+                  Next Trial
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="text-center text-[10px] text-amber-100/65 truncate">
+              {activeTrial.hint}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Cinematic Ult-vs-Ult Surge Clash Prompt Banner */}
+      {hud.surgeClash && (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            touchInputRef.current.lightPressed = true;
+          }}
+          className="absolute top-[24%] left-1/2 -translate-x-1/2 z-30 w-[min(90vw,420px)] rounded-xl border-2 border-yellow-300/85 bg-[#0b0612]/92 px-4 py-2.5 text-center shadow-2xl select-none cursor-pointer"
+        >
+          <div className="font-display text-lg sm:text-2xl font-black uppercase tracking-[0.14em] text-yellow-200">
+            CLASH! TAP FAST!
+          </div>
+          <div className="mt-1.5 relative h-3 rounded-full bg-black/80 border border-white/25 overflow-hidden">
+            <div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-75"
+              style={{width: `${Math.round(((hud.surgeClash.balance + 1) / 2) * 100)}%`}}
+            />
+            <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/80" />
+          </div>
+          <div className="mt-1 flex items-center justify-between text-[10px] font-mono-tabular font-bold uppercase text-amber-100/85">
+            <span>P1 Taps: {hud.surgeClash.p1Taps}</span>
+            <span className="text-yellow-300">{hud.surgeClash.timeLeft.toFixed(1)}s</span>
+            <span>P2 Taps: {hud.surgeClash.p2Taps}</span>
+          </div>
+        </div>
+      )}
+
       {/* Multi-Touch Virtual Controls (Left 8-Way D-Pad & Right Action Buttons) */}
       {showTouchControls && (
         <TouchControls
@@ -2811,8 +3356,13 @@ export function MatchArena({
           fighterStyle={hud.p1.style}
           surgeReady={hud.p1.energy >= hud.p1.maxEnergy}
           energyPct={(hud.p1.energy / hud.p1.maxEnergy) * 100}
-          throwCooldown={hud.p1.throwCooldown}
-          skillCooldown={hud.p1.skillCooldown}
+          skillCooldowns={hud.p1.skillCooldowns}
+          assistAvailable={Boolean(
+            hud.crew?.active && hud.crew.p1NextAssistStyle,
+          )}
+          assistCooldown={hud.p1.assistCooldown}
+          assistStyle={hud.crew?.p1NextAssistStyle ?? undefined}
+          layout={touchLayout}
           disabled={paused || movelistOpen || keybindsOpen || hud.phase === 'MATCH_END'}
         />
       )}
@@ -3091,8 +3641,8 @@ export function MatchArena({
       {!isReplayMode && !showTouchControls && mode !== 'ai_vs_ai' && (
         <div className="pointer-events-none hidden md:block absolute bottom-3 right-4 z-20 text-[11px] text-amber-100/45">
           {mode === 'local_pvp'
-            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.surge)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)}/${formatKeyCode(keybinds.p1.throw)}/${formatKeyCode(keybinds.p1.skill)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.surge)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)}/${formatKeyCode(keybinds.p2.throw)}/${formatKeyCode(keybinds.p2.skill)}`
-            : `${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)} Move · 2× Step · Away Block · ${formatKeyCode(keybinds.single.light)}×3 Light · ${formatKeyCode(keybinds.single.heavy)} Heavy · ${formatKeyCode(keybinds.single.kick)} Kick · ${formatKeyCode(keybinds.single.grapple)} Grab · ${formatKeyCode(keybinds.single.throw)} Throw · ${formatKeyCode(keybinds.single.skill)} Skill · ${formatKeyCode(keybinds.single.surge)} Surge`}
+            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)} · Skills ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} · ${formatKeyCode(keybinds.p1.surge)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)} · Skills ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} · ${formatKeyCode(keybinds.p2.surge)}`
+            : `${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)} Move · 2× Step · Away Block · ${formatKeyCode(keybinds.single.light)}×3 Auto · ${formatKeyCode(keybinds.single.heavy)} Heavy · ${formatKeyCode(keybinds.single.kick)} Kick · ${formatKeyCode(keybinds.single.grapple)} Throw · ${formatKeyCode(keybinds.single.skill1)}/${formatKeyCode(keybinds.single.skill2)}/${formatKeyCode(keybinds.single.skill3)} Skills · ${formatKeyCode(keybinds.single.surge)} Surge`}
         </div>
       )}
 
@@ -3120,6 +3670,8 @@ export function MatchArena({
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}
           onChangeTouchUiMode={onChangeTouchUiMode}
+          touchLayout={touchLayout}
+          onChangeTouchLayout={onChangeTouchLayout}
           comboHudMode={comboHudMode}
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}
@@ -3127,10 +3679,15 @@ export function MatchArena({
           showFpsCounter={showFpsCounter}
           onChangeShowFpsCounter={onChangeShowFpsCounter}
           stats={stats}
+          trialProgress={trialProgress}
           onResetStats={onResetStats}
           replays={replays}
           onWatchReplay={onWatchReplay}
           onDeleteReplay={onDeleteReplay}
+          onImportReplay={onImportReplay}
+          masteryState={masteryState}
+          onClaimBounty={onClaimBounty}
+          onRefreshBounties={onRefreshBounties}
           mode={mode}
           p1Style={hud.p1.style}
           p2Style={hud.p2.style}

@@ -82,10 +82,10 @@ export const STAGE_RIGHT = 1204;
 
 export const GRAVITY = 2150;
 export const ROUND_TIME_SECONDS = 60;
-export const INPUT_BUFFER_WINDOW = 0.12; // 120ms crisp free-flow input buffer
-export const COMBO_LINK_WINDOW = 0.3; // Rhythm window after light/kick hit to chain next combo step
-export const WALL_JUMP_EDGE_MARGIN = 112; // Proximity to STAGE_LEFT / STAGE_RIGHT to trigger wall-jump kick
-export const KNEE_STRIKE_MAX_RANGE = 132; // Close-range threshold for Forward + Kick knee strike
+export const INPUT_BUFFER_WINDOW = 0.16; // 160ms forgiving free-flow input buffer
+export const COMBO_LINK_WINDOW = 0.38; // 380ms rhythm window after hit to chain next combo step
+export const WALL_JUMP_EDGE_MARGIN = 115; // Forgiving proximity (>110px) to arena walls for wall-jump kick
+export const KNEE_STRIKE_MAX_RANGE = 220; // Generous tracking range for Forward + Kick knee lunge
 export const DYNAMIC_COMBO_ENERGY_BONUS_PCT = 0.1; // +10% Surge energy for 4+ hit, 3+ category combo
 export const ROUNDS_TO_WIN = 2;
 
@@ -687,9 +687,9 @@ export const KICK_SPECS: Record<KickVariant, AttackSpec> = {
     hitstun: 0.44,
     energyOnHit: 11,
     energyOnBlock: 4,
-    reach: 74,
-    hitboxHeight: 58,
-    hitboxOffsetY: -112,
+    reach: 88,
+    hitboxHeight: 60,
+    hitboxOffsetY: -110,
   },
   kick_back_heel: {
     windup: 0.065,

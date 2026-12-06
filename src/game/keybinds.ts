@@ -9,9 +9,10 @@ export type KeybindAction =
   | 'heavy'
   | 'kick'
   | 'grapple'
-  | 'surge'
-  | 'throw'
-  | 'skill';
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
+  | 'surge';
 
 export type KeybindProfileId = 'single' | 'p1' | 'p2';
 
@@ -32,15 +33,16 @@ export interface KeybindActionMeta {
 export const KEYBIND_ACTION_LIST: KeybindActionMeta[] = [
   {action: 'left', label: 'Move Left', hint: 'Hold away to Block · 2× Shadow-Step'},
   {action: 'right', label: 'Move Right', hint: 'Hold away to Block · 2× Shadow-Step'},
-  {action: 'up', label: 'Jump', hint: 'Up+Light/Heavy Anti-Air · Aerial attacks'},
-  {action: 'down', label: 'Crouch', hint: 'Lowers head hurtbox · Down+Light/Heavy/Kick'},
-  {action: 'light', label: 'Light Attack', hint: 'Neutral ×3 Combo · Forward/Up/Down/Air variants'},
-  {action: 'heavy', label: 'Heavy Attack', hint: 'Crit & Disarm · Forward/Up/Down/Air Dive'},
-  {action: 'kick', label: 'Kick Attack', hint: 'Neutral / Crouch Sweep / Air Dive'},
-  {action: 'grapple', label: 'Throw / Grapple', hint: 'Close-range Guard Break (Forward/Back) · or Light+Kick'},
+  {action: 'up', label: 'Jump', hint: 'Leap over lows and shockwaves'},
+  {action: 'down', label: 'Crouch', hint: 'Lowers hurtbox · Down+Heavy/Kick Low Sweep'},
+  {action: 'light', label: 'Light Attack', hint: 'Simple 3-tap auto-combo (tap ×3)'},
+  {action: 'heavy', label: 'Heavy Attack', hint: 'Power strike · Down+Heavy Low Sweep'},
+  {action: 'kick', label: 'Kick Attack', hint: 'Fast kick · Down+Kick Low Sweep'},
+  {action: 'grapple', label: 'Throw / Grapple', hint: 'Close-range Guard Break'},
+  {action: 'skill1', label: 'Skill 1 (5s CD)', hint: 'One-tap Signature Combo Skill 1'},
+  {action: 'skill2', label: 'Skill 2 (7s CD)', hint: 'One-tap Signature Combo Skill 2'},
+  {action: 'skill3', label: 'Skill 3 (9s CD)', hint: 'One-tap Signature Combo Skill 3'},
   {action: 'surge', label: 'Elemental Surge', hint: 'Unleash at 100% Surge energy'},
-  {action: 'throw', label: 'Throwing Weapon', hint: 'Ranged projectile (6s cooldown)'},
-  {action: 'skill', label: 'Signature Skill', hint: 'Unique fighter ability (8s cooldown)'},
 ];
 
 export const DEFAULT_KEYBINDS: KeybindConfig = {
@@ -51,11 +53,12 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     down: 'KeyS',
     light: 'KeyJ',
     heavy: 'KeyK',
-    kick: 'KeyU',
+    kick: 'KeyH',
     grapple: 'KeyY',
+    skill1: 'KeyU',
+    skill2: 'KeyI',
+    skill3: 'KeyO',
     surge: 'KeyL',
-    throw: 'KeyI',
-    skill: 'KeyO',
   },
   p1: {
     left: 'KeyA',
@@ -64,24 +67,26 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     down: 'KeyS',
     light: 'KeyF',
     heavy: 'KeyG',
-    kick: 'KeyR',
-    grapple: 'KeyT',
+    kick: 'KeyV',
+    grapple: 'KeyC',
+    skill1: 'KeyU',
+    skill2: 'KeyI',
+    skill3: 'KeyO',
     surge: 'KeyH',
-    throw: 'KeyE',
-    skill: 'KeyQ',
   },
   p2: {
     left: 'ArrowLeft',
     right: 'ArrowRight',
     up: 'ArrowUp',
     down: 'ArrowDown',
-    light: 'KeyJ',
-    heavy: 'KeyK',
-    kick: 'KeyU',
-    grapple: 'KeyM',
-    surge: 'KeyL',
-    throw: 'KeyI',
-    skill: 'KeyO',
+    light: 'Numpad1',
+    heavy: 'Numpad2',
+    kick: 'Numpad0',
+    grapple: 'Numpad7',
+    skill1: 'Numpad4',
+    skill2: 'Numpad5',
+    skill3: 'Numpad6',
+    surge: 'Numpad3',
   },
 };
 
@@ -96,21 +101,16 @@ export const SINGLE_LEGACY_FALLBACKS: Partial<Record<KeybindAction, string>> = {
   heavy: 'KeyX',
   kick: 'KeyV',
   surge: 'KeyC',
-  throw: 'KeyB',
-  skill: 'KeyN',
 };
 
 export const P2_LEGACY_FALLBACKS: Partial<Record<KeybindAction, string>> = {
-  light: 'Numpad1',
-  heavy: 'Numpad2',
-  kick: 'Numpad4',
-  grapple: 'Numpad7',
-  surge: 'Numpad3',
-  throw: 'Numpad5',
-  skill: 'Numpad6',
+  light: 'KeyJ',
+  heavy: 'KeyK',
+  kick: 'KeyM',
+  surge: 'KeyL',
 };
 
-const STORAGE_KEY = 'shadow_elements_keybinds_v1';
+const STORAGE_KEY = 'shadow_elements_keybinds_v2';
 
 function cloneDefaults(): KeybindConfig {
   return {

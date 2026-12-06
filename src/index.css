@@ -611,15 +611,37 @@
 
 @keyframes comboPop {
   0% {
-    transform: scale(1.24);
+    transform: scale(1.34) translateY(-2px);
+    opacity: 0.92;
+  }
+  58% {
+    transform: scale(0.96) translateY(0);
+    opacity: 1;
   }
   100% {
-    transform: scale(1);
+    transform: scale(1) translateY(0);
+    opacity: 1;
   }
 }
 
 .animate-combo-pop {
-  animation: comboPop 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+  animation: comboPop 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes surgeReadyPulse {
+  0%,
+  100% {
+    opacity: 0.88;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-surge-ready {
+  will-change: opacity;
+  animation: surgeReadyPulse 1.05s ease-in-out infinite;
 }
 
 @keyframes announcerBrushIn {
@@ -1171,4 +1193,230 @@
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* ==========================================================================
+   Desktop-Only UI Optimization (Mobile & Tablet <=1024px / <=559px untouched)
+   ========================================================================== */
+
+@media only screen and (min-width: 1025px) and (min-height: 560px) {
+  /* Expand Settings & Movelist modals to utilize Desktop viewport cleanly */
+  .desktop-settings-shell {
+    width: min(1240px, 92vw);
+    max-width: min(1240px, 92vw);
+    height: min(840px, 90vh);
+    max-height: 90vh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .desktop-settings-shell.desktop-split-shell {
+    width: min(1380px, 95vw);
+    max-width: min(1380px, 95vw);
+  }
+
+  /* Tightened, balanced Desktop modal header, tab bar, body, and footer */
+  .desktop-settings-shell > .modal-header-compact {
+    padding: 11px 22px 9px;
+    align-items: center;
+  }
+
+  .desktop-settings-shell > .modal-header-compact .modal-eyebrow {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .desktop-settings-shell > .modal-header-compact .text-modal-heading {
+    font-size: 1.35rem;
+    line-height: 1.12;
+  }
+
+  .desktop-settings-shell > .modal-tabs-compact {
+    padding: 7px 22px;
+    gap: 8px;
+  }
+
+  .desktop-settings-shell > .modal-tabs-compact button {
+    min-height: 36px;
+    padding: 6px 13px;
+    font-size: 0.8125rem;
+  }
+
+  .desktop-settings-shell > .settings-tab-body {
+    padding: 16px 24px 24px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .desktop-settings-shell > .settings-tab-body-movelist {
+    padding: 11px 20px 12px;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Hide redundant bottom Done footer bar on Desktop (top-right X closes modal) */
+  .desktop-settings-shell > .modal-footer-compact {
+    display: none;
+  }
+
+  /* Compact inline switcher row & crisp spacing inside Movelist */
+  .desktop-settings-shell .movelist-content-root,
+  .desktop-settings-shell .movelist-pane-root {
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .desktop-settings-shell .movelist-desktop-switcher-bar {
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+
+  .desktop-settings-shell .movelist-desktop-switcher-bar button {
+    min-height: 30px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  /* Un-truncated Full-Text Fighter Selector Tabs with smooth horizontal scroll */
+  .desktop-settings-shell .movelist-fighter-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 8px;
+    flex-shrink: 0;
+    padding-bottom: 4px;
+  }
+
+  .desktop-settings-shell .movelist-fighter-tabs button {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 8px 14px;
+    gap: 8px;
+    overflow: visible;
+  }
+
+  .desktop-settings-shell .movelist-fighter-tabs button > div {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .desktop-settings-shell .movelist-fighter-tabs .fighter-tab-sub {
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* Full-Height Side-by-Side Two-Pane Movelist Cutout (46% / 54%) */
+  .desktop-settings-shell .movelist-split-panes:not(.movelist-split-stacked) {
+    flex: 1 1 0%;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    gap: 16px;
+    overflow: hidden;
+  }
+
+  .desktop-settings-shell
+    .movelist-split-panes:not(.movelist-split-stacked)
+    > .movelist-cutout-pane {
+    width: 46%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+    padding: 12px 14px;
+    gap: 6px;
+  }
+
+  .desktop-settings-shell .movelist-cutout-header {
+    flex-shrink: 0;
+  }
+
+  /* Flexible canvas viewport container: strictly bounded so bottom controls never clip */
+  .desktop-settings-shell .movelist-canvas-stage {
+    flex: 1 1 0%;
+    min-height: 0;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .desktop-settings-shell .movelist-preview-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    aspect-ratio: auto !important;
+    display: block;
+  }
+
+  .desktop-settings-shell .movelist-cutout-toolbar {
+    flex-shrink: 0;
+    padding-top: 8px;
+  }
+
+  .desktop-settings-shell
+    .movelist-split-panes:not(.movelist-split-stacked)
+    > .movelist-list-pane {
+    width: 54%;
+    height: 100%;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 6px;
+    padding-bottom: 16px;
+  }
+
+  /* Stacked side-by-side 2P split view canvas protection */
+  .desktop-settings-shell .movelist-split-stacked > .movelist-cutout-pane {
+    height: clamp(230px, 38vh, 320px);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  /* Balanced Desktop spacing for Mode Select, Fighter & Loadout, and Bracket */
+  .mode-select-wrap {
+    max-width: 1040px;
+    padding-top: 2rem;
+    padding-bottom: 2.5rem;
+  }
+
+  .mode-select-grid {
+    gap: 1rem 1.25rem;
+  }
+
+  .fighter-loadout-shell {
+    max-width: 1180px;
+    padding-left: 1.75rem;
+    padding-right: 1.75rem;
+  }
+
+  .fighter-header-compact {
+    max-width: 1180px;
+    padding-left: 1.75rem;
+    padding-right: 1.75rem;
+  }
+
+  .bracket-columns-grid {
+    gap: 1.75rem;
+  }
+}
+
 

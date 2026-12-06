@@ -4,6 +4,7 @@ import {syncCanvasDpr} from '../game/canvas';
 import {ARENA_HEIGHT, ARENA_WIDTH} from '../game/constants';
 import {KeybindConfig} from '../game/keybinds';
 import {renderTitleBackdrop} from '../game/renderer';
+import {MasteryAndBountiesState} from '../game/mastery';
 import {SavedReplay} from '../game/replay';
 import {
   ArenaSelection,
@@ -41,6 +42,10 @@ interface TitleScreenProps {
   replays: SavedReplay[];
   onWatchReplay: (replay: SavedReplay) => void;
   onDeleteReplay: (id: string) => void;
+  onImportReplay?: (replay: SavedReplay) => void;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (bountyId: string) => void;
+  onRefreshBounties?: () => void;
   autoOpenSettingsTab?: SettingsTabId | null;
   onConsumeAutoOpenSettings?: () => void;
 }
@@ -71,6 +76,10 @@ export function TitleScreen({
   replays,
   onWatchReplay,
   onDeleteReplay,
+  onImportReplay,
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
   autoOpenSettingsTab,
   onConsumeAutoOpenSettings,
 }: TitleScreenProps) {
@@ -189,6 +198,10 @@ export function TitleScreen({
           replays={replays}
           onWatchReplay={onWatchReplay}
           onDeleteReplay={onDeleteReplay}
+          onImportReplay={onImportReplay}
+          masteryState={masteryState}
+          onClaimBounty={onClaimBounty}
+          onRefreshBounties={onRefreshBounties}
           mode="versus" p1Style={selectedStyle}
           p2Style={p2Style}
           initialMovelistTab={selectedStyle}

@@ -4,20 +4,17 @@ import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
   GRAPPLE_SPECS,
-  KICK_CHAIN_SPECS,
   KICK_SPECS,
   MARTIAL_PERK_LIST,
   MARTIAL_PERK_SPECS,
-  SIGNATURE_SKILL_SPECS,
-  SKILL_COOLDOWN,
-  THROW_COOLDOWN,
-  THROW_SPECS,
   UNARMED_SPECS,
 } from './constants';
 import {DEFAULT_KEYBINDS, formatKeyCode, KeybindMap} from './keybinds';
+import {getFighterComboSkill, SignatureComboSkillSpec} from './skills';
 import {
   MartialPerkId,
   PlayableElementStyle,
+  SkillSlot,
   WeaponEnchantment,
 } from './types';
 
@@ -26,6 +23,7 @@ export type MovelistTabId = PlayableElementStyle | 'universal';
 export type MovePreviewId =
   | 'light'
   | 'combo3'
+  | 'signature_combo'
   | 'light_forward'
   | 'light_up'
   | 'light_down'
@@ -39,6 +37,9 @@ export type MovePreviewId =
   | 'dir_heavies'
   | 'throw'
   | 'skill'
+  | 'skill_1'
+  | 'skill_2'
+  | 'skill_3'
   | 'surge'
   | 'kick_stand'
   | 'kick_chain'
@@ -97,6 +98,71 @@ function ms(seconds: number): string {
   return `${Math.round(seconds * 1000)}ms`;
 }
 
+function describeSkillSteps(skill: SignatureComboSkillSpec): string[] {
+  const out: string[] = [];
+  if (skill.isCounterSkill) {
+    out.push(
+      `Stance — ${skill.counterKind === 'ice' ? 'Glacial Mirror shield' : 'Cinder Counter guard'} (${skill.counterDuration?.toFixed(2) ?? '0.55'}s window)`,
+    );
+  }
+  let hitIdx = 0;
+  for (const s of skill.steps) {
+    if (s.hitAt < 0) continue;
+    hitIdx++;
+    const tags: string[] = [];
+    if (s.teleportBehind) tags.push('Teleport Cross-Up');
+    if (s.isPull) tags.push('Pulls Foe');
+    if (s.isArmor) tags.push('Super Armor');
+    if (s.isLow) tags.push('Hits Low');
+    if (s.isKnockdown) tags.push('Knockdown');
+    if (s.chill) tags.push('Chill Slow');
+    if (s.blindFlash) tags.push('Solar Flash');
+    if (s.extraStun && s.extraStun > 0) tags.push('Stun');
+    if (s.spawnShockwave) tags.push('Shockwave');
+    const suffix = tags.length > 0 ? ` · ${tags.join(' + ')}` : '';
+    out.push(`Hit ${hitIdx} — ${s.damage} DMG${suffix}`);
+  }
+  if (skill.isCounterSkill && skill.fallbackSteps && skill.fallbackSteps.length > 0) {
+    const fbHits = skill.fallbackSteps.filter((s) => s.hitAt >= 0).length;
+    out.push(
+      `If unhit — Automatically fires a ${fbHits}-hit forward counter-slash`,
+    );
+  }
+  return out;
+}
+
+function buildSkillMoveEntry(
+  style: PlayableElementStyle,
+  slot: SkillSlot,
+  keyLabel: string,
+): MoveEntrySpec {
+  const skill = getFighterComboSkill(style, slot);
+  const previewId: MovePreviewId =
+    slot === 1 ? 'skill_1' : slot === 2 ? 'skill_2' : 'skill_3';
+  const roleTag = skill.isCounterSkill
+    ? 'Counter Combo'
+    : skill.steps.some((s) => s.isArmor)
+      ? 'Armored Combo'
+      : skill.steps.some((s) => s.teleportBehind)
+        ? 'Blink Cross-Up'
+        : skill.steps.some((s) => s.isPull)
+          ? 'Pull Combo'
+          : 'Auto Combo';
+
+  return {
+    id: previewId,
+    name: `Skill ${slot}: ${skill.name}`,
+    category: `One-Tap Signature Skill · ${roleTag}`,
+    keys: [keyLabel],
+    touchHint: `Touch: SKILL ${slot}`,
+    damageLabel: `${skill.totalRawDamage} Raw DMG · ${skill.hitCount}-Hit`,
+    timingLabel: `${skill.cooldown.toFixed(0)}s Cooldown · Forward Tracking`,
+    description: skill.summary,
+    comboSteps: describeSkillSteps(skill),
+    isSignature: true,
+  };
+}
+
 export function getFighterMovesForKeybinds(
   style: PlayableElementStyle,
   keybinds: KeybindMap = DEFAULT_KEYBINDS.single,
@@ -107,12 +173,12 @@ export function getFighterMovesForKeybinds(
 
   const lightKey = formatKeyCode(keybinds.light);
   const heavyKey = formatKeyCode(keybinds.heavy);
+  const kickKey = formatKeyCode(keybinds.kick);
   const upKey = formatKeyCode(keybinds.up);
   const downKey = formatKeyCode(keybinds.down);
-  const leftKey = formatKeyCode(keybinds.left);
-  const rightKey = formatKeyCode(keybinds.right);
-  const throwKey = formatKeyCode(keybinds.throw);
-  const skillKey = formatKeyCode(keybinds.skill);
+  const skill1Key = formatKeyCode(keybinds.skill1);
+  const skill2Key = formatKeyCode(keybinds.skill2);
+  const skill3Key = formatKeyCode(keybinds.skill3);
   const surgeKey = formatKeyCode(keybinds.surge);
   const dirLights = DIR_LIGHT_SPECS[style];
   const dirHeavies = DIR_HEAVY_SPECS[style];
@@ -171,143 +237,10 @@ export function getFighterMovesForKeybinds(
     void: `${spec.surgeSummary} Dual-sided rift shockwaves pierce standard guards.`,
   };
 
-  const throwSpec = THROW_SPECS[style];
-
-  const kickKey = formatKeyCode(keybinds.kick);
-
   return [
-    {
-      id: 'light',
-      name: 'Light Attack',
-      category: 'Fast Opener',
-      keys: [lightKey],
-      touchHint: 'Touch: LIGHT',
-      damageLabel: `${spec.light.damage} DMG · +${spec.light.energyOnHit}% Surge`,
-      timingLabel: `Windup ${ms(spec.light.windup)} · Reach ${spec.light.reach}px`,
-      description: `Fast opening ${spec.weaponName.toLowerCase()} strike that safely checks approaches and builds Elemental Surge energy.`,
-    },
-    {
-      id: 'combo3',
-      name: '3-Hit Martial Arts Combo',
-      category: 'Combo String',
-      keys: [`${lightKey} → ${lightKey} → ${lightKey}`],
-      touchHint: 'Touch: LIGHT × 3',
-      damageLabel: `${comboDamage} Total DMG · +${spec.light.energyOnHit + spec.light2.energyOnHit + spec.light3.energyOnHit}% Surge`,
-      timingLabel: `Chain within ${ms(0.28)} on hit`,
-      description: `Rhythmic 3-step weapon string ending in ${spec.name}'s signature finisher. Finisher also triggers Lifesteal healing.`,
-      comboSteps: comboStepsMap[style],
-    },
-    {
-      id: 'light_forward',
-      name: 'Forward Light — Lunging Strike',
-      category: 'Directional Light · Advancing',
-      keys: [`Fwd (${leftKey}/${rightKey}) + ${lightKey}`],
-      touchHint: 'Touch: Fwd + LIGHT',
-      damageLabel: `${dirLights.forward.damage} DMG · +${dirLights.forward.energyOnHit}% Surge`,
-      timingLabel: `Windup ${ms(dirLights.forward.windup)} · Reach ${dirLights.forward.reach}px`,
-      description: `Advancing ${spec.weaponName.toLowerCase()} lunge that closes distance quickly. Becomes a Double-Jab & Palm Thrust while unarmed.`,
-    },
-    {
-      id: 'light_up',
-      name: 'Up Light — Rising Anti-Air',
-      category: 'Directional Light · Anti-Air',
-      keys: [`${upKey} + ${lightKey}`],
-      touchHint: 'Touch: ↑ + LIGHT',
-      damageLabel: `${dirLights.up.damage} DMG · Head Hit Threat`,
-      timingLabel: `Windup ${ms(dirLights.up.windup)} · Hits Jumpers`,
-      description: `Upward ${spec.weaponName.toLowerCase()} slash that snipes airborne rivals and threatens 1.25× Head Hits. Becomes a Rising Uppercut unarmed.`,
-    },
-    {
-      id: 'light_down',
-      name: 'Down Light — Low Ankle Slash',
-      category: 'Directional Light · Low',
-      keys: [`${downKey} + ${lightKey}`],
-      touchHint: 'Touch: ↓ + LIGHT',
-      damageLabel: `${dirLights.down.damage} DMG · Forces Crouch Guard`,
-      timingLabel: `Windup ${ms(dirLights.down.windup)} · Low Profile`,
-      description: `Quick low-profile strike targeting the shins to beat standing guard. Becomes a Crouching Low Jab unarmed.`,
-    },
-    {
-      id: 'light_air',
-      name: 'Air Light — Mid-Air Swipe',
-      category: 'Directional Light · Aerial',
-      keys: [`Air (${upKey}) + ${lightKey}`],
-      touchHint: 'Touch: Jump + LIGHT',
-      damageLabel: `${dirLights.air.damage} DMG · Fast Air Check`,
-      timingLabel: `Windup ${ms(dirLights.air.windup)} · Air-to-Air`,
-      description: `Crisp airborne ${spec.weaponName.toLowerCase()} swipe for winning air-to-air exchanges or following up a Jump Cancel. Becomes a Flying Punch unarmed.`,
-    },
-    {
-      id: 'heavy',
-      name: 'Heavy Attack',
-      category: 'Power Strike',
-      keys: [heavyKey],
-      touchHint: 'Touch: HEAVY',
-      damageLabel: `${spec.heavy.damage} DMG · 25% Base Crit`,
-      timingLabel: `Windup ${ms(spec.heavy.windup)} · Reach ${spec.heavy.reach}px`,
-      description: `Telegraphed high-impact ${spec.weaponName.toLowerCase()} blow with heavy knockback, elevated Critical Hit chance, and 25% Weapon Disarm potential.`,
-    },
-    {
-      id: 'heavy_forward',
-      name: 'Forward Heavy — Power Cleave',
-      category: 'Directional Heavy · Breaker',
-      keys: [`Fwd (${leftKey}/${rightKey}) + ${heavyKey}`],
-      touchHint: 'Touch: Fwd + HEAVY',
-      damageLabel: `${dirHeavies.forward.damage} DMG · Crit & Disarm`,
-      timingLabel: `Windup ${ms(dirHeavies.forward.windup)} · Reach ${dirHeavies.forward.reach}px`,
-      description: `Stepping power cleave with high knockback and full 25% Weapon Disarm chance. Becomes a Spinning Elbow Strike unarmed.`,
-    },
-    {
-      id: 'heavy_up',
-      name: 'Up Heavy — Overhead Launcher',
-      category: 'Directional Heavy · Launcher',
-      keys: [`${upKey} + ${heavyKey}`],
-      touchHint: 'Touch: ↑ + HEAVY',
-      damageLabel: `${dirHeavies.up.damage} DMG · Jump-Cancelable`,
-      timingLabel: `Windup ${ms(dirHeavies.up.windup)} · Launches Foe`,
-      description: `Skyward head-hunter strike that pops foes into the air and can be Jump-Canceled on hit into aerial juggles. Becomes a Dragon Uppercut unarmed.`,
-    },
-    {
-      id: 'heavy_down',
-      name: 'Down Heavy — Heavy Low Sweep',
-      category: 'Directional Heavy · Knockdown',
-      keys: [`${downKey} + ${heavyKey}`],
-      touchHint: 'Touch: ↓ + HEAVY',
-      damageLabel: `${dirHeavies.down.damage} DMG · Hard Knockdown`,
-      timingLabel: `Windup ${ms(dirHeavies.down.windup)} · Hits Low`,
-      description: `Crushing low floor sweep that trips grounded rivals into a hard knockdown unless crouch-blocked (↓ + Away).`,
-    },
-    {
-      id: 'heavy_air',
-      name: 'Air Heavy — Diving Floor Slam',
-      category: 'Directional Heavy · Aerial Slam',
-      keys: [`Air (${upKey}) + ${heavyKey}`],
-      touchHint: 'Touch: Jump + HEAVY',
-      damageLabel: `${dirHeavies.air.damage} DMG · Shock Burst`,
-      timingLabel: `Windup ${ms(dirHeavies.air.windup)} · Ground Impact`,
-      description: `Plunging downward slam that crashes onto the mat and emits an elemental shockwave burst on landing.`,
-    },
-    {
-      id: 'throw',
-      name: throwSpec.name,
-      category: 'Tactical Throwing Weapon',
-      keys: [throwKey],
-      touchHint: 'Touch: THROW',
-      damageLabel: `${throwSpec.damage} DMG · 0 Chip on Block`,
-      timingLabel: `${THROW_COOLDOWN.toFixed(0)}s Cooldown · Usable Disarmed`,
-      description: `${throwSpec.summary} Usable even while disarmed, deals 0 damage on guard, and can be deflected mid-air by a timed Light or Heavy swing.`,
-    },
-    {
-      id: 'skill',
-      name: SIGNATURE_SKILL_SPECS[style].name,
-      category: 'Active Signature Skill',
-      keys: [skillKey],
-      touchHint: 'Touch: SKILL',
-      damageLabel: SIGNATURE_SKILL_SPECS[style].damageLabel,
-      timingLabel: `${SKILL_COOLDOWN.toFixed(0)}s Cooldown · Usable Disarmed`,
-      description: SIGNATURE_SKILL_SPECS[style].summary,
-      isSignature: true,
-    },
+    buildSkillMoveEntry(style, 1, skill1Key),
+    buildSkillMoveEntry(style, 2, skill2Key),
+    buildSkillMoveEntry(style, 3, skill3Key),
     {
       id: 'surge',
       name: spec.surgeName,
@@ -323,37 +256,85 @@ export function getFighterMovesForKeybinds(
       isSignature: true,
     },
     {
-      id: 'dynamic_cancel',
-      name: 'Cancel Route: Stagger Breaker',
-      category: 'Dynamic Cancel · +10% Surge',
-      keys: [`${lightKey} → Fwd+${kickKey} → Fwd+${heavyKey}`],
-      touchHint: 'LIGHT → Fwd+KICK → Fwd+HEAVY',
-      damageLabel: '3-Type Mix · +10% Surge Bonus',
-      timingLabel: '120ms Buffer · Cancel on Hit',
-      description: `Open with a quick Light, cancel directly into Close-Range Knee Strike for crumple hit-stun, then finish with a stepping Forward Heavy Power Cleave.`,
-      isSignature: true,
+      id: 'light',
+      name: 'Light Attack',
+      category: 'Core Normal · Fast Opener',
+      keys: [lightKey],
+      touchHint: 'Touch: LIGHT',
+      damageLabel: `${spec.light.damage} DMG · +${spec.light.energyOnHit}% Surge`,
+      timingLabel: `Windup ${ms(spec.light.windup)} · Reach ${spec.light.reach}px`,
+      description: `Fast opening ${spec.weaponName.toLowerCase()} strike. Cancel cleanly on hit straight into Skill 1 (${skill1Key}), Skill 2 (${skill2Key}), Skill 3 (${skill3Key}), or Surge (${surgeKey}).`,
     },
     {
-      id: 'dynamic_cancel_sweep',
-      name: 'Cancel Route: Low-Profile Sweep',
-      category: 'Dynamic Cancel · Hard Knockdown',
-      keys: [`Fwd+${lightKey} → ${downKey}+Fwd+${kickKey} → ${downKey}+${heavyKey}`],
-      touchHint: 'Fwd+LIGHT → ↘+KICK → ↓+HEAVY',
-      damageLabel: 'Low Mixup · Floor Knockdown',
-      timingLabel: '120ms Buffer · Ducks Highs',
-      description: `Close space with a lunging Forward Light, drop into a Handstand Windmill Sweep that trips the target, and seal with a crushing Heavy Low Sweep.`,
-      isSignature: true,
+      id: 'combo3',
+      name: '3-Tap Auto-Combo',
+      category: 'Core Normal · Auto-String',
+      keys: [`${lightKey} → ${lightKey} → ${lightKey}`],
+      touchHint: 'Touch: LIGHT × 3',
+      damageLabel: `${comboDamage} Total DMG · +${spec.light.energyOnHit + spec.light2.energyOnHit + spec.light3.energyOnHit}% Surge`,
+      timingLabel: `Simple 3-Tap Rhythm`,
+      description: `Effortless 3-hit ${spec.weaponName.toLowerCase()} string ending in ${spec.name}'s signature finisher. Triggers Lifesteal healing on the final strike.`,
+      comboSteps: comboStepsMap[style],
     },
     {
-      id: 'dynamic_cancel_launcher',
-      name: 'Cancel Route: Aerial Launcher',
-      category: 'Dynamic Cancel · Jump Cancel',
-      keys: [`${lightKey} → ${upKey}+${heavyKey} → ${upKey} → Air ${kickKey}`],
-      touchHint: 'LIGHT → ↑+HEAVY → JUMP → KICK',
-      damageLabel: 'Aerial Juggle · Head Hit Bonus',
-      timingLabel: 'Jump-Cancel on Launcher Hit',
-      description: `Confirm a Light into Up + Heavy Overhead Launcher, immediately tap Jump to chase the airborne rival, and spike them down with a Flying Jump Kick.`,
-      isSignature: true,
+      id: 'light_air',
+      name: 'Air Light Swipe',
+      category: 'Core Normal · Aerial',
+      keys: [`Air (${upKey}) + ${lightKey}`],
+      touchHint: 'Touch: Jump + LIGHT',
+      damageLabel: `${dirLights.air.damage} DMG · Fast Air Check`,
+      timingLabel: `Windup ${ms(dirLights.air.windup)} · Air-to-Air`,
+      description: `Crisp mid-air ${spec.weaponName.toLowerCase()} swipe for winning air exchanges. Becomes a flying punch while disarmed.`,
+    },
+    {
+      id: 'heavy',
+      name: 'Heavy Attack',
+      category: 'Core Normal · Power Strike',
+      keys: [heavyKey],
+      touchHint: 'Touch: HEAVY',
+      damageLabel: `${spec.heavy.damage} DMG · 25% Base Crit`,
+      timingLabel: `Windup ${ms(spec.heavy.windup)} · Reach ${spec.heavy.reach}px`,
+      description: `High-impact ${spec.weaponName.toLowerCase()} blow with heavy knockback, elevated Critical Hit chance, and 25% Weapon Disarm potential. Cancels on hit into any Skill or Surge.`,
+    },
+    {
+      id: 'heavy_down',
+      name: 'Low Heavy Sweep',
+      category: 'Core Normal · Low Knockdown',
+      keys: [`${downKey} + ${heavyKey}`],
+      touchHint: 'Touch: ↓ + HEAVY',
+      damageLabel: `${dirHeavies.down.damage} DMG · Hard Knockdown`,
+      timingLabel: `Windup ${ms(dirHeavies.down.windup)} · Hits Low`,
+      description: `Clean low floor sweep that trips standing guards into a hard knockdown unless crouch-blocked (↓ + Away).`,
+    },
+    {
+      id: 'kick_stand',
+      name: 'Fast Snap Kick',
+      category: 'Core Normal · Fast Kick',
+      keys: [kickKey],
+      touchHint: 'Touch: KICK',
+      damageLabel: `${KICK_SPECS.kick_stand.damage} DMG · Fast Interrupt`,
+      timingLabel: `Windup ${ms(KICK_SPECS.kick_stand.windup)} · Reach ${KICK_SPECS.kick_stand.reach}px`,
+      description: `Single fast snap kick usable armed or unarmed to interrupt slow attacks and cancel straight into Skill 1, 2, 3, or Surge.`,
+    },
+    {
+      id: 'kick_sweep',
+      name: 'Low Kick Sweep',
+      category: 'Core Normal · Low Sweep',
+      keys: [`${downKey} + ${kickKey}`],
+      touchHint: 'Touch: ↓ + KICK',
+      damageLabel: `${KICK_SPECS.kick_sweep.damage} DMG · Trip Knockdown`,
+      timingLabel: `Windup ${ms(KICK_SPECS.kick_sweep.windup)} · Hits Low`,
+      description: `Simple low sweeping kick that trips standing opponents onto the mat. Beat standing guard or finish close pressure.`,
+    },
+    {
+      id: 'kick_jump',
+      name: 'Jump Kick',
+      category: 'Core Normal · Aerial Kick',
+      keys: [`Air (${upKey}) + ${kickKey}`],
+      touchHint: 'Touch: Jump + KICK',
+      damageLabel: `${KICK_SPECS.kick_jump.damage} DMG · Head Hit Threat`,
+      timingLabel: `Windup ${ms(KICK_SPECS.kick_jump.windup)} · Forward Dive`,
+      description: `Angled downward aerial kick carrying forward momentum. Great for landing 1.25× Head Hits on grounded foes.`,
     },
   ];
 }
@@ -410,139 +391,73 @@ export function getUniversalKickMovesForKeybinds(
   const lightKey = formatKeyCode(keybinds.light);
   const heavyKey = formatKeyCode(keybinds.heavy);
   const kickKey = formatKeyCode(keybinds.kick);
-  const skillKey = formatKeyCode(keybinds.skill);
-  const leftKey = formatKeyCode(keybinds.left);
-  const rightKey = formatKeyCode(keybinds.right);
+  const skill1Key = formatKeyCode(keybinds.skill1);
+  const skill2Key = formatKeyCode(keybinds.skill2);
+  const skill3Key = formatKeyCode(keybinds.skill3);
+  const surgeKey = formatKeyCode(keybinds.surge);
   const downKey = formatKeyCode(keybinds.down);
   const upKey = formatKeyCode(keybinds.up);
-  const chainDmg =
-    KICK_CHAIN_SPECS[1].damage +
-    KICK_CHAIN_SPECS[2].damage +
-    KICK_CHAIN_SPECS[3].damage;
 
   return [
     {
       id: 'kick_stand',
-      name: 'Standing Snap Kick',
-      category: 'Fast Opener / Chain I',
+      name: 'Fast Snap Kick',
+      category: 'Core Normal · Universal',
       keys: [kickKey],
       touchHint: 'Touch: KICK',
       damageLabel: `${KICK_SPECS.kick_stand.damage} DMG · Fast Interrupt`,
       timingLabel: `Windup ${ms(KICK_SPECS.kick_stand.windup)} · Reach ${KICK_SPECS.kick_stand.reach}px`,
       description:
-        'Ultra-fast close-range snap kick with minimal startup. Interrupts slow Heavy wind-ups and cancels directly into Heavy, Signature Skill, or the 3-Hit Kick Chain.',
-    },
-    {
-      id: 'kick_chain',
-      name: '3-Hit Kick Chain',
-      category: 'Acrobatic Martial Chain',
-      keys: [`${kickKey} → ${kickKey} → ${kickKey}`],
-      touchHint: 'Touch: KICK × 3',
-      damageLabel: `${chainDmg} Total DMG · Overhead Slam`,
-      timingLabel: 'Snap → Roundhouse → Crescent Axe',
-      description:
-        'Fluid 3-hit martial arts kick combo usable armed or unarmed. The final Overhead Crescent Axe Kick slams airborne or standing foes downward.',
-      comboSteps: [
-        `Hit 1 — Standing Snap Kick (${KICK_CHAIN_SPECS[1].damage} DMG · ${ms(KICK_CHAIN_SPECS[1].windup)} startup)`,
-        `Hit 2 — Spinning Roundhouse Kick (${KICK_CHAIN_SPECS[2].damage} DMG · ${KICK_CHAIN_SPECS[2].reach}px wide arc)`,
-        `Hit 3 — Overhead Crescent Axe Kick (${KICK_CHAIN_SPECS[3].damage} DMG · slams airborne foes down)`,
-      ],
-    },
-    {
-      id: 'kick_knee',
-      name: 'Close-Range Knee Strike',
-      category: 'Crumple Stagger ("Sucker Kick")',
-      keys: [`Fwd (${leftKey}/${rightKey}) + ${kickKey}`],
-      touchHint: 'Touch: Fwd + KICK (Close)',
-      damageLabel: `${KICK_SPECS.kick_knee.damage} DMG · Long Crumple Stun`,
-      timingLabel: `Windup ${ms(KICK_SPECS.kick_knee.windup)} · Close Range`,
-      description:
-        'Fast lunging gut-knee executed at close range. Inflicts brief crumple hit-stun with minimal pushback, opening wide cancels into Heavy attacks, Launchers, or Signature Skills.',
-    },
-    {
-      id: 'kick_back_heel',
-      name: 'Spinning Back Heel Kick',
-      category: 'Counter-Spin Kick',
-      keys: [`Back + ${kickKey}`],
-      touchHint: 'Touch: Back + KICK',
-      damageLabel: `${KICK_SPECS.kick_back_heel.damage} DMG · Lowers Hurtbox`,
-      timingLabel: `Windup ${ms(KICK_SPECS.kick_back_heel.windup)} · Reach ${KICK_SPECS.kick_back_heel.reach}px`,
-      description:
-        'Rapid 180-degree spinning back-heel kick that ducks slightly under high horizontal slashes while catching advancing foes.',
+        'Ultra-fast close-range snap kick usable armed or unarmed. Interrupts slow wind-ups and cancels directly into any Signature Combo Skill or Surge.',
     },
     {
       id: 'kick_sweep',
-      name: 'Low Sweep Kick',
-      category: 'Crouching Sweep Knockdown',
+      name: 'Low Kick Sweep',
+      category: 'Low Knockdown · Universal',
       keys: [`${downKey} + ${kickKey}`],
       touchHint: 'Touch: ↓ + KICK',
       damageLabel: `${KICK_SPECS.kick_sweep.damage} DMG · Hard Knockdown`,
       timingLabel: `Windup ${ms(KICK_SPECS.kick_sweep.windup)} · Hits Low`,
       description:
-        'Spinning floor sweep performed while crouching. Trips grounded rivals off their feet unless crouch-blocked (↓ + Away) or absorbed by poise armor.',
-    },
-    {
-      id: 'kick_handstand_sweep',
-      name: 'Handstand Windmill Sweep',
-      category: 'Low-Profile Acrobatic Sweep',
-      keys: [`${downKey} + Fwd + ${kickKey}`],
-      touchHint: 'Touch: ↘/↙ + KICK',
-      damageLabel: `${KICK_SPECS.kick_handstand_sweep.damage} DMG · Ducks Projectiles`,
-      timingLabel: `Windup ${ms(KICK_SPECS.kick_handstand_sweep.windup)} · Reach ${KICK_SPECS.kick_handstand_sweep.reach}px`,
-      description:
-        'Low-profile acrobatic handstand spin that surges forward, ducks beneath high throwing projectiles, and sweeps the opponent off their feet into hard knockdown.',
+        'Clean single-direction Down + Kick sweep that trips standing rivals into a hard knockdown unless crouch-blocked.',
     },
     {
       id: 'kick_jump',
       name: 'Flying Jump Kick',
-      category: 'Aerial Dive Kick',
+      category: 'Aerial Kick · Universal',
       keys: [`Air (${upKey}) + ${kickKey}`],
       touchHint: 'Touch: Jump + KICK',
       damageLabel: `${KICK_SPECS.kick_jump.damage} DMG · Head Hit Threat`,
       timingLabel: `Windup ${ms(KICK_SPECS.kick_jump.windup)} · Forward Dive`,
       description:
-        'Angled downward aerial kick carrying forward momentum. Strikes jumping foes or lands devastating 1.25× Head Hits on grounded rivals.',
+        'Angled downward aerial kick carrying forward momentum. Strikes jumping foes or lands 1.25× Head Hits on grounded rivals.',
     },
     {
-      id: 'kick_backflip',
-      name: 'Backflip Somersault Kick',
-      category: 'Evasive Aerial Kick',
-      keys: [`Back + ${upKey} + ${kickKey}`],
-      touchHint: 'Touch: Back + Jump + KICK',
-      damageLabel: `${KICK_SPECS.kick_backflip.damage} DMG · Upward Chin Pop`,
-      timingLabel: `Windup ${ms(KICK_SPECS.kick_backflip.windup)} · Evades Lunges`,
+      id: 'heavy_down',
+      name: 'Low Heavy Sweep',
+      category: 'Heavy Knockdown · Universal',
+      keys: [`${downKey} + ${heavyKey}`],
+      touchHint: 'Touch: ↓ + HEAVY',
+      damageLabel: `Heavy Low DMG · Hard Knockdown`,
+      timingLabel: `Beats Standing Guard`,
       description:
-        'Arcing backward somersault kick that retreats away from forward lunges while clipping aggressive attackers upward under the chin.',
+        'Longer-reach low weapon sweep that knocks standing opponents flat on the mat for wakeup pressure.',
     },
     {
-      id: 'kick_wall_jump',
-      name: 'Arena Wall-Jump Flying Kick',
-      category: 'Corner Escape Stunt Kick',
-      keys: [`Air near Wall Edge + ${kickKey}`],
-      touchHint: 'Touch: Jump near Edge + KICK',
-      damageLabel: `${KICK_SPECS.kick_wall_jump.damage} DMG · High-Speed Dive`,
-      timingLabel: `Windup ${ms(KICK_SPECS.kick_wall_jump.windup)} · Cross-Screen`,
+      id: 'skill_1',
+      name: 'Easy One-Tap Skill Cancels',
+      category: 'One-Tap Combo System',
+      keys: [`${lightKey} / ${kickKey} / ${heavyKey} → ${skill1Key} / ${skill2Key} / ${skill3Key}`],
+      touchHint: 'LIGHT → SKILL 1 / 2 / 3',
+      damageLabel: 'Seamless Multi-Hit Auto-Combos',
+      timingLabel: '5s / 7s / 9s Cooldowns',
       description:
-        'While airborne near the left or right dojo boundary, kick off the wall with a dust burst and launch diagonally across the arena in a blazing flying dive kick.',
-    },
-    {
-      id: 'dynamic_cancel',
-      name: 'Dynamic Combo Cancel Routes',
-      category: 'Free-Flow System · +10% Surge',
-      keys: [
-        `${lightKey} → ${kickKey} → ${heavyKey}`,
-        `${upKey}+${heavyKey} → ${upKey} → Air ${kickKey}`,
-      ],
-      touchHint: '120ms Input Buffer Active',
-      damageLabel: 'DYNAMIC COMBO! · +10% Surge',
-      timingLabel: '4+ Hits · 3+ Distinct Move Types',
-      description:
-        'Press follow-ups up to 120ms early to buffer smooth free-flow cancels on hit (armed or unarmed). Combining 3+ move types in a 4+ hit chain awards +10% bonus Elemental Surge energy.',
+        'No complex directional holds or strict frame links needed. Cancel any Light, Kick, or Heavy hit directly into Skill 1, Skill 2, Skill 3, or Elemental Surge.',
       comboSteps: [
-        `Light → Kick / Dir Kick (${lightKey} → ${lightKey} → Fwd+${kickKey})`,
-        `Light → Dir Heavy (${lightKey} → ${upKey}+${heavyKey} or ${downKey}+${lightKey} → Fwd+${heavyKey})`,
-        `Kick → Heavy or Skill (${kickKey} → ${heavyKey} or Fwd+${kickKey} → ${skillKey})`,
-        `Launcher → Jump Cancel (${upKey}+${heavyKey} on hit → ${upKey} → Air ${lightKey}/${kickKey})`,
+        `Skill 1 (${skill1Key}) — Fast 5s cooldown combo opener / gap-closer`,
+        `Skill 2 (${skill2Key}) — Mid 7s cooldown signature combo / counter`,
+        `Skill 3 (${skill3Key}) — Heavy 9s cooldown finisher barrage`,
+        `Surge (${surgeKey}) — 100% energy block-piercing cinematic ultimate`,
       ],
       isSignature: true,
     },
@@ -566,33 +481,33 @@ export function getUniversalCombatMechanicsForKeybinds(
       name: 'Martial Throw (Forward Toss)',
       category: 'Close-Range Grapple',
       keys: [grappleKey, `${lightKey} + ${kickKey}`],
-      touchHint: 'Touch: GRAB',
+      touchHint: 'Touch: THROW',
       damageLabel: `${GRAPPLE_SPECS.damage} DMG · Unblockable (+${GRAPPLE_SPECS.energyGain}% Surge)`,
       timingLabel: `Range ${GRAPPLE_SPECS.range}px · ${ms(GRAPPLE_SPECS.techWindow)} Tech Window`,
       description:
-        'Breaks standard guards at close range to slam grounded foes forward onto the mat. Defenders can break free within 0.20s by pressing Grab or Light+Kick (Throw Tech).',
+        'Breaks standard guards at close range to slam grounded foes forward onto the mat. Defenders can break free within 0.20s by pressing Throw or Light+Kick (Throw Tech).',
     },
     {
       id: 'grapple_back',
       name: 'Back Suplex Throw',
       category: 'Directional Grapple',
       keys: [`Away + ${grappleKey}`, `Away + ${lightKey} + ${kickKey}`],
-      touchHint: 'Touch: Away + GRAB',
+      touchHint: 'Touch: Away + THROW',
       damageLabel: `${GRAPPLE_SPECS.damage} DMG · Side Switch (+${GRAPPLE_SPECS.energyGain}% Surge)`,
       timingLabel: `Range ${GRAPPLE_SPECS.range}px · Corner Escape`,
       description:
-        'Hold Away from a close grounded rival while pressing Grab (or Light+Kick) to arch backward and flip them over your shoulder behind you.',
+        'Hold Away from a close grounded rival while pressing Throw (or Light+Kick) to arch backward and flip them over your shoulder behind you.',
     },
     {
       id: 'grapple_tech',
       name: 'Throw Tech Escape',
       category: 'Grapple Defense',
       keys: [grappleKey, `${lightKey} + ${kickKey}`],
-      touchHint: 'Touch: GRAB on Contact',
+      touchHint: 'Touch: THROW on Contact',
       damageLabel: '0 DMG · Safe Pushback',
       timingLabel: `${ms(GRAPPLE_SPECS.techWindow)} Tech Window`,
       description:
-        'Press Grab (or Light + Kick) within 200ms of being clinched to break the opponent’s grip and reset both fighters cleanly to neutral.',
+        'Press Throw (or Light + Kick) within 200ms of being clinched to break the opponent’s grip and reset both fighters cleanly to neutral.',
     },
     {
       id: 'block',
@@ -603,7 +518,7 @@ export function getUniversalCombatMechanicsForKeybinds(
       damageLabel: 'Blocks 80% DMG',
       timingLabel: 'Stops High, Mid & Aerial Hits',
       description:
-        'Hold Away while standing to guard high slashes, kicks, throwing weapons (0 chip), and diving aerial attacks. Vulnerable to Low Sweeps and Throws.',
+        'Hold Away while standing to guard high slashes, kicks, skills, and diving aerial attacks. Vulnerable to Low Sweeps and Throws.',
     },
     {
       id: 'crouch_block',
@@ -614,7 +529,7 @@ export function getUniversalCombatMechanicsForKeybinds(
       damageLabel: 'Blocks 80% DMG · Stops Sweeps',
       timingLabel: 'Prevents Sweep Knockdowns',
       description:
-        'Hold Down + Away to crouch-block Low Sweeps, Handstand Windmill Sweeps, and Down Light/Heavy strikes without getting tripped.',
+        'Hold Down + Away to crouch-block Low Kick Sweeps, Low Heavy Sweeps, and low skill hits without getting tripped.',
     },
     {
       id: 'parry',
@@ -669,7 +584,7 @@ export function getUniversalCombatMechanicsForKeybinds(
       damageLabel: 'Invulnerable Dash',
       timingLabel: '190ms i-Frames · 1.5s Cooldown',
       description:
-        'Double-tap Left or Right to phase through enemies and projectiles with afterimage invulnerability frames.',
+        'Double-tap Left or Right to phase through enemies and shockwaves with afterimage invulnerability frames.',
     },
     {
       id: 'crouch',

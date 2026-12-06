@@ -42,14 +42,16 @@ function getHistoryKindAccent(kind: AIInputCommandKind, fallback: string): strin
   switch (kind) {
     case 'surge':
       return '#fde047';
-    case 'skill':
+    case 'skill1':
+      return '#38bdf8';
+    case 'skill2':
       return fallback;
+    case 'skill3':
+      return '#f472b6';
     case 'heavy':
       return '#fb923c';
     case 'grapple':
-      return '#f472b6';
-    case 'throw':
-      return '#67e8f9';
+      return '#e879f9';
     case 'dodge':
       return '#6ee7b7';
     case 'kick':
@@ -127,21 +129,28 @@ export function AIInputVisualizer({
       label: 'THROW',
       shortLabel: 'THR',
       active: input.grappleTimer > 0,
-      tone: '#f472b6',
+      tone: '#e879f9',
     },
     {
-      key: 'throw',
-      label: 'WEAPON',
-      shortLabel: 'WPN',
-      active: input.throwTimer > 0,
+      key: 'skill1',
+      label: 'SKL 1',
+      shortLabel: 'S1',
+      active: input.skill1Timer > 0,
       tone: '#38bdf8',
     },
     {
-      key: 'skill',
-      label: 'SKILL',
-      shortLabel: 'SKL',
-      active: input.skillTimer > 0,
-      tone: accent,
+      key: 'skill2',
+      label: 'SKL 2',
+      shortLabel: 'S2',
+      active: input.skill2Timer > 0,
+      tone: '#fbbf24',
+    },
+    {
+      key: 'skill3',
+      label: 'SKL 3',
+      shortLabel: 'S3',
+      active: input.skill3Timer > 0,
+      tone: '#f472b6',
     },
     {
       key: 'surge',
@@ -149,7 +158,6 @@ export function AIInputVisualizer({
       shortLabel: 'SRG',
       active: input.surgeTimer > 0,
       tone: '#facc15',
-      span: 'col-span-3',
     },
   ];
 
@@ -281,12 +289,12 @@ export function AIInputVisualizer({
         </div>
       </div>
 
-      {/* Live Action Button Cluster */}
-      <div className="grid grid-cols-3 gap-[3px] w-[112px] sm:w-[148px] lg:w-[164px]">
+      {/* Live Action Button Cluster (8 buttons in 4x2) */}
+      <div className="grid grid-cols-4 gap-[3px] w-[124px] sm:w-[164px] lg:w-[184px]">
         {buttons.map((btn) => (
           <div
             key={btn.key}
-            className={`${btn.span ?? ''} h-[18px] sm:h-[21px] lg:h-[23px] px-1 rounded-[4px] border flex items-center justify-center font-mono text-[8px] sm:text-[9px] lg:text-[10px] font-bold tracking-wider whitespace-nowrap transition-all duration-75 ${
+            className={`${btn.span ?? ''} h-[21px] sm:h-[24px] lg:h-[26px] px-0.5 rounded-[4px] border flex items-center justify-center font-mono text-[7.5px] sm:text-[8.5px] lg:text-[9.5px] font-bold tracking-wider whitespace-nowrap transition-all duration-75 ${
               btn.active
                 ? 'scale-[0.93] text-[#09070a]'
                 : 'bg-black/55 border-amber-100/14 text-amber-100/42'

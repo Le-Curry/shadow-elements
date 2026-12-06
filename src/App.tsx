@@ -13,10 +13,45 @@ import {SettingsTabId} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
 import {TournamentBracketScreen} from './components/TournamentBracketScreen';
 import {
+  loadTouchLayoutConfig,
   loadTouchUiPreference,
+  saveTouchLayoutConfig,
   saveTouchUiPreference,
+  TouchLayoutConfig,
   TouchUiPreference,
 } from './components/TouchControls';
+import {
+  EquippedCosmeticsMap,
+  loadEquippedCosmetics,
+  saveEquippedCosmetics,
+} from './game/cosmetics';
+import {
+  loadTrialProgress,
+  markTrialCompleted,
+  TrialProgressMap,
+} from './game/trials';
+import {
+  applyMatchBountyProgress,
+  awardFighterMasteryXp,
+  claimDojoBounty,
+  loadMasteryState,
+  MasteryAndBountiesState,
+  MatchBountyReport,
+  refreshDojoBounties,
+} from './game/mastery';
+import {
+  loadRaidClears,
+  RAID_BOSS_SPECS,
+  RAID_DIFFICULTY_META,
+  RaidClearsMap,
+  recordRaidClear,
+} from './game/raid';
+import type {
+  CrewSubMode,
+  FighterCosmetics,
+  RaidBossId,
+  RaidDifficulty,
+} from './game/types';
 import {
   ARCADE_CONTINUES,
   BASE_ARENA_IDS,
@@ -196,6 +231,102 @@ export default function App() {
   const [touchUiMode, setTouchUiMode] = useState<TouchUiPreference>(() =>
     loadTouchUiPreference(),
   );
+  const [touchLayout, setTouchLayout] = useState<TouchLayoutConfig>(() =>
+    loadTouchLayoutConfig(),
+  );
+  const [equippedCosmetics, setEquippedCosmetics] =
+    useState<EquippedCosmeticsMap>(() => loadEquippedCosmetics());
+  const [trialProgress, setTrialProgress] = useState<TrialProgressMap>(() =>
+    loadTrialProgress(),
+  );
+  const [crewBattleActive, setCrewBattleActive] = useState(false);
+  const [crewSubMode, setCrewSubMode] = useState<CrewSubMode>('versus');
+  const [p1Crew, setP1Crew] = useState<PlayableElementStyle[]>([
+    'fire',
+    'wind',
+    'water',
+  ]);
+  const [p2Crew, setP2Crew] = useState<PlayableElementStyle[]>([
+    'earth',
+    'lightning',
+    'ice',
+  ]);
+
+  const [masteryState, setMasteryState] = useState<MasteryAndBountiesState>(
+    () => loadMasteryState(),
+  );
+  const [raidClears, setRaidClears] = useState<RaidClearsMap>(() =>
+    loadRaidClears(),
+  );
+  const [raidBossId, setRaidBossId] = useState<RaidBossId>('magma_colossus');
+  const [raidDifficulty, setRaidDifficulty] =
+    useState<RaidDifficulty>('normal');
+  const [stageHazardsEnabled, setStageHazardsEnabled] = useState<boolean>(true);
+
+  const handleChangeTouchLayout = useCallback((next: TouchLayoutConfig) => {
+    setTouchLayout(next);
+    saveTouchLayoutConfig(next);
+  }, []);
+
+  const handleChangeFighterCosmetics = useCallback(
+    (style: PlayableElementStyle, next: FighterCosmetics) => {
+      setEquippedCosmetics((prev) => {
+        const updated: EquippedCosmeticsMap = {...prev, [style]: next};
+        saveEquippedCosmetics(updated);
+        return updated;
+      });
+    },
+    [],
+  );
+
+  const handleCompleteTrial = useCallback(
+    (trialId: string) => {
+      setTrialProgress((prev) => {
+        if (!prev[trialId]) {
+          setMasteryState((ms) =>
+            awardFighterMasteryXp(ms, playerStyle, 25),
+          );
+        }
+        return markTrialCompleted(prev, trialId);
+      });
+    },
+    [playerStyle],
+  );
+
+  const handleMatchBountyReport = useCallback(
+    (report: MatchBountyReport) => {
+      const bonusXp =
+        matchMode === 'eclipse_raid' && report.won
+          ? RAID_DIFFICULTY_META[raidDifficulty].xpReward
+          : 0;
+      setMasteryState((prev) => {
+        const {next} = applyMatchBountyProgress(prev, {
+          ...report,
+          bonusXp: (report.bonusXp ?? 0) + bonusXp,
+        });
+        return next;
+      });
+    },
+    [matchMode, raidDifficulty],
+  );
+
+  const handleClaimBounty = useCallback(
+    (bountyId: string) => {
+      setMasteryState((prev) => claimDojoBounty(prev, bountyId, playerStyle));
+    },
+    [playerStyle],
+  );
+
+  const handleRefreshBounties = useCallback(() => {
+    setMasteryState((prev) => refreshDojoBounties(prev));
+  }, []);
+
+  const handleRaidVictory = useCallback(
+    (bossId: RaidBossId, difficulty: RaidDifficulty) => {
+      setRaidClears((prev) => recordRaidClear(prev, bossId, difficulty));
+    },
+    [],
+  );
   const [comboHudMode, setComboHudMode] = useState<ComboHudMode>(() =>
     loadComboHudMode(),
   );
@@ -276,6 +407,10 @@ export default function App() {
   }, []);
 
   const handleSaveReplay = useCallback((replay: SavedReplay) => {
+    setReplays((prev) => saveReplayToStorage(prev, replay));
+  }, []);
+
+  const handleImportReplay = useCallback((replay: SavedReplay) => {
     setReplays((prev) => saveReplayToStorage(prev, replay));
   }, []);
 
@@ -383,11 +518,13 @@ export default function App() {
   const handleChangeTournamentDifficulty = useCallback(
     (preset: TournamentDifficultyPreset) => {
       setTournament((prev) =>
-        createTournamentState({
-          difficultyPreset: preset,
-          roundFormat: prev.roundFormat,
-          loadoutPreset: prev.loadoutPreset,
-        }),
+        prev.started
+          ? prev
+          : createTournamentState({
+              difficultyPreset: preset,
+              roundFormat: prev.roundFormat,
+              loadoutPreset: prev.loadoutPreset,
+            }),
       );
     },
     [],
@@ -410,11 +547,13 @@ export default function App() {
   const handleChangeTournamentLoadout = useCallback(
     (preset: TournamentLoadoutPreset) => {
       setTournament((prev) =>
-        createTournamentState({
-          difficultyPreset: prev.difficultyPreset,
-          roundFormat: prev.roundFormat,
-          loadoutPreset: preset,
-        }),
+        prev.started
+          ? prev
+          : createTournamentState({
+              difficultyPreset: prev.difficultyPreset,
+              roundFormat: prev.roundFormat,
+              loadoutPreset: preset,
+            }),
       );
     },
     [],
@@ -499,7 +638,7 @@ export default function App() {
           const tMatch = currentTourney?.matches.find(
             (m) => m.id === activeTournamentMatchId,
           );
-          if (currentTourney && tMatch && tMatch.p1 && tMatch.p2) {
+          if (currentTourney && tMatch && !tMatch.completed && tMatch.p1 && tMatch.p2) {
             const humanOnRight = Boolean(tMatch.p2.isHuman);
             const mappedWinner: 'p1' | 'p2' = humanOnRight
               ? winnerSide === 'p1'
@@ -648,6 +787,16 @@ export default function App() {
       setScreen('match');
       return;
     }
+    if (matchMode === 'eclipse_raid') {
+      const bossSpec = RAID_BOSS_SPECS[raidBossId];
+      setActiveArena(bossSpec.arena);
+      setActiveOpponentStyle(bossSpec.baseStyle);
+      setAiEnchantment(pickRandomEnchantment());
+      setAiPerks(pickRandomPerks());
+      setScreen('match');
+      return;
+    }
+
     const resolvedArena =
       arenaSelection === 'random'
         ? pickRandomArena(voidUnlocked)
@@ -730,6 +879,7 @@ export default function App() {
   const handleArcadeStageWin = useCallback(() => {
     const isFinalClear =
       arcadeRun !== null &&
+      arcadeRun.screen !== 'champion' &&
       arcadeRun.currentStageIndex >= arcadeRun.stages.length - 1;
     if (isFinalClear && arcadeRun) {
       setStats((prev) =>
@@ -833,6 +983,13 @@ export default function App() {
         replays={replays}
         onWatchReplay={handleWatchReplay}
         onDeleteReplay={handleDeleteReplay}
+        onImportReplay={handleImportReplay}
+        masteryState={masteryState}
+        onClaimBounty={handleClaimBounty}
+        onRefreshBounties={handleRefreshBounties}
+        stageHazardsEnabled={activeReplay.stageHazardsEnabled}
+        raidBossId={activeReplay.raidBossId}
+        raidDifficulty={activeReplay.raidDifficulty}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitReplay}
@@ -890,6 +1047,13 @@ export default function App() {
             replays={replays}
             onWatchReplay={handleWatchReplay}
             onDeleteReplay={handleDeleteReplay}
+            onImportReplay={handleImportReplay}
+            stageHazardsEnabled={false}
+            p1MasteryXp={masteryState.xpByFighter[human.style] ?? 0}
+            masteryState={masteryState}
+            onClaimBounty={handleClaimBounty}
+            onRefreshBounties={handleRefreshBounties}
+            onMatchBountyReport={handleMatchBountyReport}
             keybinds={keybinds}
             onUpdateKeybinds={handleUpdateKeybinds}
             onExitToSelect={() => {
@@ -938,6 +1102,11 @@ export default function App() {
           replays={replays}
           onWatchReplay={handleWatchReplay}
           onDeleteReplay={handleDeleteReplay}
+          onImportReplay={handleImportReplay}
+          stageHazardsEnabled={false}
+          masteryState={masteryState}
+          onClaimBounty={handleClaimBounty}
+          onRefreshBounties={handleRefreshBounties}
           keybinds={keybinds}
           onUpdateKeybinds={handleUpdateKeybinds}
           onExitToSelect={() => {
@@ -1042,6 +1211,13 @@ export default function App() {
         replays={replays}
         onWatchReplay={handleWatchReplay}
         onDeleteReplay={handleDeleteReplay}
+        onImportReplay={handleImportReplay}
+        stageHazardsEnabled={stageHazardsEnabled}
+        p1MasteryXp={masteryState.xpByFighter[arcadeRun.playerStyle] ?? 0}
+        masteryState={masteryState}
+        onClaimBounty={handleClaimBounty}
+        onRefreshBounties={handleRefreshBounties}
+        onMatchBountyReport={handleMatchBountyReport}
         sfxVolume={sfxVolume}
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
@@ -1050,6 +1226,10 @@ export default function App() {
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
         onChangeTouchUiMode={handleChangeTouchUiMode}
+        touchLayout={touchLayout}
+        onChangeTouchLayout={handleChangeTouchLayout}
+        p1CosmeticsMap={equippedCosmetics}
+        trialProgress={trialProgress}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
@@ -1087,7 +1267,7 @@ export default function App() {
           ? p2Perks
           : aiPerks;
     const resolvedRoundsToWin =
-      matchMode === 'survival'
+      matchMode === 'survival' || matchMode === 'eclipse_raid'
         ? 1
         : (ROUND_FORMAT_OPTIONS.find((opt) => opt.id === roundFormat)
             ?.roundsToWin ?? 2);
@@ -1107,11 +1287,24 @@ export default function App() {
         ai1DifficultyLevel={ai1DifficultyLevel}
         ai2DifficultyLevel={ai2DifficultyLevel}
         roundsToWin={resolvedRoundsToWin}
+        stageHazardsEnabled={stageHazardsEnabled}
+        raidBossId={matchMode === 'eclipse_raid' ? raidBossId : undefined}
+        raidDifficulty={
+          matchMode === 'eclipse_raid' ? raidDifficulty : undefined
+        }
+        p1MasteryXp={masteryState.xpByFighter[playerStyle] ?? 0}
+        masteryState={masteryState}
+        onClaimBounty={handleClaimBounty}
+        onRefreshBounties={handleRefreshBounties}
+        onMatchBountyReport={handleMatchBountyReport}
+        onRaidVictory={handleRaidVictory}
         onRandomizeSpectatorRematch={
           matchMode === 'ai_vs_ai' ? handleRandomizeSpectatorRematch : undefined
         }
         onRecordStats={
-          matchMode === 'versus' || matchMode === 'survival'
+          matchMode === 'versus' ||
+          matchMode === 'survival' ||
+          matchMode === 'eclipse_raid'
             ? handleRecordMatchStats
             : undefined
         }
@@ -1119,6 +1312,7 @@ export default function App() {
         replays={replays}
         onWatchReplay={handleWatchReplay}
         onDeleteReplay={handleDeleteReplay}
+        onImportReplay={handleImportReplay}
         sfxVolume={sfxVolume}
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
@@ -1127,6 +1321,19 @@ export default function App() {
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
         onChangeTouchUiMode={handleChangeTouchUiMode}
+        touchLayout={touchLayout}
+        onChangeTouchLayout={handleChangeTouchLayout}
+        p1Crew={crewBattleActive ? p1Crew : undefined}
+        p2Crew={crewBattleActive ? p2Crew : undefined}
+        crewSubMode={crewBattleActive ? crewSubMode : undefined}
+        p1CosmeticsMap={equippedCosmetics}
+        p2CosmeticsMap={
+          matchMode === 'local_pvp' || matchMode === 'training'
+            ? equippedCosmetics
+            : undefined
+        }
+        trialProgress={trialProgress}
+        onCompleteTrial={handleCompleteTrial}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}
@@ -1174,6 +1381,10 @@ export default function App() {
         replays={replays}
         onWatchReplay={handleWatchReplay}
         onDeleteReplay={handleDeleteReplay}
+        onImportReplay={handleImportReplay}
+        masteryState={masteryState}
+        onClaimBounty={handleClaimBounty}
+        onRefreshBounties={handleRefreshBounties}
         autoOpenSettingsTab={autoOpenSettingsTab}
         onConsumeAutoOpenSettings={handleConsumeAutoOpenSettings}
       />
@@ -1183,9 +1394,24 @@ export default function App() {
   if (screen === 'modes') {
     return (
       <ModeSelectScreen
-        onSelectMode={handleSelectModeFromTitle}
-        onOpenPlayerTournament={handleOpenPlayerTournamentSetup}
-        onOpenTournament={handleOpenTournament}
+        onSelectMode={(m) => {
+          setCrewBattleActive(false);
+          handleSelectModeFromTitle(m);
+        }}
+        onOpenCrewBattle={() => {
+          setTournamentSetupActive(false);
+          setCrewBattleActive(true);
+          setMatchMode(crewSubMode);
+          setScreen('select');
+        }}
+        onOpenPlayerTournament={() => {
+          setCrewBattleActive(false);
+          handleOpenPlayerTournamentSetup();
+        }}
+        onOpenTournament={() => {
+          setCrewBattleActive(false);
+          handleOpenTournament();
+        }}
         onBack={() => setScreen('title')}
         arenaSelection={arenaSelection}
         voidUnlocked={stats.arcadeClears.length > 0}
@@ -1198,6 +1424,7 @@ export default function App() {
       mode={matchMode}
       onBackToTitle={() => {
         setTournamentSetupActive(false);
+        setCrewBattleActive(false);
         setScreen('modes');
       }}
       selectedStyle={playerStyle}
@@ -1244,6 +1471,21 @@ export default function App() {
       onToggleMute={toggleMute}
       touchUiMode={touchUiMode}
       onChangeTouchUiMode={handleChangeTouchUiMode}
+      touchLayout={touchLayout}
+      onChangeTouchLayout={handleChangeTouchLayout}
+      equippedCosmetics={equippedCosmetics}
+      onChangeFighterCosmetics={handleChangeFighterCosmetics}
+      trialProgress={trialProgress}
+      crewMode={crewBattleActive}
+      crewSubMode={crewSubMode}
+      onChangeCrewSubMode={(sub) => {
+        setCrewSubMode(sub);
+        setMatchMode(sub);
+      }}
+      p1Crew={p1Crew}
+      onChangeP1Crew={setP1Crew}
+      p2Crew={p2Crew}
+      onChangeP2Crew={setP2Crew}
       comboHudMode={comboHudMode}
       onChangeComboHudMode={handleChangeComboHudMode}
       showAiInputDisplay={showAiInputDisplay}
@@ -1253,6 +1495,17 @@ export default function App() {
       replays={replays}
       onWatchReplay={handleWatchReplay}
       onDeleteReplay={handleDeleteReplay}
+      onImportReplay={handleImportReplay}
+      stageHazardsEnabled={stageHazardsEnabled}
+      onChangeStageHazardsEnabled={setStageHazardsEnabled}
+      raidBossId={raidBossId}
+      onChangeRaidBossId={setRaidBossId}
+      raidDifficulty={raidDifficulty}
+      onChangeRaidDifficulty={setRaidDifficulty}
+      raidClears={raidClears}
+      masteryState={masteryState}
+      onClaimBounty={handleClaimBounty}
+      onRefreshBounties={handleRefreshBounties}
       onStartMatch={
         tournamentSetupActive
           ? handleGeneratePlayerTournament

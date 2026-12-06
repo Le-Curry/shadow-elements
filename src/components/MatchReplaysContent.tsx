@@ -1,6 +1,9 @@
-import {Crown, Film, Play, Trash2} from 'lucide-react';
+import {useState} from 'react';
+import {Check, Copy, Crown, Download, Film, Play, Trash2, X} from 'lucide-react';
 import {ARENA_SPECS, FIGHTER_SPECS} from '../game/constants';
 import {
+  decodeReplayCode,
+  encodeReplayCode,
   formatReplayDuration,
   MAX_SAVED_REPLAYS,
   SavedReplay,
@@ -10,6 +13,7 @@ interface MatchReplaysContentProps {
   replays: SavedReplay[];
   onWatchReplay: (replay: SavedReplay) => void;
   onDeleteReplay: (id: string) => void;
+  onImportReplay?: (replay: SavedReplay) => void;
 }
 
 function getModeBadge(replay: SavedReplay): {label: string; cls: string} {
@@ -42,6 +46,11 @@ function getModeBadge(replay: SavedReplay): {label: string; cls: string} {
         label: 'Survival',
         cls: 'border-rose-400/45 bg-rose-950/55 text-rose-200',
       };
+    case 'eclipse_raid':
+      return {
+        label: `Eclipse Raid${replay.raidDifficulty ? ` · ${replay.raidDifficulty}` : ''}`,
+        cls: 'border-orange-400/50 bg-orange-950/60 text-orange-200',
+      };
     case 'ai_vs_ai':
       return {
         label: 'AI vs. AI',
@@ -72,7 +81,60 @@ export function MatchReplaysContent({
   replays,
   onWatchReplay,
   onDeleteReplay,
+  onImportReplay,
 }: MatchReplaysContentProps) {
+  const [importOpen, setImportOpen] = useState(false);
+  const [importCode, setImportCode] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyCode = async (replay: SavedReplay) => {
+    try {
+      const code = encodeReplayCode(replay);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedId(replay.id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === replay.id ? null : prev));
+      }, 2000);
+    } catch {
+      setImportError('Could not access clipboard. Please allow clipboard permission.');
+    }
+  };
+
+  const handleImportSubmit = () => {
+    setImportError(null);
+    setImportSuccess(null);
+    if (!importCode.trim()) {
+      setImportError('Paste a replay code starting with SE1: first.');
+      return;
+    }
+    try {
+      const result = decodeReplayCode(importCode);
+      if (!result.ok) {
+        setImportError(result.error);
+        return;
+      }
+      onImportReplay?.(result.replay);
+      setImportCode('');
+      setImportSuccess('Replay imported into your local library!');
+      setImportOpen(false);
+    } catch {
+      setImportError('Invalid or corrupted replay code.');
+    }
+  };
+
   return (
     <div className="replays-root space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -80,7 +142,67 @@ export function MatchReplaysContent({
           Deterministic input-log replays saved locally ({replays.length} /{' '}
           {MAX_SAVED_REPLAYS} slots). Watching replays does not affect Battle Records.
         </p>
+        {onImportReplay && (
+          <button
+            type="button"
+            onClick={() => {
+              setImportOpen((v) => !v);
+              setImportError(null);
+              setImportSuccess(null);
+            }}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider border border-cyan-400/45 bg-cyan-950/50 text-cyan-200 hover:bg-cyan-900/60 hover:border-cyan-300/70 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {importOpen ? <X className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+            <span>{importOpen ? 'Close Import' : 'Import Code'}</span>
+          </button>
+        )}
       </div>
+
+      {importSuccess && (
+        <div className="rounded-lg border border-emerald-400/45 bg-emerald-950/55 px-3 py-2 text-xs font-medium text-emerald-200">
+          {importSuccess}
+        </div>
+      )}
+
+      {importOpen && onImportReplay && (
+        <div className="rounded-xl border border-cyan-400/35 bg-black/55 p-3.5 space-y-2.5">
+          <div className="text-xs font-semibold uppercase tracking-wider text-cyan-200">
+            Paste Shareable Replay Code
+          </div>
+          <textarea
+            rows={3}
+            value={importCode}
+            onChange={(e) => {
+              setImportCode(e.target.value);
+              if (importError) setImportError(null);
+            }}
+            placeholder="SE1:..."
+            className="w-full rounded-lg border border-amber-100/18 bg-[#09070c] px-3 py-2 text-xs font-mono text-amber-50 placeholder:text-amber-100/35 focus:outline-none focus:border-cyan-400/70"
+          />
+          {importError && (
+            <div className="text-xs font-medium text-rose-300">{importError}</div>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setImportOpen(false);
+                setImportError(null);
+              }}
+              className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold text-amber-100/75 bg-white/5 border border-amber-100/15 hover:text-amber-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleImportSubmit}
+              className="min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider text-[#081016] bg-gradient-to-r from-cyan-300 to-sky-400 hover:brightness-110 cursor-pointer"
+            >
+              Validate &amp; Import
+            </button>
+          </div>
+        </div>
+      )}
 
       {replays.length === 0 ? (
         <div className="rounded-xl border border-amber-100/14 bg-black/45 px-5 py-10 text-center flex flex-col items-center gap-2.5">
@@ -91,10 +213,10 @@ export function MatchReplaysContent({
             No Saved Replays Yet
           </h3>
           <p className="max-w-md text-modal-body text-amber-100/62">
-            Finish any Versus AI, Local 2-Player, Arcade Gauntlet, Endless
-            Survival, AI vs. AI, or AI Tournament match and press{' '}
+            Finish any match and press{' '}
             <strong className="text-amber-200">Save Replay</strong> on the
-            post-match screen to store it here.
+            post-match screen, or click{' '}
+            <strong className="text-cyan-200">Import Code</strong> above to load a shared replay.
           </p>
         </div>
       ) : (
@@ -111,6 +233,7 @@ export function MatchReplaysContent({
               : p2Won
                 ? p2.name
                 : 'Draw';
+            const isCopied = copiedId === replay.id;
 
             return (
               <div
@@ -194,7 +317,29 @@ export function MatchReplaysContent({
                     className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                    <span>Watch Replay</span>
+                    <span>Watch</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCode(replay)}
+                    className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isCopied
+                        ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-200'
+                        : 'border-cyan-400/35 bg-cyan-950/40 text-cyan-200 hover:bg-cyan-900/55 hover:border-cyan-300/65'
+                    }`}
+                    title="Copy shareable replay code"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        <span>Copy Code</span>
+                      </>
+                    )}
                   </button>
                   <button
                     type="button" onClick={() => onDeleteReplay(replay.id)}

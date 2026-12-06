@@ -3,8 +3,6 @@ import {Crown, Shield, Sparkles, Swords} from 'lucide-react';
 import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
-  SIGNATURE_SKILL_SPECS,
-  THROW_SPECS,
   getComboRankLabel,
 } from '../game/constants';
 import {
@@ -12,6 +10,10 @@ import {
   formatKeyCode,
   KeybindConfig,
 } from '../game/keybinds';
+import {getMasteryRankInfo} from '../game/mastery';
+import {RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from '../game/raid';
+import {ELEMENTAL_RESONANCES} from '../game/resonance';
+import {getFighterComboSkillList} from '../game/skills';
 import {
   AIDifficultyLevel,
   ComboHudMode,
@@ -45,6 +47,7 @@ interface MatchHUDProps {
   comboHudMode?: ComboHudMode;
   touchControlsVisible?: boolean;
   showFpsCounter?: boolean;
+  p1MasteryXp?: number;
   liveRefs?: MutableRefObject<MatchHUDLiveRefs>;
 }
 
@@ -566,25 +569,34 @@ export const MatchHUD = memo(function MatchHUD({
   comboHudMode = 'full',
   touchControlsVisible = false,
   showFpsCounter = false,
+  p1MasteryXp = 0,
   liveRefs,
 }: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
   const isLocalPvP = hud.mode === 'local_pvp';
   const isAiVsAi = hud.mode === 'ai_vs_ai';
   const isSurvival = hud.mode === 'survival';
+  const p1Mastery = getMasteryRankInfo(p1MasteryXp);
+  const showPrestigeFrame =
+    !isAiVsAi && (p1Mastery.id === 'master' || p1Mastery.id === 'grandmaster');
   const kb = keybinds ?? DEFAULT_KEYBINDS;
-  const p1SurgeKey = formatKeyCode(isLocalPvP ? kb.p1.surge : kb.single.surge);
-  const p1ThrowKey = formatKeyCode(isLocalPvP ? kb.p1.throw : kb.single.throw);
-  const p1SkillKey = formatKeyCode(isLocalPvP ? kb.p1.skill : kb.single.skill);
+  const p1Map = isLocalPvP ? kb.p1 : kb.single;
+  const p1SurgeKey = formatKeyCode(p1Map.surge);
+  const p1SkillKeys: [string, string, string] = [
+    formatKeyCode(p1Map.skill1),
+    formatKeyCode(p1Map.skill2),
+    formatKeyCode(p1Map.skill3),
+  ];
   const p2SurgeKey = formatKeyCode(kb.p2.surge);
-  const p2ThrowKey = formatKeyCode(kb.p2.throw);
-  const p2SkillKey = formatKeyCode(kb.p2.skill);
+  const p2SkillKeys: [string, string, string] = [
+    formatKeyCode(kb.p2.skill1),
+    formatKeyCode(kb.p2.skill2),
+    formatKeyCode(kb.p2.skill3),
+  ];
   const p1Spec = FIGHTER_SPECS[hud.p1.style];
   const p2Spec = FIGHTER_SPECS[hud.p2.style];
-  const p1ThrowSpec = THROW_SPECS[hud.p1.style];
-  const p2ThrowSpec = THROW_SPECS[hud.p2.style];
-  const p1SkillSpec = SIGNATURE_SKILL_SPECS[hud.p1.style];
-  const p2SkillSpec = SIGNATURE_SKILL_SPECS[hud.p2.style];
+  const p1Skills = getFighterComboSkillList(hud.p1.style);
+  const p2Skills = getFighterComboSkillList(hud.p2.style);
 
   const p1HpRatio = Math.max(0, Math.min(1, hud.p1.hp / hud.p1.maxHp));
   const p1TrailRatio = Math.max(
@@ -624,13 +636,26 @@ export const MatchHUD = memo(function MatchHUD({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-display text-hud-name font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate">
+                <span
+                  className={`font-display text-hud-name font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate ${
+                    showPrestigeFrame
+                      ? `px-1.5 py-0.5 rounded-sm border bg-black/55 ${p1Mastery.nameplateBorderClass}`
+                      : ''
+                  }`}
+                >
                   {isLocalPvP
                     ? `P1 — ${hud.p1.name}`
                     : isAiVsAi
                       ? `AI 1 — ${hud.p1.name}`
                       : hud.p1.name}
                 </span>
+                {showPrestigeFrame && (
+                  <span
+                    className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-sm border text-[9px] font-bold uppercase tracking-wider whitespace-nowrap ${p1Mastery.badgeClass}`}
+                  >
+                    {p1Mastery.label}
+                  </span>
+                )}
                 <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {p1Spec.weaponName}
                 </span>
@@ -654,7 +679,7 @@ export const MatchHUD = memo(function MatchHUD({
                 ref={(el) => {
                   if (liveRefs) liveRefs.current.p1TrailBar = el;
                 }}
-                className="absolute inset-0 origin-left will-change-transform bg-amber-100/85"
+                className="absolute inset-0 origin-left will-change-transform bg-gradient-to-r from-rose-500/90 via-red-300/92 to-white/95"
                 style={{transform: `scaleX(${p1TrailRatio})`}}
               />
               <div
@@ -667,7 +692,11 @@ export const MatchHUD = memo(function MatchHUD({
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="relative h-2.5 flex-1 bg-black/75 border border-amber-100/15 rounded-sm overflow-hidden">
+              <div
+                className={`relative h-2.5 flex-1 bg-black/75 border rounded-sm overflow-hidden ${
+                  p1SurgeReady ? 'border-yellow-300/75 animate-surge-ready' : 'border-amber-100/15'
+                }`}
+              >
                 <div
                   ref={(el) => {
                     if (liveRefs) liveRefs.current.p1EnergyBar = el;
@@ -682,7 +711,7 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
               <span
                 className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
-                  p1SurgeReady ? 'text-yellow-300' : 'text-amber-100/60'
+                  p1SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/60'
                 }`}
               >
                 {p1SurgeReady
@@ -692,6 +721,68 @@ export const MatchHUD = memo(function MatchHUD({
                   : `${Math.floor(p1EnergyPct)}%`}
               </span>
             </div>
+
+            {hud.crew?.active && (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 flex-wrap" aria-label="P1 Crew Roster">
+                  {hud.crew.p1Team.map((member, idx) => {
+                    const isActive = idx === hud.crew!.p1Index && !member.defeated;
+                    const spec = FIGHTER_SPECS[member.style];
+                    return (
+                      <span
+                        key={`p1-crew-${idx}`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border text-[9.5px] font-display font-bold uppercase tracking-wider whitespace-nowrap ${
+                          member.defeated
+                            ? 'bg-black/60 border-white/10 text-amber-100/30 line-through'
+                            : isActive
+                              ? 'bg-amber-500/28 border-amber-300 text-amber-100'
+                              : 'bg-black/55 border-amber-100/22 text-amber-100/72'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: member.defeated
+                              ? '#52525b'
+                              : spec.accentPrimary,
+                          }}
+                        />
+                        <span>{spec.name}</span>
+                      </span>
+                    );
+                  })}
+                  {hud.crew.p1NextAssistStyle && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[9.5px] font-bold uppercase whitespace-nowrap ${
+                        hud.p1.assistCooldown <= 0
+                          ? 'border-teal-300/65 bg-teal-950/65 text-teal-200'
+                          : 'border-white/15 bg-black/55 text-amber-100/50'
+                      }`}
+                    >
+                      {hud.p1.assistCooldown <= 0
+                        ? `ASSIST READY${isAiVsAi ? '' : ' (Q)'}`
+                        : `ASSIST ${hud.p1.assistCooldown.toFixed(1)}s`}
+                    </span>
+                  )}
+                </div>
+                {hud.crew.p1Resonances.length > 0 && (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {hud.crew.p1Resonances.map((resId) => {
+                      const r = ELEMENTAL_RESONANCES[resId];
+                      return (
+                        <span
+                          key={`p1-res-${resId}`}
+                          title={`${r.name}: ${r.effectLabel}`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded-sm border text-[9px] font-bold tracking-wide whitespace-nowrap ${r.badgeClass}`}
+                        >
+                          {r.shortLabel}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center gap-2 flex-wrap">
               <EnchantmentBadge
@@ -725,49 +816,48 @@ export const MatchHUD = memo(function MatchHUD({
                   </span>
                 </span>
               )}
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
-                  hud.p1.throwCooldown <= 0
-                    ? 'border-amber-300/45 bg-amber-950/50 text-amber-200'
-                    : 'border-amber-100/15 bg-black/50 text-amber-100/50'
-                }`}
-                title={`${p1ThrowSpec.name} (${p1ThrowKey})`}
-              >
-                <span>
-                  {hud.p1.throwCooldown <= 0
-                    ? `${p1ThrowSpec.name} Ready`
-                    : `Throw ${hud.p1.throwCooldown.toFixed(1)}s`}
+              {p1Skills.map((sk, idx) => {
+                const cd = hud.p1.skillCooldowns[idx] ?? 0;
+                const ready = cd <= 0;
+                const dotColor =
+                  idx === 0 ? '#38bdf8' : idx === 1 ? sk.accent : '#f472b6';
+                return (
+                  <span
+                    key={sk.id}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
+                      ready
+                        ? 'border-amber-200/45 bg-black/62 text-amber-100'
+                        : 'border-amber-100/14 bg-black/50 text-amber-100/45'
+                    }`}
+                    title={`Skill ${sk.slot}: ${sk.name} (${p1SkillKeys[idx]})`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{backgroundColor: dotColor, opacity: ready ? 1 : 0.45}}
+                    />
+                    <span>
+                      {ready
+                        ? `S${sk.slot} ${p1SkillKeys[idx]}`
+                        : `S${sk.slot} ${cd.toFixed(1)}s`}
+                    </span>
+                  </span>
+                );
+              })}
+              {hud.p1.counterStanceTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-orange-400/70 bg-orange-950/75 text-orange-200 text-[10px] font-semibold whitespace-nowrap">
+                  Counter {hud.p1.counterStanceTimer.toFixed(1)}s
                 </span>
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
-                  hud.p1.counterStanceTimer > 0
-                    ? 'border-orange-400/70 bg-orange-950/70 text-orange-200'
-                    : hud.p1.stoneArmorTimer > 0
-                      ? 'border-amber-300/75 bg-amber-950/75 text-amber-200'
-                      : hud.p1.glacialMirrorTimer > 0
-                        ? 'border-sky-300/75 bg-sky-950/75 text-sky-100'
-                        : hud.p1.skillCooldown <= 0
-                          ? 'border-amber-200/45 bg-black/60 text-amber-100'
-                          : 'border-amber-100/15 bg-black/50 text-amber-100/50'
-                }`}
-                title={`${p1SkillSpec.name} (${p1SkillKey})`}
-              >
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: p1SkillSpec.accent}}
-                />
-                <span>
-                  {hud.p1.counterStanceTimer > 0
-                    ? `Counter ${hud.p1.counterStanceTimer.toFixed(1)}s`
-                    : hud.p1.stoneArmorTimer > 0
-                      ? `Stone Skin ${hud.p1.stoneArmorTimer.toFixed(1)}s`
-                      : hud.p1.glacialMirrorTimer > 0
-                        ? `Mirror ${hud.p1.glacialMirrorTimer.toFixed(1)}s`
-                        : hud.p1.skillCooldown <= 0
-                          ? `${p1SkillSpec.name} (${p1SkillKey})`
-                          : `Skill ${hud.p1.skillCooldown.toFixed(1)}s`}
+              )}
+              {hud.p1.stoneArmorTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-amber-300/75 bg-amber-950/75 text-amber-200 text-[10px] font-semibold whitespace-nowrap">
+                  Armor {hud.p1.stoneArmorTimer.toFixed(1)}s
                 </span>
-              </span>
+              )}
+              {hud.p1.glacialMirrorTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/75 bg-sky-950/75 text-sky-100 text-[10px] font-semibold whitespace-nowrap">
+                  Mirror {hud.p1.glacialMirrorTimer.toFixed(1)}s
+                </span>
+              )}
               {hud.p1.chillTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/55 bg-sky-950/70 text-sky-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Chilled {hud.p1.chillTimer.toFixed(1)}s
@@ -875,9 +965,11 @@ export const MatchHUD = memo(function MatchHUD({
                 <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {isTraining
                     ? `Dummy · ${p2Spec.weaponName}`
-                    : hud.p2.isBoss
-                      ? `Void Master · ${p2Spec.weaponName}`
-                      : p2Spec.weaponName}
+                    : hud.raid?.active
+                      ? `${RAID_DIFFICULTY_META[hud.raid.difficulty].label} Titan · Phase ${hud.raid.phase}/3`
+                      : hud.p2.isBoss
+                        ? `Void Master · ${p2Spec.weaponName}`
+                        : p2Spec.weaponName}
                 </span>
               </div>
               <div className="flex items-center gap-2 sm:gap-2.5 flex-row-reverse shrink-0">
@@ -899,7 +991,7 @@ export const MatchHUD = memo(function MatchHUD({
                 ref={(el) => {
                   if (liveRefs) liveRefs.current.p2TrailBar = el;
                 }}
-                className="absolute inset-0 origin-right will-change-transform bg-amber-100/85"
+                className="absolute inset-0 origin-right will-change-transform bg-gradient-to-l from-rose-500/90 via-red-300/92 to-white/95"
                 style={{transform: `scaleX(${p2TrailRatio})`}}
               />
               <div
@@ -912,7 +1004,11 @@ export const MatchHUD = memo(function MatchHUD({
             </div>
 
             <div className="flex items-center gap-2 flex-row-reverse">
-              <div className="relative h-2.5 flex-1 bg-black/75 border border-amber-100/15 rounded-sm overflow-hidden">
+              <div
+                className={`relative h-2.5 flex-1 bg-black/75 border rounded-sm overflow-hidden ${
+                  p2SurgeReady ? 'border-yellow-300/75 animate-surge-ready' : 'border-amber-100/15'
+                }`}
+              >
                 <div
                   ref={(el) => {
                     if (liveRefs) liveRefs.current.p2EnergyBar = el;
@@ -927,7 +1023,7 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
               <span
                 className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
-                  p2SurgeReady ? 'text-yellow-300' : 'text-amber-100/60'
+                  p2SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/60'
                 }`}
               >
                 {p2SurgeReady
@@ -937,6 +1033,89 @@ export const MatchHUD = memo(function MatchHUD({
                   : `${Math.floor(p2EnergyPct)}%`}
               </span>
             </div>
+
+            {hud.raid?.active && (
+              <div className="flex flex-col gap-1 items-end">
+                <div className="w-full flex items-center gap-2 flex-row-reverse">
+                  <div className="relative h-2 flex-1 bg-black/80 border border-amber-300/35 rounded-sm overflow-hidden">
+                    <div
+                      className="absolute inset-0 origin-right transition-transform duration-100"
+                      style={{
+                        transform: `scaleX(${Math.max(
+                          0,
+                          Math.min(1, hud.raid.shield / Math.max(1, hud.raid.maxShield)),
+                        )})`,
+                        backgroundColor:
+                          hud.raid.staggerTimer > 0
+                            ? '#fde047'
+                            : RAID_BOSS_SPECS[hud.raid.bossId].accentPrimary,
+                      }}
+                    />
+                  </div>
+                  <span
+                    className={`font-mono-tabular text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap ${
+                      hud.raid.staggerTimer > 0
+                        ? 'text-yellow-300 animate-pulse'
+                        : 'text-orange-200'
+                    }`}
+                  >
+                    {hud.raid.staggerTimer > 0
+                      ? `STAGGERED ${hud.raid.staggerTimer.toFixed(1)}s`
+                      : `ARMOR ${Math.ceil(hud.raid.shield)}/${hud.raid.maxShield}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {([1, 2, 3] as const).map((p) => (
+                    <span
+                      key={`raid-p-${p}`}
+                      className={`px-1.5 py-0.5 rounded-xs border text-[9px] font-bold uppercase ${
+                        p === hud.raid!.phase
+                          ? 'border-orange-300 bg-orange-500/35 text-orange-100'
+                          : p < hud.raid!.phase
+                            ? 'border-white/15 bg-black/50 text-amber-100/35 line-through'
+                            : 'border-amber-200/20 bg-black/55 text-amber-100/60'
+                      }`}
+                    >
+                      P{p}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {hud.crew?.active && (
+              <div
+                className="flex items-center justify-end gap-1.5"
+                aria-label="P2 Crew Roster"
+              >
+                {hud.crew.p2Team.map((member, idx) => {
+                  const isActive = idx === hud.crew!.p2Index && !member.defeated;
+                  const spec = FIGHTER_SPECS[member.style];
+                  return (
+                    <span
+                      key={`p2-crew-${idx}`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border text-[9.5px] font-display font-bold uppercase tracking-wider whitespace-nowrap ${
+                        member.defeated
+                          ? 'bg-black/60 border-white/10 text-amber-100/30 line-through'
+                          : isActive
+                            ? 'bg-cyan-500/28 border-cyan-300 text-cyan-100'
+                            : 'bg-black/55 border-amber-100/22 text-amber-100/72'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: member.defeated
+                            ? '#52525b'
+                            : spec.accentPrimary,
+                        }}
+                      />
+                      <span>{spec.name}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 flex-wrap">
               {isLocalPvP && (
@@ -962,51 +1141,50 @@ export const MatchHUD = memo(function MatchHUD({
                   Slowed
                 </span>
               )}
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
-                  hud.p2.counterStanceTimer > 0
-                    ? 'border-orange-400/70 bg-orange-950/70 text-orange-200'
-                    : hud.p2.stoneArmorTimer > 0
-                      ? 'border-amber-300/75 bg-amber-950/75 text-amber-200'
-                      : hud.p2.glacialMirrorTimer > 0
-                        ? 'border-sky-300/75 bg-sky-950/75 text-sky-100'
-                        : hud.p2.skillCooldown <= 0
-                          ? 'border-cyan-200/40 bg-black/60 text-cyan-100'
-                          : 'border-amber-100/15 bg-black/50 text-amber-100/50'
-                }`}
-                title={`${p2SkillSpec.name}${isLocalPvP ? ` (${p2SkillKey})` : ''}`}
-              >
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: p2SkillSpec.accent}}
-                />
-                <span>
-                  {hud.p2.counterStanceTimer > 0
-                    ? `Counter ${hud.p2.counterStanceTimer.toFixed(1)}s`
-                    : hud.p2.stoneArmorTimer > 0
-                      ? `Stone Skin ${hud.p2.stoneArmorTimer.toFixed(1)}s`
-                      : hud.p2.glacialMirrorTimer > 0
-                        ? `Mirror ${hud.p2.glacialMirrorTimer.toFixed(1)}s`
-                        : hud.p2.skillCooldown <= 0
-                          ? isLocalPvP
-                            ? `${p2SkillSpec.name} (${p2SkillKey})`
-                            : `${p2SkillSpec.name} Ready`
-                          : `Skill ${hud.p2.skillCooldown.toFixed(1)}s`}
+              {hud.p2.counterStanceTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-orange-400/70 bg-orange-950/75 text-orange-200 text-[10px] font-semibold whitespace-nowrap">
+                  Counter {hud.p2.counterStanceTimer.toFixed(1)}s
                 </span>
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
-                  hud.p2.throwCooldown <= 0
-                    ? 'border-cyan-300/40 bg-cyan-950/45 text-cyan-200'
-                    : 'border-amber-100/15 bg-black/50 text-amber-100/50'
-                }`}
-                title={`${p2ThrowSpec.name}${isLocalPvP ? ` (${p2ThrowKey})` : ''}`}
-              >
-                <span>
-                  {hud.p2.throwCooldown <= 0
-                    ? `${p2ThrowSpec.name} Ready`
-                    : `Throw ${hud.p2.throwCooldown.toFixed(1)}s`}
+              )}
+              {hud.p2.stoneArmorTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-amber-300/75 bg-amber-950/75 text-amber-200 text-[10px] font-semibold whitespace-nowrap">
+                  Armor {hud.p2.stoneArmorTimer.toFixed(1)}s
                 </span>
-              </span>
+              )}
+              {hud.p2.glacialMirrorTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/75 bg-sky-950/75 text-sky-100 text-[10px] font-semibold whitespace-nowrap">
+                  Mirror {hud.p2.glacialMirrorTimer.toFixed(1)}s
+                </span>
+              )}
+              {p2Skills.map((sk, idx) => {
+                const cd = hud.p2.skillCooldowns[idx] ?? 0;
+                const ready = cd <= 0;
+                const dotColor =
+                  idx === 0 ? '#38bdf8' : idx === 1 ? sk.accent : '#f472b6';
+                return (
+                  <span
+                    key={sk.id}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border font-mono-tabular text-[10px] font-semibold whitespace-nowrap ${
+                      ready
+                        ? 'border-cyan-200/40 bg-black/62 text-cyan-100'
+                        : 'border-amber-100/14 bg-black/50 text-amber-100/45'
+                    }`}
+                    title={`Skill ${sk.slot}: ${sk.name}${isLocalPvP ? ` (${p2SkillKeys[idx]})` : ''}`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{backgroundColor: dotColor, opacity: ready ? 1 : 0.45}}
+                    />
+                    <span>
+                      {ready
+                        ? isLocalPvP
+                          ? `S${sk.slot} ${p2SkillKeys[idx]}`
+                          : `S${sk.slot}`
+                        : `S${sk.slot} ${cd.toFixed(1)}s`}
+                    </span>
+                  </span>
+                );
+              })}
               {hud.p2.isDisarmed && (
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm border border-rose-400/55 bg-rose-950/75 text-rose-200 text-[10px] font-bold tracking-wider uppercase whitespace-nowrap">
                   <span>DISARMED</span>

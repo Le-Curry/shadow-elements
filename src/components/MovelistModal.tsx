@@ -37,6 +37,7 @@ import {
   UNIVERSAL_PERKS,
 } from '../game/movelist';
 import {MovePreviewKeyLabels, renderMovePreview} from '../game/renderer';
+import {MovePreviewRenderer3D} from '../game/three/movePreview3D';
 import {ElementStyle, MatchMode, PlayableElementStyle} from '../game/types';
 import type {TouchUiPreference} from './TouchControls';
 import {
@@ -74,6 +75,9 @@ const FIGHTER_MOVE_IDS = new Set<MovePreviewId>([
   'dir_heavies',
   'throw',
   'skill',
+  'skill_1',
+  'skill_2',
+  'skill_3',
   'surge',
   'dynamic_cancel',
   'dynamic_cancel_sweep',
@@ -216,6 +220,7 @@ function MoveCard({
   auraColor,
   keycapTone = 'amber',
   isTouchUi = false,
+  fighterStyle,
 }: {
   move: MoveEntrySpec;
   selected: boolean;
@@ -224,6 +229,7 @@ function MoveCard({
   auraColor?: string;
   keycapTone?: 'amber' | 'cyan';
   isTouchUi?: boolean;
+  fighterStyle?: PlayableElementStyle;
 }) {
   const isSignature = Boolean(move.isSignature);
   const kbdClass =
@@ -269,7 +275,7 @@ function MoveCard({
 
         <div className="flex flex-wrap items-center gap-1 shrink-0">
           {isTouchUi ? (
-            <TouchCommandRow moveId={move.id} compact />
+            <TouchCommandRow moveId={move.id} compact fighterStyle={fighterStyle} />
           ) : (
             move.keys.map((keycap) => (
               <kbd
@@ -358,6 +364,7 @@ function PlayerMovelistPane({
   isTouchUi = false,
 }: PlayerMovelistPaneProps) {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [unarmedPreview, setUnarmedPreview] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
@@ -373,8 +380,9 @@ function PlayerMovelistPane({
       heavy: formatKeyCode(keybinds.heavy),
       kick: formatKeyCode(keybinds.kick),
       grapple: formatKeyCode(keybinds.grapple),
-      throw: formatKeyCode(keybinds.throw),
-      skill: formatKeyCode(keybinds.skill),
+      skill1: formatKeyCode(keybinds.skill1),
+      skill2: formatKeyCode(keybinds.skill2),
+      skill3: formatKeyCode(keybinds.skill3),
       surge: formatKeyCode(keybinds.surge),
     }),
     [keybinds],
@@ -405,13 +413,30 @@ function PlayerMovelistPane({
   keycapToneRef.current = keycapTone;
   isTouchUiRef.current = isTouchUi;
 
-  // Single mount-lifetime rAF loop + ResizeObserver for immediate 0px-safe canvas sync
+  // Single mount-lifetime rAF loop + ResizeObserver for immediate 0px-safe 3D/2D canvas sync
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const webglCanvas = webglCanvasRef.current;
     const wrap = canvasWrapRef.current;
+
+    let preview3d: MovePreviewRenderer3D | null = null;
+    if (webglCanvas) {
+      try {
+        preview3d = new MovePreviewRenderer3D(webglCanvas);
+      } catch {
+        preview3d = null;
+      }
+    }
+
+    const ctx = !preview3d && canvas ? canvas.getContext('2d') : null;
+    if (!preview3d && (!canvas || !ctx)) return;
+
+    if (canvas) {
+      canvas.style.display = preview3d ? 'none' : 'block';
+    }
+    if (webglCanvas) {
+      webglCanvas.style.display = preview3d ? 'block' : 'none';
+    }
 
     let cssW = 0;
     let cssH = 0;
@@ -419,9 +444,25 @@ function PlayerMovelistPane({
     let needsSync = true;
 
     const syncBackingStore = () => {
-      const rect = wrap ? wrap.getBoundingClientRect() : canvas.getBoundingClientRect();
-      const nextW = Math.floor(rect.width);
-      const nextH = Math.floor(rect.height);
+      const targetEl = preview3d ? webglCanvas : canvas;
+      const nextW = wrap
+        ? wrap.clientWidth
+        : Math.floor(targetEl?.getBoundingClientRect().width ?? 0);
+      const nextH = wrap
+        ? wrap.clientHeight
+        : Math.floor(targetEl?.getBoundingClientRect().height ?? 0);
+
+      if (preview3d) {
+        const w = nextW >= 16 ? nextW : PREVIEW_WIDTH;
+        const h = nextH >= 16 ? nextH : PREVIEW_HEIGHT;
+        preview3d.resize(w, h);
+        cssW = w;
+        cssH = h;
+        needsSync = nextW < 16 || nextH < 16;
+        return !needsSync;
+      }
+
+      if (!canvas || !ctx) return false;
 
       if (nextW < 16 || nextH < 16) {
         syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, MAX_CANVAS_DPR);
@@ -484,48 +525,57 @@ function PlayerMovelistPane({
       lastNow = now;
       elapsedRef.current += rawDt * (slowMoRef.current ? 0.5 : 1);
 
-      // Re-check dimensions on first few frames (after tab switch/layout settle) or whenever ResizeObserver fires
       if (needsSync || frameCount < 4) {
         syncBackingStore();
       }
       frameCount += 1;
 
-      const drawW = cssW > 0 ? cssW : PREVIEW_WIDTH;
-      const drawH = cssH > 0 ? cssH : PREVIEW_HEIGHT;
+      if (preview3d) {
+        preview3d.render(
+          previewStyleRef.current,
+          selectedMoveIdRef.current,
+          elapsedRef.current,
+          {
+            unarmed: unarmedRef.current,
+            showHitboxes: showHitboxesRef.current,
+          },
+        );
+      } else if (ctx) {
+        const drawW = cssW > 0 ? cssW : PREVIEW_WIDTH;
+        const drawH = cssH > 0 ? cssH : PREVIEW_HEIGHT;
 
-      // Clear full backing store cleanly in dark dojo tone
-      ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
-      ctx.fillStyle = '#050307';
-      ctx.fillRect(0, 0, drawW, drawH);
+        ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+        ctx.fillStyle = '#050307';
+        ctx.fillRect(0, 0, drawW, drawH);
 
-      // Aspect-preserved contain projection from 420x250 logical stage into full canvas area
-      const scale = Math.min(drawW / PREVIEW_WIDTH, drawH / PREVIEW_HEIGHT);
-      const offsetX = (drawW - PREVIEW_WIDTH * scale) * 0.5;
-      const offsetY = (drawH - PREVIEW_HEIGHT * scale) * 0.5;
-      ctx.setTransform(
-        scale * currentDpr,
-        0,
-        0,
-        scale * currentDpr,
-        offsetX * currentDpr,
-        offsetY * currentDpr,
-      );
+        const scale = Math.min(drawW / PREVIEW_WIDTH, drawH / PREVIEW_HEIGHT);
+        const offsetX = (drawW - PREVIEW_WIDTH * scale) * 0.5;
+        const offsetY = (drawH - PREVIEW_HEIGHT * scale) * 0.5;
+        ctx.setTransform(
+          scale * currentDpr,
+          0,
+          0,
+          scale * currentDpr,
+          offsetX * currentDpr,
+          offsetY * currentDpr,
+        );
 
-      renderMovePreview(
-        ctx,
-        previewStyleRef.current,
-        selectedMoveIdRef.current,
-        elapsedRef.current,
-        PREVIEW_WIDTH,
-        PREVIEW_HEIGHT,
-        {
-          unarmed: unarmedRef.current,
-          showHitboxes: showHitboxesRef.current,
-          keyLabels: keyLabelsRef.current,
-          keycapTone: keycapToneRef.current,
-          inputDisplayMode: isTouchUiRef.current ? 'touch' : 'keyboard',
-        },
-      );
+        renderMovePreview(
+          ctx,
+          previewStyleRef.current,
+          selectedMoveIdRef.current,
+          elapsedRef.current,
+          PREVIEW_WIDTH,
+          PREVIEW_HEIGHT,
+          {
+            unarmed: unarmedRef.current,
+            showHitboxes: showHitboxesRef.current,
+            keyLabels: keyLabelsRef.current,
+            keycapTone: keycapToneRef.current,
+            inputDisplayMode: isTouchUiRef.current ? 'touch' : 'keyboard',
+          },
+        );
+      }
       rafId = requestAnimationFrame(frame);
     };
 
@@ -533,6 +583,7 @@ function PlayerMovelistPane({
     return () => {
       cancelAnimationFrame(rafId);
       ro?.disconnect();
+      preview3d?.dispose();
       window.removeEventListener('resize', markDirty);
       window.removeEventListener('orientationchange', markDirty);
     };
@@ -716,10 +767,16 @@ function PlayerMovelistPane({
             className="movelist-canvas-stage flex-1 min-h-0 flex items-center justify-center rounded-lg bg-[#050307] border border-amber-100/14 shadow-[inset_0_2px_14px_rgba(0,0,0,0.85)] overflow-hidden"
           >
             <canvas
-              ref={canvasRef}
+              ref={webglCanvasRef}
               width={PREVIEW_WIDTH}
               height={PREVIEW_HEIGHT}
               className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] block"
+            />
+            <canvas
+              ref={canvasRef}
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] hidden"
             />
           </div>
 
@@ -777,7 +834,11 @@ function PlayerMovelistPane({
               </span>
               <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
                 {isTouchUi ? (
-                  <TouchCommandRow moveId={activeMoveSpec.id} compact />
+                  <TouchCommandRow
+                    moveId={activeMoveSpec.id}
+                    compact
+                    fighterStyle={previewStyle}
+                  />
                 ) : (
                   activeMoveSpec.keys.map((k) => (
                     <kbd
@@ -890,6 +951,7 @@ function PlayerMovelistPane({
                   accent={TAB_ACCENTS[activeFighterProfile.style]}
                   keycapTone={keycapTone}
                   isTouchUi={isTouchUi}
+                  fighterStyle={activeFighterProfile.style}
                 />
               ))}
             </div>
@@ -1042,11 +1104,9 @@ export function MovelistContent({
   const [p2MoveId, setP2MoveId] = useState<MovePreviewId>('light');
 
   const toggleSplitView = () => {
-    setSplitView((prev) => {
-      const next = !prev;
-      onSplitViewChange?.(next);
-      return next;
-    });
+    const next = !splitView;
+    setSplitView(next);
+    onSplitViewChange?.(next);
   };
 
   const p1Keybinds = isLocalPvP ? keybinds.p1 : keybinds.single;
@@ -1243,7 +1303,9 @@ export function MovelistModal({
       className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="movelist-modal-title" onClick={onClose}
     >
       <div
-        className={`mobile-modal-shell relative w-full ${
+        className={`mobile-modal-shell desktop-settings-shell ${
+          isSplitActive ? 'desktop-split-shell' : ''
+        } relative w-full ${
           isSplitActive ? 'max-w-[1320px]' : 'max-w-5xl'
         } modal-dvh h-[92dvh] flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden`}
         onClick={(e) => e.stopPropagation()}

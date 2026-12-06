@@ -23,6 +23,211 @@ export type MartialPerkId =
   | 'energy_siphon'
   | 'second_wind';
 
+export type HeadgearId =
+  | 'none'
+  | 'kasa'
+  | 'scarf'
+  | 'oni_mask'
+  | 'celestial_crown';
+
+export type TrailStyleId =
+  | 'default'
+  | 'solar_gold'
+  | 'shadow_ink'
+  | 'prismatic';
+
+export type WeaponSilhouetteId =
+  | 'default'
+  | 'colossus_cleaver'
+  | 'leviathan_trident'
+  | 'archon_scythe'
+  | 'master_gilded'
+  | 'grandmaster_eclipse';
+
+export interface FighterCosmetics {
+  headgear: HeadgearId;
+  trailStyle: TrailStyleId;
+  weaponStyle?: WeaponSilhouetteId;
+}
+
+export type ElementalResonanceId =
+  | 'blazing_gale'
+  | 'tempest_surge'
+  | 'glacial_bastion'
+  | 'eclipse_harmony'
+  | 'tri_unity';
+
+export type RaidBossId =
+  | 'magma_colossus'
+  | 'storm_leviathan'
+  | 'void_archon';
+
+export type RaidDifficulty = 'normal' | 'heroic' | 'mythic';
+
+export interface ActiveAssistActor {
+  id: number;
+  ownerId: 'p1' | 'p2';
+  style: PlayableElementStyle;
+  phase: 'enter' | 'attack' | 'exit';
+  x: number;
+  y: number;
+  startX: number;
+  targetX: number;
+  facing: 1 | -1;
+  phaseTimer: number;
+  stepIndex: number;
+  stepTime: number;
+  stepHit: boolean;
+  visualAction: FighterAction;
+  visualVariant: AttackVariant;
+  visualComboStep: 1 | 2 | 3;
+  visualDuration: number;
+  alpha: number;
+}
+
+export interface RaidBattleState {
+  active: boolean;
+  bossId: RaidBossId;
+  difficulty: RaidDifficulty;
+  phase: 1 | 2 | 3;
+  maxPhases: 3;
+  shield: number;
+  maxShield: number;
+  staggerTimer: number;
+  hazardTimer: number;
+  bossScale: number;
+  phaseFlashTimer: number;
+  shatteredOnce: boolean;
+}
+
+export interface TelegraphedHazard {
+  id: number;
+  kind:
+    | 'magma_fissure'
+    | 'lightning_pillar'
+    | 'void_rift'
+    | 'stage_lightning'
+    | 'steam_vent';
+  owner: 'boss' | 'stage';
+  x: number;
+  width: number;
+  timer: number;
+  telegraphDuration: number;
+  eruptDuration: number;
+  erupted: boolean;
+  hitP1: boolean;
+  hitP2: boolean;
+  accent: string;
+}
+
+export interface KOFinisherCamState {
+  timer: number;
+  duration: number;
+  focusX: number;
+  focusY: number;
+  winnerId: 'p1' | 'p2';
+  accent: string;
+  flashTimer: number;
+}
+
+export interface BountyMatchTracker {
+  p1TookGuardChipThisRound: boolean;
+  p1WonRoundNoChip: boolean;
+  p1LandedSkill1: boolean;
+  p1LandedSkill2: boolean;
+  p1LandedSkill3: boolean;
+  p1LastHitWasSurge: boolean;
+  p1FinishedWithSurge: boolean;
+  p1UsedCrewAssist: boolean;
+  p1ShatteredRaidShield: boolean;
+}
+
+export type CrewSubMode = 'versus' | 'local_pvp' | 'ai_vs_ai';
+
+export interface CrewMemberSlot {
+  style: PlayableElementStyle;
+  defeated: boolean;
+}
+
+export interface CrewBattleState {
+  active: boolean;
+  subMode: CrewSubMode;
+  p1Team: CrewMemberSlot[];
+  p2Team: CrewMemberSlot[];
+  p1Index: number;
+  p2Index: number;
+  p1Resonances: ElementalResonanceId[];
+  p2Resonances: ElementalResonanceId[];
+  tagInPendingSide: 'p1' | 'p2' | null;
+  tagInTimer: number;
+}
+
+export interface SurgeClashState {
+  elapsed: number;
+  duration: number;
+  /** -1 = P2 wins completely, 0 = dead center, +1 = P1 wins completely */
+  balance: number;
+  p1Taps: number;
+  p2Taps: number;
+  p1AiCooldown: number;
+  p2AiCooldown: number;
+  p1Style: ElementStyle;
+  p2Style: ElementStyle;
+  pulseTimer: number;
+  resolved: boolean;
+  winnerId: 'p1' | 'p2' | null;
+}
+
+export interface BambooStalkProp {
+  id: number;
+  x: number;
+  width: number;
+  height: number;
+  lean: number;
+  tint: string;
+  cutY: number;
+  sliced: boolean;
+  topX: number;
+  topY: number;
+  topVx: number;
+  topVy: number;
+  topAngle: number;
+  topVAngle: number;
+  topAlpha: number;
+  swayPhase: number;
+}
+
+export interface LanternProp {
+  id: number;
+  anchorX: number;
+  anchorY: number;
+  ropeLength: number;
+  angle: number;
+  angVel: number;
+  glowColor: string;
+  bodyColor: string;
+  size: number;
+}
+
+export interface StagePropsState {
+  bamboo: BambooStalkProp[];
+  lanterns: LanternProp[];
+}
+
+export type SkillSlot = 1 | 2 | 3;
+
+export interface TrialHitEvent {
+  seq: number;
+  action: FighterAction;
+  attackVariant: AttackVariant;
+  comboStep: 1 | 2 | 3;
+  isSurge: boolean;
+  isSkill: boolean;
+  skillSlot?: SkillSlot;
+  comboHits: number;
+  wasAirPursuit: boolean;
+}
+
 export type AttackVariant = 'neutral' | 'forward' | 'up' | 'down' | 'air';
 
 export type GrappleDir = 'forward' | 'back';
@@ -80,8 +285,9 @@ export type BufferedCommand =
   | 'kick'
   | 'grapple'
   | 'surge'
-  | 'throw'
-  | 'skill'
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
   | 'jump';
 
 export interface InputState {
@@ -94,8 +300,10 @@ export interface InputState {
   kickPressed: boolean;
   grapplePressed: boolean;
   surgePressed: boolean;
-  throwPressed: boolean;
-  skillPressed: boolean;
+  skill1Pressed: boolean;
+  skill2Pressed: boolean;
+  skill3Pressed: boolean;
+  assistPressed?: boolean;
   dodgeDir: -1 | 0 | 1;
 }
 
@@ -220,9 +428,22 @@ export interface Fighter {
   surgeDashTargetX: number;
   surgeTriggeredSpawn: boolean;
 
-  // Active Signature Skill & Equipable Martial Perks
+  // Active 3-Slot Signature Combo Skills & Equipable Martial Perks
   perks: [MartialPerkId, MartialPerkId];
-  skillCooldown: number;
+  skillCooldowns: [number, number, number];
+  assistCooldown: number;
+  weaponStyle?: WeaponSilhouetteId;
+  scale?: number;
+  activeSkillSlot: SkillSlot | null;
+  activeSkillStepIndex: number;
+  activeSkillStepTime: number;
+  activeSkillStepHit: boolean;
+  activeSkillCounterTriggered: boolean;
+  activeSkillUsingFallback: boolean;
+  activeSkillVisualAction: FighterAction;
+  activeSkillVisualTime: number;
+  activeSkillVisualComboStep: 1 | 2 | 3;
+  activeSkillVisualVariant: AttackVariant;
   counterStanceTimer: number;
   counterFlashTimer: number;
   stoneArmorTimer: number;
@@ -250,6 +471,10 @@ export interface Fighter {
   weaponTrail: TrailPoint[];
   offhandTrail: TrailPoint[];
   kickTrail: TrailPoint[];
+
+  // Unlockable silhouette cosmetics
+  headgear: HeadgearId;
+  trailStyle: TrailStyleId;
 }
 
 export type ShockwaveKind =
@@ -341,7 +566,8 @@ export type MatchMode =
   | 'ai_vs_ai'
   | 'training'
   | 'arcade'
-  | 'survival';
+  | 'survival'
+  | 'eclipse_raid';
 
 export type SpectatorSpeed = 0.5 | 1 | 1.5;
 
@@ -500,8 +726,9 @@ export type AIInputCommandKind =
   | 'heavy'
   | 'kick'
   | 'grapple'
-  | 'throw'
-  | 'skill'
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
   | 'surge'
   | 'dodge';
 
@@ -523,8 +750,9 @@ export interface AIInputSnapshot {
   heavyTimer: number;
   kickTimer: number;
   grappleTimer: number;
-  throwTimer: number;
-  skillTimer: number;
+  skill1Timer: number;
+  skill2Timer: number;
+  skill3Timer: number;
   surgeTimer: number;
   dodgeTimer: number;
   pulseSeq: number;
@@ -552,6 +780,40 @@ export interface HUDStateSnapshot {
   disarmBannerTimer: number;
   isSuperFreeze: boolean;
   isRound1Intro: boolean;
+  surgeClash: {
+    balance: number;
+    timeLeft: number;
+    duration: number;
+    p1Taps: number;
+    p2Taps: number;
+    p1Style: ElementStyle;
+    p2Style: ElementStyle;
+  } | null;
+  crew: {
+    active: boolean;
+    subMode: CrewSubMode;
+    p1Team: CrewMemberSlot[];
+    p2Team: CrewMemberSlot[];
+    p1Index: number;
+    p2Index: number;
+    p1Resonances: ElementalResonanceId[];
+    p2Resonances: ElementalResonanceId[];
+    p1NextAssistStyle: PlayableElementStyle | null;
+    p2NextAssistStyle: PlayableElementStyle | null;
+  } | null;
+  raid: {
+    active: boolean;
+    bossId: RaidBossId;
+    difficulty: RaidDifficulty;
+    phase: 1 | 2 | 3;
+    maxPhases: 3;
+    shield: number;
+    maxShield: number;
+    staggerTimer: number;
+  } | null;
+  stageHazardsEnabled: boolean;
+  windGustDir: -1 | 0 | 1;
+  koFinisherActive: boolean;
   winnerId: 'p1' | 'p2' | 'draw' | null;
   winnerX: number | null;
   training: TrainingOptions;
@@ -580,8 +842,8 @@ export interface HUDStateSnapshot {
     roundsWon: number;
     action: FighterAction;
     dodgeCooldown: number;
-    throwCooldown: number;
-    skillCooldown: number;
+    skillCooldowns: [number, number, number];
+    assistCooldown: number;
     counterStanceTimer: number;
     stoneArmorTimer: number;
     mistSlowTimer: number;
@@ -607,8 +869,8 @@ export interface HUDStateSnapshot {
     roundsWon: number;
     action: FighterAction;
     dodgeCooldown: number;
-    throwCooldown: number;
-    skillCooldown: number;
+    skillCooldowns: [number, number, number];
+    assistCooldown: number;
     counterStanceTimer: number;
     stoneArmorTimer: number;
     mistSlowTimer: number;
@@ -656,6 +918,24 @@ export interface GameState {
   cameraFocusX: number;
   cameraFocusY: number;
   superFreeze: SuperFreezeState | null;
+  surgeClash: SurgeClashState | null;
+  koFinisherCam: KOFinisherCamState | null;
+  stageProps: StagePropsState;
+  crew: CrewBattleState | null;
+  activeAssists: ActiveAssistActor[];
+  raid: RaidBattleState | null;
+  hazards: TelegraphedHazard[];
+  stageHazardsEnabled: boolean;
+  stageHazardTimer: number;
+  weatherIntensity: number;
+  windGustVx: number;
+  windGustTimer: number;
+  windGustCooldown: number;
+  bountyTracker: BountyMatchTracker;
+  lastP1HitEvent: TrialHitEvent | null;
+  p1HitEventSeq: number;
+  p1CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
+  p2CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
 
   bannerText: string;
   bannerSubtext: string;

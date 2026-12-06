@@ -35,10 +35,17 @@ import {
   MatchMode,
   PlayerStats,
 } from '../game/types';
+import {TrialProgressMap} from '../game/trials';
+import {MasteryAndBountiesState} from '../game/mastery';
 import {BattleRecordsContent} from './BattleRecordsModal';
 import {MatchReplaysContent} from './MatchReplaysContent';
 import {MovelistContent} from './MovelistModal';
-import {TouchUiPreference} from './TouchControls';
+import {
+  DEFAULT_TOUCH_LAYOUT,
+  TouchLayoutConfig,
+  TouchSpacing,
+  TouchUiPreference,
+} from './TouchControls';
 import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 
 export type SettingsTabId =
@@ -59,6 +66,8 @@ interface SettingsModalProps {
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
   onChangeTouchUiMode: (next: TouchUiPreference) => void;
+  touchLayout?: TouchLayoutConfig;
+  onChangeTouchLayout?: (next: TouchLayoutConfig) => void;
   comboHudMode: ComboHudMode;
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
@@ -66,10 +75,15 @@ interface SettingsModalProps {
   showFpsCounter: boolean;
   onChangeShowFpsCounter: (enabled: boolean) => void;
   stats: PlayerStats;
+  trialProgress?: TrialProgressMap;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (bountyId: string) => void;
+  onRefreshBounties?: () => void;
   onResetStats: () => void;
   replays?: SavedReplay[];
   onWatchReplay?: (replay: SavedReplay) => void;
   onDeleteReplay?: (id: string) => void;
+  onImportReplay?: (replay: SavedReplay) => void;
   mode?: MatchMode;
   p1Style?: ElementStyle;
   p2Style?: ElementStyle;
@@ -209,6 +223,8 @@ export function SettingsModal({
   onToggleMute,
   touchUiMode,
   onChangeTouchUiMode,
+  touchLayout = DEFAULT_TOUCH_LAYOUT,
+  onChangeTouchLayout,
   comboHudMode,
   onChangeComboHudMode,
   showAiInputDisplay,
@@ -216,10 +232,15 @@ export function SettingsModal({
   showFpsCounter,
   onChangeShowFpsCounter,
   stats,
+  trialProgress,
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
   onResetStats,
   replays = [],
   onWatchReplay,
   onDeleteReplay,
+  onImportReplay,
   mode = 'versus',
   p1Style = 'fire',
   p2Style = 'wind',
@@ -351,7 +372,11 @@ export function SettingsModal({
       }}
     >
       <div
-        className={`mobile-modal-shell relative w-full ${dialogWidthClass} modal-dvh ${
+        className={`mobile-modal-shell desktop-settings-shell ${
+          isMovelistTab && mode === 'local_pvp' && movelistSplitView
+            ? 'desktop-split-shell'
+            : ''
+        } relative w-full ${dialogWidthClass} modal-dvh ${
           isMovelistTab ? 'h-[92dvh]' : ''
         } flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
@@ -733,6 +758,255 @@ export function SettingsModal({
                     </div>
                   </section>
 
+                  {/* Touch Control Layout Customizer (Mobile & Tablet Only) */}
+                  {onChangeTouchLayout && (
+                    <section className="rounded-xl border border-amber-300/22 bg-black/45 p-3.5 sm:p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-200">
+                            <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" />
+                            <span>Touch Layout Customizer</span>
+                          </h3>
+                          <p className="text-[11px] text-amber-100/65 mt-0.5">
+                            Adjust D-Pad &amp; 7 action buttons for comfortable thumb reach.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.unlock();
+                            onChangeTouchLayout({...DEFAULT_TOUCH_LAYOUT});
+                          }}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-amber-100/85 bg-white/5 border border-amber-100/18 hover:bg-white/10 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset Touch Defaults</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Button Scale (80% - 125%) */}
+                        <label className="block space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
+                            <span>Button Scale</span>
+                            <span className="font-mono-tabular text-amber-300">
+                              {Math.round(touchLayout.scale * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={80}
+                            max={125}
+                            step={1}
+                            value={Math.round(touchLayout.scale * 100)}
+                            onChange={(e) =>
+                              onChangeTouchLayout({
+                                ...touchLayout,
+                                scale: Number(e.target.value) / 100,
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+
+                        {/* Button Opacity (35% - 100%) */}
+                        <label className="block space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
+                            <span>Button Opacity</span>
+                            <span className="font-mono-tabular text-amber-300">
+                              {Math.round(touchLayout.opacity * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={35}
+                            max={100}
+                            step={1}
+                            value={Math.round(touchLayout.opacity * 100)}
+                            onChange={(e) =>
+                              onChangeTouchLayout({
+                                ...touchLayout,
+                                opacity: Number(e.target.value) / 100,
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Thumb Spacing (Compact / Standard / Wide) */}
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
+                          Thumb Spacing
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
+                          {(['compact', 'standard', 'wide'] as TouchSpacing[]).map((sp) => {
+                            const active = touchLayout.spacing === sp;
+                            return (
+                              <button
+                                key={sp}
+                                type="button"
+                                onClick={() => {
+                                  sound.unlock();
+                                  onChangeTouchLayout({...touchLayout, spacing: sp});
+                                }}
+                                className={`min-h-[34px] rounded-md text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709]'
+                                    : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                                }`}
+                              >
+                                {sp}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Live Mini Preview Diagram */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-200/70">
+                          <span>Live Mini Preview</span>
+                          <span>
+                            {Math.round(touchLayout.scale * 100)}% ·{' '}
+                            {Math.round(touchLayout.opacity * 100)}% ·{' '}
+                            {touchLayout.spacing}
+                          </span>
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="relative h-[108px] rounded-lg border border-amber-100/16 bg-gradient-to-b from-[#1a1014] to-[#0a0709] overflow-hidden flex items-end justify-between"
+                          style={{
+                            padding:
+                              touchLayout.spacing === 'compact'
+                                ? '6px 8px'
+                                : touchLayout.spacing === 'wide'
+                                  ? '10px 18px'
+                                  : '8px 12px',
+                          }}
+                        >
+                          <div className="pointer-events-none absolute inset-x-0 bottom-2.5 h-px bg-amber-300/15" />
+                          {/* Mini D-Pad */}
+                          <div
+                            className="origin-bottom-left flex items-center justify-center rounded-full border border-amber-200/45 bg-[#0e1118]/90"
+                            style={{
+                              width: Math.round(52 * touchLayout.scale),
+                              height: Math.round(52 * touchLayout.scale),
+                              opacity: touchLayout.opacity,
+                            }}
+                          >
+                            <span
+                              className="rounded-full bg-amber-400/35 border border-amber-300/70"
+                              style={{
+                                width: Math.round(18 * touchLayout.scale),
+                                height: Math.round(18 * touchLayout.scale),
+                              }}
+                            />
+                          </div>
+                          {/* Mini 8-Button Cluster (SKILL 3/2/1 · THROW/KICK/LIGHT · SURGE/HEAVY) */}
+                          <div
+                            className="flex items-end"
+                            style={{
+                              opacity: touchLayout.opacity,
+                              gap:
+                                touchLayout.spacing === 'compact'
+                                  ? 2
+                                  : touchLayout.spacing === 'wide'
+                                    ? 6
+                                    : 4,
+                            }}
+                          >
+                            <div
+                              className="flex flex-col items-center"
+                              style={{
+                                gap:
+                                  touchLayout.spacing === 'compact'
+                                    ? 2
+                                    : touchLayout.spacing === 'wide'
+                                      ? 5
+                                      : 3,
+                              }}
+                            >
+                              {[
+                                'bg-pink-400/35 border-pink-300/75',
+                                'bg-amber-400/35 border-amber-300/75',
+                                'bg-sky-400/35 border-sky-300/75',
+                              ].map((cls, i) => (
+                                <span
+                                  key={i}
+                                  className={`rounded-full border ${cls}`}
+                                  style={{
+                                    width: Math.round(16 * touchLayout.scale),
+                                    height: Math.round(16 * touchLayout.scale),
+                                  }}
+                                />
+                              ))}
+                            </div>
+                            <div
+                              className="flex flex-col items-center"
+                              style={{
+                                gap:
+                                  touchLayout.spacing === 'compact'
+                                    ? 2
+                                    : touchLayout.spacing === 'wide'
+                                      ? 5
+                                      : 3,
+                              }}
+                            >
+                              <span
+                                className="rounded-full border bg-fuchsia-400/35 border-fuchsia-300/75"
+                                style={{
+                                  width: Math.round(16 * touchLayout.scale),
+                                  height: Math.round(16 * touchLayout.scale),
+                                }}
+                              />
+                              <span
+                                className="rounded-full border bg-rose-400/35 border-rose-300/75"
+                                style={{
+                                  width: Math.round(20 * touchLayout.scale),
+                                  height: Math.round(20 * touchLayout.scale),
+                                }}
+                              />
+                              <span
+                                className="rounded-full border bg-amber-400/40 border-amber-300/80"
+                                style={{
+                                  width: Math.round(20 * touchLayout.scale),
+                                  height: Math.round(20 * touchLayout.scale),
+                                }}
+                              />
+                            </div>
+                            <div
+                              className="flex flex-col items-center"
+                              style={{
+                                gap:
+                                  touchLayout.spacing === 'compact'
+                                    ? 2
+                                    : touchLayout.spacing === 'wide'
+                                      ? 5
+                                      : 3,
+                              }}
+                            >
+                              <span
+                                className="rounded-full border bg-violet-400/35 border-violet-300/75"
+                                style={{
+                                  width: Math.round(20 * touchLayout.scale),
+                                  height: Math.round(20 * touchLayout.scale),
+                                }}
+                              />
+                              <span
+                                className="rounded-full border bg-orange-400/40 border-orange-300/80"
+                                style={{
+                                  width: Math.round(20 * touchLayout.scale),
+                                  height: Math.round(20 * touchLayout.scale),
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
                   <TouchControlsOverview />
                 </div>
               ) : (
@@ -864,12 +1138,17 @@ export function SettingsModal({
                 onWatchReplay?.(replay);
               }}
               onDeleteReplay={(id) => onDeleteReplay?.(id)}
+              onImportReplay={onImportReplay}
             />
           )}
 
           {activeTab === 'records' && (
             <BattleRecordsContent
               stats={stats}
+              trialProgress={trialProgress}
+              masteryState={masteryState}
+              onClaimBounty={onClaimBounty}
+              onRefreshBounties={onRefreshBounties}
               onResetStats={onResetStats}
               showResetFooter
             />

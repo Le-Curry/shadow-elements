@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Crown,
   Infinity as InfinityIcon,
+  Skull,
   Swords,
   Target,
   Trophy,
@@ -17,6 +18,7 @@ import {ArenaSelection, ArenaStageId, MatchMode} from '../game/types';
 
 interface ModeSelectScreenProps {
   onSelectMode: (mode: MatchMode) => void;
+  onOpenCrewBattle?: () => void;
   onOpenPlayerTournament: () => void;
   onOpenTournament: () => void;
   onBack: () => void;
@@ -97,6 +99,7 @@ const MODE_CARDS: Array<{
 
 export function ModeSelectScreen({
   onSelectMode,
+  onOpenCrewBattle,
   onOpenPlayerTournament,
   onOpenTournament,
   onBack,
@@ -255,6 +258,51 @@ export function ModeSelectScreen({
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-amber-200/55 group-hover:text-amber-200 group-hover:translate-x-0.5 transition-all shrink-0" />
+            </button>
+            {/* 3v3 Elimination Crew Battle Card */}
+            {onOpenCrewBattle && (
+              <button
+                type="button"
+                onClick={onOpenCrewBattle}
+                className="mode-select-card group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#0c1619]/92 to-[#15101a]/92 border border-teal-300/35 flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-teal-300/80 hover:shadow-[0_0_28px_rgba(45,212,191,0.24)]"
+              >
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg border bg-gradient-to-br from-teal-500/28 to-amber-500/20 border-teal-300/45 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
+                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-teal-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-mode-title font-bold tracking-wider uppercase text-amber-50 group-hover:text-white whitespace-nowrap truncate">
+                      3v3 Crew Battle
+                    </div>
+                    <p className="mt-0.5 text-mode-sub text-amber-100/72 group-hover:text-amber-100/92 truncate">
+                      Tag assists, elemental resonance &amp; rally tag-ins
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-teal-200/55 group-hover:text-teal-200 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </button>
+            )}
+
+            {/* Shadow Titan Eclipse Raid Boss Mode Card */}
+            <button
+              type="button"
+              onClick={() => onSelectMode('eclipse_raid')}
+              className="mode-select-card group w-full min-h-[76px] sm:min-h-[90px] lg:min-h-[98px] px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#1c0c0a]/92 via-[#190915]/92 to-[#12081c]/92 border border-orange-400/40 flex items-center justify-between gap-3 sm:gap-4 text-left transition-all duration-150 cursor-pointer active:scale-[0.99] hover:border-orange-300/85 hover:shadow-[0_0_30px_rgba(249,115,22,0.28)]"
+            >
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg border bg-gradient-to-br from-orange-500/30 to-fuchsia-600/25 border-orange-300/50 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
+                  <Skull className="w-4 h-4 sm:w-5 sm:h-5 text-orange-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-mode-title font-bold tracking-wider uppercase text-amber-50 group-hover:text-white whitespace-nowrap truncate">
+                    Eclipse Raid
+                  </div>
+                  <p className="mt-0.5 text-mode-sub text-amber-100/72 group-hover:text-amber-100/92 truncate">
+                    Challenge oversized multi-phase Shadow Titans
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-orange-200/55 group-hover:text-orange-200 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
           </nav>
         </div>

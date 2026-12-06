@@ -1,10 +1,24 @@
 import {useEffect, useState} from 'react';
-import {Crown, RotateCcw, Trophy, X} from 'lucide-react';
+import {Award, Check, Crown, RefreshCw, RotateCcw, Star, Trophy, X} from 'lucide-react';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
+import {
+  getMasteryRankInfo,
+  MasteryAndBountiesState,
+} from '../game/mastery';
+import {
+  countFighterTrialStars,
+  countTotalTrialStars,
+  TOTAL_COMBO_TRIALS,
+  TrialProgressMap,
+} from '../game/trials';
 import {PlayerStats} from '../game/types';
 
 export interface BattleRecordsContentProps {
   stats: PlayerStats;
+  trialProgress?: TrialProgressMap;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (bountyId: string) => void;
+  onRefreshBounties?: () => void;
   onResetStats: () => void;
   showResetFooter?: boolean;
   onDone?: () => void;
@@ -12,10 +26,15 @@ export interface BattleRecordsContentProps {
 
 export function BattleRecordsContent({
   stats,
+  trialProgress = {},
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
   onResetStats,
   showResetFooter = true,
   onDone,
 }: BattleRecordsContentProps) {
+  const totalTrialStars = countTotalTrialStars(trialProgress);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
   const winRate =
@@ -149,7 +168,168 @@ export function BattleRecordsContent({
             </span>
           </div>
         </div>
+
+        {/* Combo Trial Stars Summary */}
+        <div className="col-span-2 sm:col-span-4 bg-black/45 border border-emerald-400/24 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200/90">
+              <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
+              <span>Dojo Combo Trial Stars</span>
+            </div>
+            <div className="mt-0.5 text-[11px] sm:text-xs text-amber-100/58">
+              Complete 4 progressive trials per fighter in Dojo Training · Unlocks Solar Gold (8★) &amp; Celestial Crown (16★)
+            </div>
+          </div>
+          <div className="font-mono-tabular text-stat-value font-bold text-amber-300 whitespace-nowrap">
+            ★ {totalTrialStars}
+            <span className="text-sm font-medium text-amber-200/55">
+              {' '}
+              / {TOTAL_COMBO_TRIALS}
+            </span>
+          </div>
+        </div>
       </div>
+
+      {/* Compact Daily Dojo Bounties Panel */}
+      {masteryState && (
+        <div className="pt-4 border-t border-amber-100/12">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-cyan-200/90">
+                <Award className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Dojo Bounties</span>
+              </span>
+              <span className="ml-2 text-[11px] text-amber-100/55">
+                Claim bonus Mastery XP for your active fighter
+              </span>
+            </div>
+            {onRefreshBounties && (
+              <button
+                type="button"
+                onClick={onRefreshBounties}
+                className="min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider border border-cyan-400/35 bg-cyan-950/45 text-cyan-200 hover:bg-cyan-900/60 hover:border-cyan-300/65 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Refresh Bounties</span>
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {masteryState.bounties.map((b) => {
+              const pct = Math.min(100, Math.round((b.progress / Math.max(1, b.target)) * 100));
+              const ready = b.progress >= b.target && !b.claimed;
+              return (
+                <div
+                  key={b.id}
+                  className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-2 ${
+                    b.claimed
+                      ? 'bg-emerald-950/25 border-emerald-400/35 opacity-75'
+                      : ready
+                        ? 'bg-amber-950/40 border-amber-300/65'
+                        : 'bg-black/45 border-amber-100/12'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-amber-50 leading-tight">
+                        {b.title}
+                      </span>
+                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-300/30 text-cyan-200 whitespace-nowrap">
+                        +{b.xpReward} XP
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-amber-100/65 leading-snug">
+                      {b.description}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-amber-200/75">
+                      <span>Progress</span>
+                      <span>
+                        {Math.min(b.progress, b.target)} / {b.target}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          b.claimed
+                            ? 'bg-emerald-400'
+                            : ready
+                              ? 'bg-amber-400'
+                              : 'bg-cyan-400'
+                        }`}
+                        style={{width: `${pct}%`}}
+                      />
+                    </div>
+                    {b.claimed ? (
+                      <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        <Check className="w-3 h-3" />
+                        <span>Claimed</span>
+                      </div>
+                    ) : ready && onClaimBounty ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimBounty(b.id)}
+                        className="w-full min-h-[28px] rounded-md text-[11px] font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 to-orange-400 hover:brightness-110 cursor-pointer"
+                      >
+                        Claim +{b.xpReward} XP
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Fighter Mastery Levels */}
+      {masteryState && (
+        <div className="pt-4 border-t border-amber-100/12">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+            <span className="text-xs font-semibold tracking-wider uppercase text-amber-200/85">
+              Fighter Mastery Ranks
+            </span>
+            <span className="text-[11px] text-amber-100/55">
+              Master (300 XP) &amp; Grandmaster (650 XP) unlock prestige weapons &amp; nameplate borders
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {PLAYABLE_STYLES.map((style) => {
+              const spec = FIGHTER_SPECS[style];
+              const xp = masteryState.xpByFighter[style] ?? 0;
+              const info = getMasteryRankInfo(xp);
+              return (
+                <div
+                  key={`mastery-${style}`}
+                  className={`rounded-xl px-3 py-2 border border-amber-100/15 bg-black/45 ${info.nameplateBorderClass}`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-50">
+                      {spec.name}
+                    </span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${info.badgeClass}`}>
+                      {info.label}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.round(info.progressPct)}%`,
+                        backgroundColor: spec.accentPrimary,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1 font-mono-tabular text-[10px] text-amber-100/65">
+                    {xp} XP {info.nextXp ? `/ ${info.nextXp}` : '· MAX'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Arcade Gauntlet Completion by Fighter */}
       <div className="pt-4 border-t border-amber-100/12">
@@ -282,6 +462,69 @@ export function BattleRecordsContent({
         </div>
       </div>
 
+      {/* Combo Trial Stars by Fighter */}
+      <div className="pt-4 border-t border-amber-100/12">
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+          <span className="text-xs font-semibold tracking-wider uppercase text-emerald-200/85">
+            Combo Trials Mastery
+          </span>
+          <span className="text-[11px] text-amber-100/55">
+            ★ {totalTrialStars} / {TOTAL_COMBO_TRIALS} stars earned
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {PLAYABLE_STYLES.map((style) => {
+            const spec = FIGHTER_SPECS[style];
+            const earned = countFighterTrialStars(trialProgress, style);
+            const complete = earned === 4;
+            return (
+              <div
+                key={`trial-${style}`}
+                className={`rounded-xl px-3 py-2 border transition-colors ${
+                  complete
+                    ? 'bg-emerald-950/35 border-emerald-400/50'
+                    : earned > 0
+                      ? 'bg-amber-950/25 border-amber-300/35'
+                      : 'bg-black/40 border-amber-100/10'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-50">
+                    {spec.name}
+                  </span>
+                  <span
+                    className={`font-mono-tabular text-xs font-bold ${
+                      complete
+                        ? 'text-emerald-300'
+                        : earned > 0
+                          ? 'text-amber-300'
+                          : 'text-amber-100/35'
+                    }`}
+                  >
+                    ★ {earned}/4
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-1" aria-hidden="true">
+                  {[1, 2, 3, 4].map((n) => (
+                    <Star
+                      key={n}
+                      className={`w-3 h-3 ${
+                        n <= earned
+                          ? complete
+                            ? 'text-emerald-300 fill-emerald-300'
+                            : 'text-amber-300 fill-amber-300'
+                          : 'text-amber-100/18'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Reset Stats Confirmation & Optional Done Action */}
       {showResetFooter && (
         <div className="pt-4 border-t border-amber-100/12 flex flex-wrap items-center justify-between gap-3">
@@ -332,12 +575,20 @@ export function BattleRecordsContent({
 
 interface BattleRecordsModalProps {
   stats: PlayerStats;
+  trialProgress?: TrialProgressMap;
+  masteryState?: MasteryAndBountiesState;
+  onClaimBounty?: (bountyId: string) => void;
+  onRefreshBounties?: () => void;
   onResetStats: () => void;
   onClose: () => void;
 }
 
 export function BattleRecordsModal({
   stats,
+  trialProgress,
+  masteryState,
+  onClaimBounty,
+  onRefreshBounties,
   onResetStats,
   onClose,
 }: BattleRecordsModalProps) {
@@ -386,6 +637,10 @@ export function BattleRecordsModal({
 
         <BattleRecordsContent
           stats={stats}
+          trialProgress={trialProgress}
+          masteryState={masteryState}
+          onClaimBounty={onClaimBounty}
+          onRefreshBounties={onRefreshBounties}
           onResetStats={onResetStats}
           onDone={onClose}
         />

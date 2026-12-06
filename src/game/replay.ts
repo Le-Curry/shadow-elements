@@ -1,10 +1,15 @@
 import {
   AIDifficultyLevel,
   ArenaStageId,
+  CrewSubMode,
   ElementStyle,
+  FighterCosmetics,
   InputState,
   MartialPerkId,
   MatchMode,
+  PlayableElementStyle,
+  RaidBossId,
+  RaidDifficulty,
   WeaponEnchantment,
 } from './types';
 
@@ -23,6 +28,11 @@ export interface SavedReplay {
   arena: ArenaStageId;
   p1Style: ElementStyle;
   p2Style: ElementStyle;
+  p1Crew?: PlayableElementStyle[];
+  p2Crew?: PlayableElementStyle[];
+  crewSubMode?: CrewSubMode;
+  p1CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
+  p2CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
   p1Enchantment: WeaponEnchantment;
   p2Enchantment: WeaponEnchantment;
   p1Perks: [MartialPerkId, MartialPerkId];
@@ -30,6 +40,9 @@ export interface SavedReplay {
   roundsToWin: number;
   arcadeStage?: number;
   isBoss?: boolean;
+  stageHazardsEnabled?: boolean;
+  raidBossId?: RaidBossId;
+  raidDifficulty?: RaidDifficulty;
   aiDifficulty?: number;
   aiDifficultyLevel: AIDifficultyLevel;
   ai1DifficultyLevel: AIDifficultyLevel;
@@ -86,7 +99,7 @@ export function withSeededRandom<T>(rng: SeededRng, fn: () => T): T {
   }
 }
 
-// 13-bit InputState bitmask layout
+// 15-bit InputState bitmask layout
 const BIT_LEFT = 1 << 0;
 const BIT_RIGHT = 1 << 1;
 const BIT_UP = 1 << 2;
@@ -96,8 +109,10 @@ const BIT_HEAVY = 1 << 5;
 const BIT_KICK = 1 << 6;
 const BIT_GRAPPLE = 1 << 7;
 const BIT_SURGE = 1 << 8;
-const BIT_THROW = 1 << 9;
-const BIT_SKILL = 1 << 10;
+const BIT_SKILL1 = 1 << 9;
+const BIT_SKILL2 = 1 << 10;
+const BIT_SKILL3 = 1 << 13;
+const BIT_ASSIST = 1 << 14;
 const BIT_DODGE_LEFT = 1 << 11;
 const BIT_DODGE_RIGHT = 1 << 12;
 
@@ -112,8 +127,10 @@ export function encodeInputMask(input: InputState): number {
   if (input.kickPressed) mask |= BIT_KICK;
   if (input.grapplePressed) mask |= BIT_GRAPPLE;
   if (input.surgePressed) mask |= BIT_SURGE;
-  if (input.throwPressed) mask |= BIT_THROW;
-  if (input.skillPressed) mask |= BIT_SKILL;
+  if (input.skill1Pressed) mask |= BIT_SKILL1;
+  if (input.skill2Pressed) mask |= BIT_SKILL2;
+  if (input.skill3Pressed) mask |= BIT_SKILL3;
+  if (input.assistPressed) mask |= BIT_ASSIST;
   if (input.dodgeDir === -1) mask |= BIT_DODGE_LEFT;
   else if (input.dodgeDir === 1) mask |= BIT_DODGE_RIGHT;
   return mask;
@@ -130,8 +147,10 @@ export function decodeInputMask(mask: number): InputState {
     kickPressed: (mask & BIT_KICK) !== 0,
     grapplePressed: (mask & BIT_GRAPPLE) !== 0,
     surgePressed: (mask & BIT_SURGE) !== 0,
-    throwPressed: (mask & BIT_THROW) !== 0,
-    skillPressed: (mask & BIT_SKILL) !== 0,
+    skill1Pressed: (mask & BIT_SKILL1) !== 0,
+    skill2Pressed: (mask & BIT_SKILL2) !== 0,
+    skill3Pressed: (mask & BIT_SKILL3) !== 0,
+    assistPressed: (mask & BIT_ASSIST) !== 0,
     dodgeDir:
       (mask & BIT_DODGE_LEFT) !== 0
         ? -1
@@ -152,8 +171,10 @@ export function createEmptyInput(): InputState {
     kickPressed: false,
     grapplePressed: false,
     surgePressed: false,
-    throwPressed: false,
-    skillPressed: false,
+    skill1Pressed: false,
+    skill2Pressed: false,
+    skill3Pressed: false,
+    assistPressed: false,
     dodgeDir: 0,
   };
 }
@@ -298,4 +319,287 @@ export function formatReplayDuration(totalFrames: number): string {
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+const REPLAY_CODE_PREFIX = 'SE1:';
+const VALID_MODES = new Set<MatchMode>([
+  'versus',
+  'local_pvp',
+  'ai_vs_ai',
+  'training',
+  'arcade',
+  'survival',
+  'eclipse_raid',
+]);
+const VALID_ARENAS = new Set<ArenaStageId>([
+  'sunset',
+  'bamboo',
+  'forge',
+  'pagoda',
+  'void_eclipse',
+]);
+const VALID_STYLES = new Set<ElementStyle>([
+  'fire',
+  'earth',
+  'water',
+  'wind',
+  'lightning',
+  'ice',
+  'light',
+  'void',
+]);
+const VALID_ENCHANTS = new Set<WeaponEnchantment>([
+  'lifesteal',
+  'overcharge',
+  'iron_will',
+]);
+const VALID_DIFFS = new Set<AIDifficultyLevel>([
+  'novice',
+  'master',
+  'grandmaster',
+]);
+const VALID_PERKS = new Set<MartialPerkId>([
+  'shockwave_guard',
+  'headhunter',
+  'iron_grip',
+  'acrobat',
+  'energy_siphon',
+  'second_wind',
+]);
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64: string): string {
+  const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const bin = atob(normalized + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/** Encode a SavedReplay into a compact portable share code (`SE1:...`). */
+export function encodeReplayCode(replay: SavedReplay): string {
+  // Compact delta-frame payload to keep code shorter
+  let prevFrame = 0;
+  const deltaEvents: Array<[number, number, number]> = replay.events.map(
+    ([f, m1, m2]) => {
+      const df = Math.max(0, f - prevFrame);
+      prevFrame = f;
+      return [df, m1, m2];
+    },
+  );
+  const compact = {
+    v: 1,
+    s: replay.seed >>> 0,
+    m: replay.mode,
+    a: replay.arena,
+    p1: replay.p1Style,
+    p2: replay.p2Style,
+    e1: replay.p1Enchantment,
+    e2: replay.p2Enchantment,
+    k1: replay.p1Perks,
+    k2: replay.p2Perks,
+    rw: replay.roundsToWin,
+    d: replay.aiDifficultyLevel,
+    d1: replay.ai1DifficultyLevel,
+    d2: replay.ai2DifficultyLevel,
+    w: replay.winnerId,
+    r1: replay.p1RoundsWon,
+    r2: replay.p2RoundsWon,
+    tf: replay.totalFrames,
+    si: replay.skipIntroFrame,
+    ev: deltaEvents,
+    ...(replay.tournamentRoundLabel ? {tl: replay.tournamentRoundLabel} : {}),
+    ...(replay.p1Crew ? {c1: replay.p1Crew} : {}),
+    ...(replay.p2Crew ? {c2: replay.p2Crew} : {}),
+    ...(replay.crewSubMode ? {cm: replay.crewSubMode} : {}),
+    ...(replay.arcadeStage ? {as: replay.arcadeStage} : {}),
+    ...(replay.isBoss ? {ib: true} : {}),
+    ...(replay.aiDifficulty ? {ad: replay.aiDifficulty} : {}),
+    ...(replay.stageHazardsEnabled !== undefined
+      ? {sh: replay.stageHazardsEnabled}
+      : {}),
+    ...(replay.raidBossId ? {rb: replay.raidBossId} : {}),
+    ...(replay.raidDifficulty ? {rd: replay.raidDifficulty} : {}),
+  };
+  return `${REPLAY_CODE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
+}
+
+export type DecodeReplayResult =
+  | {ok: true; replay: SavedReplay}
+  | {ok: false; error: string};
+
+/** Safely decode & validate a pasted replay code without throwing. */
+export function decodeReplayCode(rawCode: string): DecodeReplayResult {
+  try {
+    const trimmed = (rawCode ?? '').trim().replace(/\s+/g, '');
+    if (!trimmed) {
+      return {ok: false, error: 'Please paste a replay code first.'};
+    }
+    if (!trimmed.startsWith(REPLAY_CODE_PREFIX)) {
+      return {
+        ok: false,
+        error: 'Invalid replay code format (must start with SE1:).',
+      };
+    }
+    if (trimmed.length > 260_000) {
+      return {ok: false, error: 'Replay code is too large to import.'};
+    }
+    const jsonStr = fromBase64Url(trimmed.slice(REPLAY_CODE_PREFIX.length));
+    const obj = JSON.parse(jsonStr) as Record<string, unknown>;
+    if (!obj || typeof obj !== 'object' || obj.v !== 1) {
+      return {ok: false, error: 'Unsupported or corrupted replay version.'};
+    }
+    if (typeof obj.s !== 'number' || !Number.isFinite(obj.s)) {
+      return {ok: false, error: 'Invalid PRNG seed inside replay code.'};
+    }
+    if (!VALID_MODES.has(obj.m as MatchMode)) {
+      return {ok: false, error: 'Unknown match mode inside replay code.'};
+    }
+    if (!VALID_ARENAS.has(obj.a as ArenaStageId)) {
+      return {ok: false, error: 'Unknown stage inside replay code.'};
+    }
+    if (
+      !VALID_STYLES.has(obj.p1 as ElementStyle) ||
+      !VALID_STYLES.has(obj.p2 as ElementStyle)
+    ) {
+      return {ok: false, error: 'Invalid fighter style inside replay code.'};
+    }
+    if (
+      !VALID_ENCHANTS.has(obj.e1 as WeaponEnchantment) ||
+      !VALID_ENCHANTS.has(obj.e2 as WeaponEnchantment)
+    ) {
+      return {ok: false, error: 'Invalid weapon enchantment inside replay code.'};
+    }
+    if (!Array.isArray(obj.ev) || obj.ev.length > 40_000) {
+      return {ok: false, error: 'Corrupted or missing input log.'};
+    }
+    let accFrame = 0;
+    const events: Array<[number, number, number]> = [];
+    for (const tuple of obj.ev) {
+      if (
+        !Array.isArray(tuple) ||
+        tuple.length !== 3 ||
+        typeof tuple[0] !== 'number' ||
+        typeof tuple[1] !== 'number' ||
+        typeof tuple[2] !== 'number' ||
+        !Number.isFinite(tuple[0]) ||
+        !Number.isFinite(tuple[1]) ||
+        !Number.isFinite(tuple[2]) ||
+        tuple[0] < 0
+      ) {
+        return {ok: false, error: 'Malformed input event in replay code.'};
+      }
+      accFrame += Math.floor(tuple[0]);
+      events.push([accFrame, tuple[1] >>> 0, tuple[2] >>> 0]);
+    }
+    const sanitizePerks = (raw: unknown): [MartialPerkId, MartialPerkId] => {
+      if (
+        Array.isArray(raw) &&
+        raw.length === 2 &&
+        VALID_PERKS.has(raw[0] as MartialPerkId) &&
+        VALID_PERKS.has(raw[1] as MartialPerkId)
+      ) {
+        return [raw[0] as MartialPerkId, raw[1] as MartialPerkId];
+      }
+      return ['headhunter', 'energy_siphon'];
+    };
+    const sanitizeCrew = (
+      raw: unknown,
+    ): PlayableElementStyle[] | undefined => {
+      if (!Array.isArray(raw)) return undefined;
+      const list = raw.filter((s): s is PlayableElementStyle =>
+        VALID_STYLES.has(s as ElementStyle),
+      );
+      return list.length === 3 ? list : undefined;
+    };
+    const winnerId =
+      obj.w === 'p1' || obj.w === 'p2' || obj.w === 'draw' ? obj.w : 'draw';
+    const roundsToWin =
+      typeof obj.rw === 'number' && obj.rw >= 1 && obj.rw <= 5
+        ? Math.floor(obj.rw)
+        : 2;
+    const totalFrames =
+      typeof obj.tf === 'number' && Number.isFinite(obj.tf) && obj.tf > 0
+        ? Math.min(200_000, Math.floor(obj.tf))
+        : Math.max(60, accFrame + 60);
+
+    const replay: SavedReplay = {
+      id: `imp_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+      createdAt: Date.now(),
+      seed: obj.s >>> 0,
+      mode: obj.m as MatchMode,
+      arena: obj.a as ArenaStageId,
+      p1Style: obj.p1 as ElementStyle,
+      p2Style: obj.p2 as ElementStyle,
+      p1Enchantment: obj.e1 as WeaponEnchantment,
+      p2Enchantment: obj.e2 as WeaponEnchantment,
+      p1Perks: sanitizePerks(obj.k1),
+      p2Perks: sanitizePerks(obj.k2),
+      roundsToWin,
+      aiDifficultyLevel: VALID_DIFFS.has(obj.d as AIDifficultyLevel)
+        ? (obj.d as AIDifficultyLevel)
+        : 'master',
+      ai1DifficultyLevel: VALID_DIFFS.has(obj.d1 as AIDifficultyLevel)
+        ? (obj.d1 as AIDifficultyLevel)
+        : 'master',
+      ai2DifficultyLevel: VALID_DIFFS.has(obj.d2 as AIDifficultyLevel)
+        ? (obj.d2 as AIDifficultyLevel)
+        : 'master',
+      winnerId,
+      p1RoundsWon:
+        typeof obj.r1 === 'number' && obj.r1 >= 0 ? Math.floor(obj.r1) : 0,
+      p2RoundsWon:
+        typeof obj.r2 === 'number' && obj.r2 >= 0 ? Math.floor(obj.r2) : 0,
+      totalFrames,
+      skipIntroFrame:
+        typeof obj.si === 'number' && obj.si >= 0 ? Math.floor(obj.si) : null,
+      events,
+      tournamentRoundLabel:
+        typeof obj.tl === 'string' ? obj.tl.slice(0, 32) : undefined,
+      p1Crew: sanitizeCrew(obj.c1),
+      p2Crew: sanitizeCrew(obj.c2),
+      crewSubMode:
+        obj.cm === 'versus' || obj.cm === 'local_pvp' || obj.cm === 'ai_vs_ai'
+          ? obj.cm
+          : undefined,
+      arcadeStage:
+        typeof obj.as === 'number' && obj.as >= 1 && obj.as <= 5
+          ? Math.floor(obj.as)
+          : undefined,
+      isBoss: obj.ib === true ? true : undefined,
+      aiDifficulty:
+        typeof obj.ad === 'number' && Number.isFinite(obj.ad)
+          ? obj.ad
+          : undefined,
+      stageHazardsEnabled:
+        typeof obj.sh === 'boolean' ? obj.sh : undefined,
+      raidBossId:
+        obj.rb === 'magma_colossus' ||
+        obj.rb === 'storm_leviathan' ||
+        obj.rb === 'void_archon'
+          ? obj.rb
+          : undefined,
+      raidDifficulty:
+        obj.rd === 'normal' || obj.rd === 'heroic' || obj.rd === 'mythic'
+          ? obj.rd
+          : undefined,
+    };
+    return {ok: true, replay};
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not decode replay code. Please check that it was copied completely.',
+    };
+  }
 }
