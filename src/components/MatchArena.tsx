@@ -73,11 +73,7 @@ import {
   withSeededRandom,
 } from '../game/replay';
 import {renderGameFrame} from '../game/renderer';
-import {
-  ArenaRenderer3D,
-  renderArenaOverlay2D,
-} from '../game/three/arenaRenderer3D';
-import {scheduleNextFrame} from '../game/three/shared';
+import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {sound} from '../game/sound';
 import {
   AIDifficultyLevel,
@@ -302,7 +298,6 @@ export function MatchArena({
   onRaidVictory,
 }: MatchArenaProps) {
   const isReplayMode = Boolean(replayData);
-  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rngRef = useRef<SeededRng | null>(null);
   if (!rngRef.current) {
@@ -1290,41 +1285,15 @@ export function MatchArena({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const webglCanvas = webglCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let arena3d: ArenaRenderer3D | null = null;
-    if (webglCanvas) {
-      try {
-        arena3d = new ArenaRenderer3D(webglCanvas);
-      } catch {
-        arena3d = null;
-      }
-    }
-
-    const syncWebglSize = () => {
-      if (!arena3d || !webglCanvas) return;
-      const w = webglCanvas.clientWidth || ARENA_WIDTH;
-      const h = webglCanvas.clientHeight || ARENA_HEIGHT;
-      arena3d.resize(w, h);
-    };
-    syncWebglSize();
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined' && webglCanvas) {
-      ro = new ResizeObserver(syncWebglSize);
-      ro.observe(webglCanvas);
-    }
-
-    let cancelNextFrame: (() => void) | null = null;
-    let disposedLoop = false;
+    let rafId = 0;
     lastTimeRef.current = performance.now();
     let cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
     const updateCachedTextScale = () => {
       cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
-      syncWebglSize();
     };
     window.addEventListener('resize', updateCachedTextScale, {passive: true});
     window.addEventListener('orientationchange', updateCachedTextScale, {
@@ -1728,13 +1697,14 @@ export function MatchArena({
         }
       }
 
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
-      if (arena3d) {
-        arena3d.render(state, dt);
-        renderArenaOverlay2D(ctx, state, arena3d, cachedTextScale);
-      } else {
-        renderGameFrame(ctx, state, cachedTextScale);
-      }
+      syncCanvasDpr(
+        canvas,
+        ctx,
+        ARENA_WIDTH,
+        ARENA_HEIGHT,
+        getEffectiveCanvasDprCap(),
+      );
+      renderGameFrame(ctx, state, cachedTextScale);
 
       // Direct 60 FPS GPU-composited DOM bar & combo fade updates (zero React re-renders)
       const refs = hudLiveRefs.current;
@@ -1873,25 +1843,12 @@ export function MatchArena({
         }
       }
 
-      if (!disposedLoop) {
-        cancelNextFrame = scheduleNextFrame(
-          arena3d ? arena3d.glContext : null,
-          arena3d ? arena3d.isSoftwareGl : false,
-          tick,
-        );
-      }
+      rafId = requestAnimationFrame(tick);
     };
 
-    cancelNextFrame = scheduleNextFrame(
-      arena3d ? arena3d.glContext : null,
-      arena3d ? arena3d.isSoftwareGl : false,
-      tick,
-    );
+    rafId = requestAnimationFrame(tick);
     return () => {
-      disposedLoop = true;
-      cancelNextFrame?.();
-      ro?.disconnect();
-      arena3d?.dispose();
+      cancelAnimationFrame(rafId);
       window.removeEventListener('resize', updateCachedTextScale);
       window.removeEventListener('orientationchange', updateCachedTextScale);
       if (!replayDataRef.current && gameRef.current) {
@@ -2039,16 +1996,10 @@ export function MatchArena({
       {/* Scaled 16:9 Arena Canvas (Fixed 1280x720 Logical Coordinates) */}
       <div className="relative w-full max-w-[177.78dvh] max-h-[56.25vw] aspect-video shadow-2xl overflow-hidden">
         <canvas
-          ref={webglCanvasRef}
-          width={ARENA_WIDTH}
-          height={ARENA_HEIGHT}
-          className="absolute inset-0 w-full h-full block touch-none"
-        />
-        <canvas
           ref={canvasRef}
           width={ARENA_WIDTH}
           height={ARENA_HEIGHT}
-          className="relative z-10 w-full h-full block touch-none pointer-events-none"
+          className="w-full h-full block touch-none"
         />
 
         {/* Arcade Announcer Brush-Stroke Callout & Disarm Banner (Upper Sky Zone - Non-Obstructing) */}
@@ -2161,8 +2112,10 @@ export function MatchArena({
         comboHudMode={comboHudMode}
         touchControlsVisible={showTouchControls}
         showFpsCounter={showFpsCounter}
+        isReplayMode={isReplayMode}
         liveRefs={hudLiveRefs}
         p1MasteryXp={p1MasteryXp}
+        onPause={() => setPaused((prev) => !prev)}
       />
 
       {/* Dismissible Mobile Portrait Landscape Recommendation Banner */}

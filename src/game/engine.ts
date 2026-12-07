@@ -1986,13 +1986,13 @@ export function getHurtbox(f: Fighter): Rect {
     return {x: f.x - 32, y: f.y - 54, w: 64, h: 54};
   }
   if (f.action === 'wakeup_kick') {
-    return {x: f.x - 28, y: f.y - 96, w: 56, h: 96};
+    return {x: f.x - 28, y: f.y - 112, w: 56, h: 112};
   }
   if (f.action === 'kick_handstand_sweep') {
-    return {x: f.x - 34, y: f.y - 58, w: 68, h: 58};
+    return {x: f.x - 34, y: f.y - 64, w: 68, h: 64};
   }
   if (f.action === 'kick_back_heel') {
-    return {x: f.x - 28, y: f.y - 96, w: 56, h: 96};
+    return {x: f.x - 28, y: f.y - 112, w: 56, h: 112};
   }
   if (
     f.action === 'crouch' ||
@@ -2001,12 +2001,12 @@ export function getHurtbox(f: Fighter): Rect {
     ((f.action === 'attack_light' || f.action === 'attack_heavy') &&
       f.attackVariant === 'down')
   ) {
-    return {x: f.x - 30, y: f.y - 80, w: 60, h: 80};
+    return {x: f.x - 30, y: f.y - 92, w: 60, h: 92};
   }
   if (!f.grounded) {
-    return {x: f.x - 27, y: f.y - 112, w: 54, h: 104};
+    return {x: f.x - 27, y: f.y - 134, w: 54, h: 124};
   }
-  return {x: f.x - 28, y: f.y - 124, w: 56, h: 124};
+  return {x: f.x - 28, y: f.y - 148, w: 56, h: 148};
 }
 
 // Head Hurtbox (tracks silhouette's head accurately during standing, crouch, jump, and dashes)

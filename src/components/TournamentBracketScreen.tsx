@@ -324,14 +324,18 @@ function CompetitorRow({
             <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wide text-amber-50 whitespace-nowrap truncate">
               {spec.name}
             </span>
-            {isHuman && (
+            {isHuman ? (
               <span
                 className="px-1.5 py-[1px] rounded text-[8.5px] font-black tracking-wider uppercase text-[#0b0709] whitespace-nowrap shrink-0" style={{
                   backgroundColor: spec.accentSecondary,
                   boxShadow: `0 0 8px ${spec.accentPrimary}88`,
                 }}
               >
-                YOU / P1
+                PLAYER 1 (YOU)
+              </span>
+            ) : (
+              <span className="px-1 py-[1px] rounded bg-rose-500/15 border border-rose-400/35 text-[8px] font-bold tracking-wider uppercase text-rose-200/90 whitespace-nowrap shrink-0">
+                CPU
               </span>
             )}
             {isWinner && (

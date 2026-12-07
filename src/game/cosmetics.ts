@@ -8,6 +8,7 @@ import {
   WeaponSilhouetteId,
 } from './types';
 import {FIGHTER_SPECS} from './constants';
+import {getDevUnlockAll} from './devMode';
 import {hasAnyMasteryRank, MasteryAndBountiesState} from './mastery';
 import {hasClearedRaidBoss, RaidClearsMap} from './raid';
 
@@ -100,7 +101,7 @@ export function isWeaponStyleUnlocked(
   mastery?: MasteryAndBountiesState,
   inTraining = false,
 ): boolean {
-  if (!id || id === 'default' || inTraining) return true;
+  if (!id || id === 'default' || inTraining || getDevUnlockAll()) return true;
   const spec = WEAPON_SILHOUETTE_SPECS.find((s) => s.id === id);
   return spec ? spec.checkUnlocked(raidClears, mastery) : false;
 }
@@ -210,7 +211,7 @@ export function isHeadgearUnlocked(
   trialStars: number,
   inTraining = false,
 ): boolean {
-  if (inTraining || id === 'none') return true;
+  if (inTraining || id === 'none' || getDevUnlockAll()) return true;
   const spec = HEADGEAR_SPECS.find((s) => s.id === id);
   return spec ? spec.checkUnlocked(stats, trialStars) : false;
 }
@@ -221,7 +222,7 @@ export function isTrailStyleUnlocked(
   trialStars: number,
   inTraining = false,
 ): boolean {
-  if (inTraining || id === 'default') return true;
+  if (inTraining || id === 'default' || getDevUnlockAll()) return true;
   const spec = TRAIL_STYLE_SPECS.find((s) => s.id === id);
   return spec ? spec.checkUnlocked(stats, trialStars) : false;
 }

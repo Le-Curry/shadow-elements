@@ -1,3 +1,4 @@
+import {getDevUnlockAll} from './devMode';
 import {PlayableElementStyle} from './types';
 
 const MASTERY_STORAGE_KEY = 'shadow_elements_mastery_v1';
@@ -59,8 +60,24 @@ export const MASTERY_THRESHOLDS: Array<{
   },
 ];
 
-export function getMasteryRankInfo(xpRaw: number): MasteryRankInfo {
+export function getMasteryRankInfo(
+  xpRaw: number,
+  respectDevUnlock = true,
+): MasteryRankInfo {
   const xp = Math.max(0, Math.floor(xpRaw || 0));
+  if (respectDevUnlock && getDevUnlockAll()) {
+    const gm = MASTERY_THRESHOLDS[MASTERY_THRESHOLDS.length - 1];
+    return {
+      id: gm.id,
+      label: gm.label,
+      minXp: gm.minXp,
+      nextXp: null,
+      progressPct: 100,
+      badgeClass: gm.badgeClass,
+      nameplateBorderClass: gm.nameplateBorderClass,
+      accent: gm.accent,
+    };
+  }
   let tierIdx = 0;
   for (let i = MASTERY_THRESHOLDS.length - 1; i >= 0; i--) {
     if (xp >= MASTERY_THRESHOLDS[i].minXp) {
@@ -476,6 +493,7 @@ export function hasAnyMasteryRank(
   state: MasteryAndBountiesState | undefined,
   minRank: 'master' | 'grandmaster',
 ): boolean {
+  if (getDevUnlockAll()) return true;
   if (!state) return false;
   const threshold = minRank === 'grandmaster' ? 650 : 300;
   return Object.values(state.xpByFighter).some((xp) => xp >= threshold);

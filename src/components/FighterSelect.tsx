@@ -41,8 +41,8 @@ import {
 import {SavedReplay} from '../game/replay';
 import {TournamentRoundFormat} from '../game/tournament';
 import {
-  DEFAULT_FIGHTER_COSMETICS,
   EquippedCosmeticsMap,
+  getFighterCosmetics,
   HEADGEAR_SPECS,
   isHeadgearUnlocked,
   isTrailStyleUnlocked,
@@ -50,6 +50,7 @@ import {
   TRAIL_STYLE_SPECS,
   WEAPON_SILHOUETTE_SPECS,
 } from '../game/cosmetics';
+import {useDevUnlockAll} from '../game/devMode';
 import {
   getMasteryRankInfo,
   MasteryAndBountiesState,
@@ -552,7 +553,8 @@ export function FighterSelect({
   const isSurvival = mode === 'survival';
   const isRaid = mode === 'eclipse_raid';
   const isVersus = mode === 'versus';
-  const voidUnlocked = stats.arcadeClears.length > 0;
+  const [devUnlockAll] = useDevUnlockAll();
+  const voidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
   const activeDifficultySpec =
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === aiDifficultyLevel) ??
     AI_DIFFICULTY_OPTIONS[1];
@@ -807,7 +809,15 @@ export function FighterSelect({
                 <SilhouettePortrait
                   style={style}
                   compact={isDualRoster}
-                  cosmetics={equippedCosmetics[style]}
+                  cosmetics={getFighterCosmetics(
+                    equippedCosmetics,
+                    style,
+                    stats,
+                    totalTrialStars,
+                    isTraining,
+                    raidClears,
+                    masteryState,
+                  )}
                 />
                 {locked && (
                   <div className="absolute inset-0 flex items-center justify-center">
@@ -856,9 +866,16 @@ export function FighterSelect({
           </button>
 
           <div className="text-right min-w-0 flex-1">
-            <h1 className="phone-screen-heading phone-wrap-text font-display text-mode-title font-extrabold tracking-wider uppercase text-amber-50 truncate">
-              {tournamentSetup ? 'Player Tournament' : MODE_META[mode].title}
-            </h1>
+            <div className="flex items-center justify-end gap-2">
+              {devUnlockAll && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-wider text-amber-200 whitespace-nowrap shrink-0">
+                  DEV UNLOCK ACTIVE
+                </span>
+              )}
+              <h1 className="phone-screen-heading phone-wrap-text font-display text-mode-title font-extrabold tracking-wider uppercase text-amber-50 truncate">
+                {tournamentSetup ? 'Player Tournament' : MODE_META[mode].title}
+              </h1>
+            </div>
             <p className="phone-wrap-text text-mode-sub text-amber-200/72 truncate">
               {modeSubtitle}
             </p>
@@ -873,16 +890,16 @@ export function FighterSelect({
         <div className="fighter-loadout-left flex flex-col gap-2.5">
         {isLocalPvP ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {renderFighterStrip('Player 1 (Left)', selectedStyle, onSelectStyle, 'amber')}
-            {renderFighterStrip('Player 2 (Right)', p2Style, onSelectP2Style, 'cyan')}
+            {renderFighterStrip('PLAYER 1 (LEFT)', selectedStyle, onSelectStyle, 'amber')}
+            {renderFighterStrip('PLAYER 2 (RIGHT)', p2Style, onSelectP2Style, 'cyan')}
           </div>
         ) : isAiVsAi ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {renderFighterStrip('AI 1 (Left)', selectedStyle, onSelectStyle, 'amber', {
+            {renderFighterStrip('CPU 1 (LEFT)', selectedStyle, onSelectStyle, 'amber', {
               difficulty: ai1DifficultyLevel,
               onSelectDifficulty: onSelectAi1DifficultyLevel,
             })}
-            {renderFighterStrip('AI 2 (Right)', p2Style, onSelectP2Style, 'cyan', {
+            {renderFighterStrip('CPU 2 (RIGHT)', p2Style, onSelectP2Style, 'cyan', {
               difficulty: ai2DifficultyLevel,
               onSelectDifficulty: onSelectAi2DifficultyLevel,
             })}
@@ -933,7 +950,12 @@ export function FighterSelect({
                       [
                         {
                           side: 'p1' as const,
-                          title: crewSubMode === 'ai_vs_ai' ? 'AI 1 Squad' : 'P1 Squad',
+                          title:
+                            crewSubMode === 'ai_vs_ai'
+                              ? 'CPU 1 SQUAD'
+                              : crewSubMode === 'local_pvp'
+                                ? 'PLAYER 1 SQUAD'
+                                : 'PLAYER 1 (YOU) SQUAD',
                           team: p1Crew,
                           onChange: onChangeP1Crew,
                           accent: 'border-amber-400/75 bg-amber-500/18 text-amber-100',
@@ -942,10 +964,10 @@ export function FighterSelect({
                           side: 'p2' as const,
                           title:
                             crewSubMode === 'local_pvp'
-                              ? 'P2 Squad'
+                              ? 'PLAYER 2 SQUAD'
                               : crewSubMode === 'ai_vs_ai'
-                                ? 'AI 2 Squad'
-                                : 'CPU Squad',
+                                ? 'CPU 2 SQUAD'
+                                : 'CPU OPPONENT SQUAD',
                           team: p2Crew,
                           onChange: onChangeP2Crew,
                           accent: 'border-cyan-400/75 bg-cyan-500/18 text-cyan-100',
@@ -1042,7 +1064,19 @@ export function FighterSelect({
                 </div>
 
                 {renderFighterStrip(
-                  `Picking ${crewDraftTarget.side === 'p1' ? 'P1' : 'P2'} · Slot ${crewDraftTarget.slot + 1}`,
+                  `Picking ${
+                    crewDraftTarget.side === 'p1'
+                      ? crewSubMode === 'ai_vs_ai'
+                        ? 'CPU 1'
+                        : crewSubMode === 'local_pvp'
+                          ? 'PLAYER 1'
+                          : 'PLAYER 1 (YOU)'
+                      : crewSubMode === 'local_pvp'
+                        ? 'PLAYER 2'
+                        : crewSubMode === 'ai_vs_ai'
+                          ? 'CPU 2'
+                          : 'CPU OPPONENT'
+                  } · Slot ${crewDraftTarget.slot + 1}`,
                   crewDraftTarget.side === 'p1'
                     ? (p1Crew[crewDraftTarget.slot] ?? selectedStyle)
                     : (p2Crew[crewDraftTarget.slot] ?? p2Style),
@@ -1068,7 +1102,7 @@ export function FighterSelect({
                 )}
               </>
             ) : (
-              renderFighterStrip('Choose Fighter', selectedStyle, onSelectStyle, 'amber')
+              renderFighterStrip('PLAYER 1 (YOU) — Choose Fighter', selectedStyle, onSelectStyle, 'amber')
             )}
 
             {/* Fighter Mastery XP Badge Strip for P1 */}
@@ -1176,7 +1210,7 @@ export function FighterSelect({
             {!crewMode && !isRaid && ((isVersus && !tournamentSetup) || isTraining) && (
               <div className="bg-[#120d13]/92 border border-amber-100/14 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-200/85">
-                  <span>{isTraining ? 'Training Dummy:' : 'AI Opponent:'}</span>
+                  <span>{isTraining ? 'TRAINING DUMMY:' : 'CPU OPPONENT:'}</span>
                   {isVersus && (
                     <span className="text-[11px] font-normal text-amber-100/65">
                       {opponentChoice === 'random'
@@ -1329,7 +1363,7 @@ export function FighterSelect({
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isAiVsAi ? 'AI 1 (Left)' : isLocalPvP ? 'Player 1' : 'Your Fighter'}
+                        {isAiVsAi ? 'CPU 1 (LEFT)' : isLocalPvP ? 'PLAYER 1' : 'PLAYER 1 (YOU)'}
                       </button>
                       <button
                         type="button" onClick={() => setLoadoutOwner('p2')}
@@ -1339,7 +1373,7 @@ export function FighterSelect({
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isAiVsAi ? 'AI 2 (Right)' : isLocalPvP ? 'Player 2' : 'Training Dummy'}
+                        {isAiVsAi ? 'CPU 2 (RIGHT)' : isLocalPvP ? 'PLAYER 2' : 'TRAINING DUMMY'}
                       </button>
                     </div>
                   </div>
@@ -1484,9 +1518,15 @@ export function FighterSelect({
                     </div>
 
                     {(() => {
-                      const currentCos =
-                        equippedCosmetics[activeOwnerStyle] ??
-                        DEFAULT_FIGHTER_COSMETICS;
+                      const currentCos = getFighterCosmetics(
+                        equippedCosmetics,
+                        activeOwnerStyle,
+                        stats,
+                        totalTrialStars,
+                        isTraining,
+                        raidClears,
+                        masteryState,
+                      );
                       return (
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
                           {/* Headgear */}

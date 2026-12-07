@@ -1,10 +1,11 @@
 import {memo, MutableRefObject} from 'react';
-import {Crown, Shield, Sparkles, Swords} from 'lucide-react';
+import {Crown, Pause, Shield, Sparkles, Swords} from 'lucide-react';
 import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
   getComboRankLabel,
 } from '../game/constants';
+import {resolveControllerBadges} from '../game/controllerTags';
 import {
   DEFAULT_KEYBINDS,
   formatKeyCode,
@@ -47,8 +48,10 @@ interface MatchHUDProps {
   comboHudMode?: ComboHudMode;
   touchControlsVisible?: boolean;
   showFpsCounter?: boolean;
+  isReplayMode?: boolean;
   p1MasteryXp?: number;
   liveRefs?: MutableRefObject<MatchHUDLiveRefs>;
+  onPause?: () => void;
 }
 
 const ELEMENT_COMBO_THEMES: Record<
@@ -546,16 +549,17 @@ function RoundPips({
   const pips = Array.from({length: roundsToWin}, (_, idx) => idx < wins);
   return (
     <div
-      className={`flex items-center gap-1.5 ${align === 'right' ? 'flex-row-reverse' : ''}`}
+      className={`flex items-center gap-1 ${align === 'right' ? 'flex-row-reverse' : ''}`}
       aria-label={`${wins} of ${roundsToWin} rounds won`}
     >
       {pips.map((filled, idx) => (
         <span
           key={idx}
-          className={`w-3 h-3 rotate-45 border transition-all duration-200 ${
+          style={{transform: align === 'left' ? 'skewX(-28deg)' : 'skewX(28deg)'}}
+          className={`w-3.5 h-2 border transition-all duration-200 ${
             filled
-              ? 'bg-amber-400 border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
-              : 'bg-black/55 border-amber-100/30'
+              ? 'bg-gradient-to-b from-amber-300 to-orange-500 border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+              : 'bg-[#120b09]/85 border-amber-100/35'
           }`}
         />
       ))}
@@ -569,13 +573,25 @@ export const MatchHUD = memo(function MatchHUD({
   comboHudMode = 'full',
   touchControlsVisible = false,
   showFpsCounter = false,
+  isReplayMode = false,
   p1MasteryXp = 0,
   liveRefs,
+  onPause,
 }: MatchHUDProps) {
   const isTraining = hud.mode === 'training';
   const isLocalPvP = hud.mode === 'local_pvp';
   const isAiVsAi = hud.mode === 'ai_vs_ai';
   const isSurvival = hud.mode === 'survival';
+  const controllerBadges = resolveControllerBadges({
+    mode: hud.mode,
+    isReplayMode,
+    isBoss: hud.p2.isBoss || hud.isBossMatch,
+    isRaid: Boolean(hud.raid?.active),
+    aiDifficultyLevel: hud.aiDifficultyLevel,
+    ai1DifficultyLevel: hud.ai1DifficultyLevel,
+    ai2DifficultyLevel: hud.ai2DifficultyLevel,
+    dummyBehavior: hud.training?.dummyBehavior,
+  });
   const p1Mastery = getMasteryRankInfo(p1MasteryXp);
   const showPrestigeFrame =
     !isAiVsAi && (p1Mastery.id === 'master' || p1Mastery.id === 'grandmaster');
@@ -631,11 +647,17 @@ export const MatchHUD = memo(function MatchHUD({
             : 'px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56'
         }`}
       >
-        <div className="max-w-[1120px] mx-auto grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:gap-5">
-          {/* Player 1 HUD (Left) */}
-          <div className="flex flex-col gap-1.5">
+        <div className="max-w-[1160px] mx-auto grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:gap-5">
+          {/* Player 1 HUD (Left - Clean Edge-to-Edge) */}
+          <div className="min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <span
+                  className={`inline-flex items-center px-1.5 py-[1px] rounded border text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-wider leading-tight whitespace-nowrap shrink-0 ${controllerBadges.p1.hudClass}`}
+                >
+                  <span className="hidden sm:inline">{controllerBadges.p1.hudLabel}</span>
+                  <span className="sm:hidden">{controllerBadges.p1.hudShortLabel}</span>
+                </span>
                 <span
                   className={`font-display text-hud-name font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate ${
                     showPrestigeFrame
@@ -643,11 +665,7 @@ export const MatchHUD = memo(function MatchHUD({
                       : ''
                   }`}
                 >
-                  {isLocalPvP
-                    ? `P1 — ${hud.p1.name}`
-                    : isAiVsAi
-                      ? `AI 1 — ${hud.p1.name}`
-                      : hud.p1.name}
+                  {hud.p1.name}
                 </span>
                 {showPrestigeFrame && (
                   <span
@@ -674,21 +692,26 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-5 w-full bg-black/80 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
+            {/* Classic Tapered Angled Health Bar (P1) */}
+            <div
+              className="relative h-3.5 sm:h-4.5 w-full bg-[#1a0d0a]/88 border border-black/80 overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
+              style={{clipPath: 'polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)'}}
+            >
               <div
                 ref={(el) => {
                   if (liveRefs) liveRefs.current.p1TrailBar = el;
                 }}
-                className="absolute inset-0 origin-left will-change-transform bg-gradient-to-r from-rose-500/90 via-red-300/92 to-white/95"
+                className="absolute inset-0 origin-left will-change-transform bg-gradient-to-r from-amber-200/95 via-yellow-100 to-white"
                 style={{transform: `scaleX(${p1TrailRatio})`}}
               />
               <div
                 ref={(el) => {
                   if (liveRefs) liveRefs.current.p1HpBar = el;
                 }}
-                className={`absolute inset-0 origin-left will-change-transform ${getHpGradient(hud.p1.style, 'left')}`}
+                className="absolute inset-0 origin-left will-change-transform bg-gradient-to-r from-[#dc2626] via-[#f97316] to-[#facc15]"
                 style={{transform: `scaleX(${p1HpRatio})`}}
               />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-[38%] bg-gradient-to-b from-white/30 to-transparent" />
             </div>
 
             <div className="flex items-center gap-2">
@@ -882,50 +905,58 @@ export const MatchHUD = memo(function MatchHUD({
             </div>
           </div>
 
-          {/* Center Timer & Round / Stage / Survival Streak / Training Badge + Optional FPS Pill */}
-          <div className="flex flex-col items-center gap-1">
+          {/* Center Amber Timer & Circular Translucent Pause Button */}
+          <div className="flex flex-col items-center gap-0.5 sm:gap-1 -mt-0.5">
             {isTraining ? (
-              <div className="flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border border-amber-200/24 rounded-lg shadow-lg min-w-[70px] sm:min-w-[100px]">
-                <span className="text-hud-badge font-semibold tracking-widest uppercase text-amber-300/85 whitespace-nowrap">
+              <div className="flex flex-col items-center justify-center px-2.5 sm:px-3.5 py-0.5 sm:py-1 bg-[#0b141a]/82 border border-amber-200/25 rounded-lg shadow-lg min-w-[66px] sm:min-w-[92px]">
+                <span className="text-[9px] font-semibold tracking-widest uppercase text-amber-300/90 whitespace-nowrap">
                   Dojo
                 </span>
-                <span className="font-display text-hud-name font-bold tracking-wider uppercase text-amber-50 whitespace-nowrap">
+                <span className="font-display text-xs sm:text-sm font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap">
                   Training
                 </span>
               </div>
             ) : (
-              <div
-                className={`flex flex-col items-center justify-center px-2.5 sm:px-4 py-1 sm:py-1.5 bg-[#0e1118]/90 border rounded-lg shadow-lg min-w-[76px] sm:min-w-[116px] ${
-                  hud.isBossMatch
-                    ? 'border-fuchsia-400/35'
-                    : isSurvival
-                      ? 'border-rose-400/35'
-                      : 'border-amber-200/20'
-                }`}
-              >
+              <div className="flex flex-col items-center justify-center min-w-[60px] sm:min-w-[82px]">
                 <span
-                  className={`text-hud-badge font-semibold tracking-widest uppercase whitespace-nowrap ${
-                    hud.isBossMatch
-                      ? 'text-fuchsia-300/90'
-                      : isSurvival
-                        ? 'text-rose-300 font-bold'
-                        : 'text-amber-200/75'
-                  }`}
-                >
-                  {hud.mode === 'arcade'
-                    ? `Stage ${hud.arcadeStage}/5 · Rd ${hud.roundNumber}`
-                    : isSurvival
-                      ? `WIN STREAK: ${hud.survivalStreak}`
-                      : `Round ${hud.roundNumber}`}
-                </span>
-                <span
-                  className={`font-mono-tabular text-hud-timer font-bold whitespace-nowrap ${
-                    hud.roundTimer <= 10 ? 'text-orange-400' : 'text-amber-50'
+                  className={`font-mono-tabular text-[26px] sm:text-[34px] font-black leading-[0.95] tracking-tight whitespace-nowrap drop-shadow-[0_2px_4px_rgba(0,0,0,0.92)] ${
+                    hud.roundTimer <= 10
+                      ? 'text-red-400 animate-pulse'
+                      : 'text-[#fbbf24]'
                   }`}
                 >
                   {String(hud.roundTimer).padStart(2, '0')}
                 </span>
+                <span
+                  className={`text-[8.5px] sm:text-[9.5px] font-extrabold tracking-widest uppercase whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
+                    hud.isBossMatch
+                      ? 'text-fuchsia-200'
+                      : isSurvival
+                        ? 'text-rose-200'
+                        : 'text-amber-100/90'
+                  }`}
+                >
+                  {hud.mode === 'arcade'
+                    ? `S${hud.arcadeStage}/5 · R${hud.roundNumber}`
+                    : isSurvival
+                      ? `STREAK ${hud.survivalStreak}`
+                      : `RD ${hud.roundNumber}`}
+                </span>
               </div>
+            )}
+
+            {onPause && !isReplayMode && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onPause();
+                }}
+                aria-label="Pause match"
+                className="pointer-events-auto mt-0.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#1a2f36]/68 hover:bg-[#244049]/85 border border-black/80 ring-1 ring-white/25 text-amber-50/90 flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] transition-transform active:scale-90 cursor-pointer"
+              >
+                <Pause className="w-3.5 h-3.5 fill-current" />
+              </button>
             )}
 
             {showFpsCounter && (
@@ -947,20 +978,22 @@ export const MatchHUD = memo(function MatchHUD({
             )}
           </div>
 
-          {/* Opponent / Dummy HUD (Right - Mirrored) */}
-          <div className="flex flex-col gap-1.5">
+          {/* Opponent / Dummy / Raid Titan HUD (Right - Mirrored, Clean Edge-to-Edge) */}
+          <div className="min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2 flex-row-reverse">
-              <div className="flex items-center gap-2 flex-row-reverse min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-row-reverse min-w-0">
+                <span
+                  className={`inline-flex items-center px-1.5 py-[1px] rounded border text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-wider leading-tight whitespace-nowrap shrink-0 ${controllerBadges.p2.hudClass}`}
+                >
+                  <span className="hidden sm:inline">{controllerBadges.p2.hudLabel}</span>
+                  <span className="sm:hidden">{controllerBadges.p2.hudShortLabel}</span>
+                </span>
                 <span
                   className={`font-display text-hud-name font-extrabold tracking-wider uppercase whitespace-nowrap truncate ${
                     hud.p2.isBoss ? 'text-fuchsia-200' : 'text-amber-50'
                   }`}
                 >
-                  {isLocalPvP
-                    ? `P2 — ${hud.p2.name}`
-                    : isAiVsAi
-                      ? `AI 2 — ${hud.p2.name}`
-                      : hud.p2.name}
+                  {hud.p2.name}
                 </span>
                 <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {isTraining
@@ -986,21 +1019,49 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
             </div>
 
-            <div className="relative h-4 sm:h-5 w-full bg-black/80 border border-amber-100/20 rounded-sm overflow-hidden shadow-md">
+            {/* Classic Tapered Angled Health Bar (P2 / Cyan Multi-Bar Raid Titan) */}
+            <div className="relative w-full">
               <div
-                ref={(el) => {
-                  if (liveRefs) liveRefs.current.p2TrailBar = el;
-                }}
-                className="absolute inset-0 origin-right will-change-transform bg-gradient-to-l from-rose-500/90 via-red-300/92 to-white/95"
-                style={{transform: `scaleX(${p2TrailRatio})`}}
-              />
-              <div
-                ref={(el) => {
-                  if (liveRefs) liveRefs.current.p2HpBar = el;
-                }}
-                className={`absolute inset-0 origin-right will-change-transform ${getHpGradient(hud.p2.style, 'right')}`}
-                style={{transform: `scaleX(${p2HpRatio})`}}
-              />
+                className="relative h-3.5 sm:h-4.5 w-full bg-[#1a0d0a]/88 border border-black/80 overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
+                style={{clipPath: 'polygon(0 0, 100% 0, 100% 100%, 10px 100%)'}}
+              >
+                <div
+                  ref={(el) => {
+                    if (liveRefs) liveRefs.current.p2TrailBar = el;
+                  }}
+                  className="absolute inset-0 origin-right will-change-transform bg-gradient-to-l from-amber-200/95 via-yellow-100 to-white"
+                  style={{transform: `scaleX(${p2TrailRatio})`}}
+                />
+                <div
+                  ref={(el) => {
+                    if (liveRefs) liveRefs.current.p2HpBar = el;
+                  }}
+                  className={`absolute inset-0 origin-right will-change-transform ${
+                    hud.raid?.active
+                      ? 'bg-gradient-to-l from-[#0284c7] via-[#0ea5e9] to-[#38bdf8]'
+                      : 'bg-gradient-to-l from-[#dc2626] via-[#f97316] to-[#facc15]'
+                  }`}
+                  style={{transform: `scaleX(${p2HpRatio})`}}
+                />
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-[38%] bg-gradient-to-b from-white/30 to-transparent" />
+              </div>
+              {hud.raid?.active && (() => {
+                const totalBars =
+                  hud.raid.difficulty === 'mythic'
+                    ? 9
+                    : hud.raid.difficulty === 'heroic'
+                      ? 5
+                      : 3;
+                const remainingBars =
+                  hud.p2.hp > 0
+                    ? Math.max(1, Math.ceil((hud.p2.hp / Math.max(1, hud.p2.maxHp)) * totalBars))
+                    : 0;
+                return (
+                  <span className="mt-0.5 inline-block font-display text-xs sm:text-sm font-black tracking-wider text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                    X{remainingBars}
+                  </span>
+                );
+              })()}
             </div>
 
             <div className="flex items-center gap-2 flex-row-reverse">

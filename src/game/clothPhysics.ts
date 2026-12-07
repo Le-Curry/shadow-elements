@@ -1,6 +1,7 @@
 /**
- * Lightweight 4-node Verlet/spring-damper cloth & ribbon chains + pose transition blender.
- * Stored in a bounded module-level map (never in React state) for zero re-renders and
+ * Lightweight 4-node Verlet/spring-damper cloth & ribbon chains, explicit 75ms pose
+ * cross-blending with staggered limb follow-through, and landing squash tracker.
+ * Stored in bounded module-level maps (never React state) for zero re-renders and
  * locked 60 FPS performance on Android devices.
  */
 import type {JointAngles, Vec2} from './animations';
@@ -18,12 +19,12 @@ export interface ClothChain {
   lastTime: number;
 }
 
-const MAX_CHAINS = 64;
+const MAX_CHAINS = 96;
 const chainPool = new Map<string, ClothChain>();
 
 /**
- * Steps and returns a 4-node spring-damper ribbon chain anchored at (anchorX, anchorY).
- * Automatically resets cleanly on teleport / loop jumps (distance > 110px) or large time jumps.
+ * Steps and returns a 3-4 node spring-damper ribbon chain anchored at (anchorX, anchorY).
+ * Automatically resets cleanly on teleport / loop jumps (distance > 115px) or large time jumps.
  */
 export function stepClothChain(
   key: string,
@@ -216,15 +217,42 @@ export function drawTaperedClothRibbon(
 
 interface PoseBlendEntry {
   angles: JointAngles;
+  fromAngles: JointAngles;
+  blendElapsed: number;
+  blendDuration: number;
   lastTime: number;
   lastAction: string;
 }
 
 const poseBlendPool = new Map<string, PoseBlendEntry>();
 
+function copyAngles(src: JointAngles, dst: JointAngles) {
+  dst.pelvisY = src.pelvisY;
+  dst.pelvisX = src.pelvisX;
+  dst.torsoAngle = src.torsoAngle;
+  dst.headTilt = src.headTilt;
+  dst.frontThigh = src.frontThigh;
+  dst.frontShin = src.frontShin;
+  dst.backThigh = src.backThigh;
+  dst.backShin = src.backShin;
+  dst.frontShoulder = src.frontShoulder;
+  dst.frontElbow = src.frontElbow;
+  dst.backShoulder = src.backShoulder;
+  dst.backElbow = src.backElbow;
+  dst.weaponAngleOffset = src.weaponAngleOffset;
+  dst.backWeaponAngleOffset = src.backWeaponAngleOffset;
+}
+
+function easeOutCubic(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  const inv = 1 - c;
+  return 1 - inv * inv * inv;
+}
+
 /**
- * Exponentially damps JointAngles across sudden action transitions so idle <-> walk <->
- * block <-> attack <-> recovery feel fluid and organic while keeping fast hits snappy.
+ * Seamless 75ms (65–85ms) pose cross-blender with staggered limb follow-through:
+ * hips & torso lead immediately, shoulders/elbows/weapon trail slightly for authentic
+ * martial-arts whip while keeping active strikes, blocks, and hitstun razor-snappy.
  */
 export function smoothJointAngles(
   key: string,
@@ -234,18 +262,27 @@ export function smoothJointAngles(
 ): JointAngles {
   const prev = poseBlendPool.get(key);
   if (!prev) {
-    if (poseBlendPool.size >= 24) {
+    if (poseBlendPool.size >= 36) {
       const first = poseBlendPool.keys().next().value;
       if (first !== undefined) poseBlendPool.delete(first);
     }
     const copy = {...target};
-    poseBlendPool.set(key, {angles: copy, lastTime: elapsed, lastAction: action});
+    poseBlendPool.set(key, {
+      angles: copy,
+      fromAngles: {...target},
+      blendElapsed: 1,
+      blendDuration: 0.075,
+      lastTime: elapsed,
+      lastAction: action,
+    });
     return target;
   }
 
   const dt = elapsed - prev.lastTime;
-  if (dt < -0.001 || dt > 0.16) {
-    prev.angles = {...target};
+  if (dt < -0.001 || dt > 0.18) {
+    copyAngles(target, prev.angles);
+    copyAngles(target, prev.fromAngles);
+    prev.blendElapsed = 1;
     prev.lastTime = elapsed;
     prev.lastAction = action;
     return target;
@@ -254,7 +291,6 @@ export function smoothJointAngles(
     return prev.angles;
   }
 
-  // Faster snap rate for active attacks / dodges / hitstun so combat responsiveness stays razor-sharp
   const isSnapAction =
     action.startsWith('attack_') ||
     action.startsWith('kick_') ||
@@ -263,27 +299,133 @@ export function smoothJointAngles(
     action === 'dodge' ||
     action === 'hitstun' ||
     action === 'ko';
-  const rate = isSnapAction ? 34 : 20;
-  const k = 1 - Math.exp(-rate * dt);
+
+  // Trigger explicit 65ms–85ms cross-blend on action transitions
+  if (prev.lastAction !== action) {
+    copyAngles(prev.angles, prev.fromAngles);
+    prev.blendElapsed = 0;
+    prev.blendDuration = isSnapAction ? 0.068 : 0.082;
+    prev.lastAction = action;
+  }
 
   const a = prev.angles;
-  a.pelvisY += (target.pelvisY - a.pelvisY) * k;
-  a.pelvisX += (target.pelvisX - a.pelvisX) * k;
-  a.torsoAngle += (target.torsoAngle - a.torsoAngle) * k;
-  a.headTilt += (target.headTilt - a.headTilt) * k;
-  a.frontThigh += (target.frontThigh - a.frontThigh) * k;
-  a.frontShin += (target.frontShin - a.frontShin) * k;
-  a.backThigh += (target.backThigh - a.backThigh) * k;
-  a.backShin += (target.backShin - a.backShin) * k;
-  a.frontShoulder += (target.frontShoulder - a.frontShoulder) * k;
-  a.frontElbow += (target.frontElbow - a.frontElbow) * k;
-  a.backShoulder += (target.backShoulder - a.backShoulder) * k;
-  a.backElbow += (target.backElbow - a.backElbow) * k;
-  a.weaponAngleOffset += (target.weaponAngleOffset - a.weaponAngleOffset) * k;
-  a.backWeaponAngleOffset +=
-    (target.backWeaponAngleOffset - a.backWeaponAngleOffset) * k;
+  if (prev.blendElapsed < prev.blendDuration) {
+    prev.blendElapsed += Math.min(0.033, dt);
+    const u = Math.min(1, prev.blendElapsed / prev.blendDuration);
+    // Staggered martial-arts chain: hips/torso lead -> legs/shoulders -> elbows -> weapon
+    const kCore = easeOutCubic(Math.min(1, u * 1.12));
+    const kLeg = easeOutCubic(u);
+    const kShoulder = easeOutCubic(Math.max(0, (u - 0.05) / 0.95));
+    const kElbow = easeOutCubic(Math.max(0, (u - 0.1) / 0.9));
+    const kWeapon = easeOutCubic(Math.max(0, (u - 0.14) / 0.86));
+
+    const f = prev.fromAngles;
+    a.pelvisY = f.pelvisY + (target.pelvisY - f.pelvisY) * kCore;
+    a.pelvisX = f.pelvisX + (target.pelvisX - f.pelvisX) * kCore;
+    a.torsoAngle = f.torsoAngle + (target.torsoAngle - f.torsoAngle) * kCore;
+    a.headTilt = f.headTilt + (target.headTilt - f.headTilt) * kShoulder;
+    a.frontThigh = f.frontThigh + (target.frontThigh - f.frontThigh) * kLeg;
+    a.frontShin = f.frontShin + (target.frontShin - f.frontShin) * kLeg;
+    a.backThigh = f.backThigh + (target.backThigh - f.backThigh) * kLeg;
+    a.backShin = f.backShin + (target.backShin - f.backShin) * kLeg;
+    a.frontShoulder = f.frontShoulder + (target.frontShoulder - f.frontShoulder) * kShoulder;
+    a.backShoulder = f.backShoulder + (target.backShoulder - f.backShoulder) * kShoulder;
+    a.frontElbow = f.frontElbow + (target.frontElbow - f.frontElbow) * kElbow;
+    a.backElbow = f.backElbow + (target.backElbow - f.backElbow) * kElbow;
+    a.weaponAngleOffset =
+      f.weaponAngleOffset + (target.weaponAngleOffset - f.weaponAngleOffset) * kWeapon;
+    a.backWeaponAngleOffset =
+      f.backWeaponAngleOffset +
+      (target.backWeaponAngleOffset - f.backWeaponAngleOffset) * kWeapon;
+  } else {
+    // Within the same action: subtle staggered whip-damping so combo steps & swings feel weighty
+    const baseRate = isSnapAction ? 38 : 26;
+    const kCore = 1 - Math.exp(-baseRate * dt);
+    const kShoulder = 1 - Math.exp(-(baseRate * 0.86) * dt);
+    const kElbow = 1 - Math.exp(-(baseRate * 0.78) * dt);
+    const kWeapon = 1 - Math.exp(-(baseRate * 0.72) * dt);
+
+    a.pelvisY += (target.pelvisY - a.pelvisY) * kCore;
+    a.pelvisX += (target.pelvisX - a.pelvisX) * kCore;
+    a.torsoAngle += (target.torsoAngle - a.torsoAngle) * kCore;
+    a.headTilt += (target.headTilt - a.headTilt) * kShoulder;
+    a.frontThigh += (target.frontThigh - a.frontThigh) * kCore;
+    a.frontShin += (target.frontShin - a.frontShin) * kCore;
+    a.backThigh += (target.backThigh - a.backThigh) * kCore;
+    a.backShin += (target.backShin - a.backShin) * kCore;
+    a.frontShoulder += (target.frontShoulder - a.frontShoulder) * kShoulder;
+    a.backShoulder += (target.backShoulder - a.backShoulder) * kShoulder;
+    a.frontElbow += (target.frontElbow - a.frontElbow) * kElbow;
+    a.backElbow += (target.backElbow - a.backElbow) * kElbow;
+    a.weaponAngleOffset += (target.weaponAngleOffset - a.weaponAngleOffset) * kWeapon;
+    a.backWeaponAngleOffset +=
+      (target.backWeaponAngleOffset - a.backWeaponAngleOffset) * kWeapon;
+  }
 
   prev.lastTime = elapsed;
-  prev.lastAction = action;
   return a;
+}
+
+interface LandingState {
+  wasGrounded: boolean;
+  lastVy: number;
+  squashTimer: number;
+  squashAmp: number;
+  lastTime: number;
+}
+
+const landingPool = new Map<string, LandingState>();
+
+/**
+ * Returns a 0..1 landing impact squash impulse when a fighter touches down from a jump
+ * or dive slam, decaying smoothly over ~145ms with zero React state.
+ */
+export function sampleLandingSquash(
+  key: string,
+  isGrounded: boolean,
+  vy: number,
+  elapsed: number,
+): number {
+  let st = landingPool.get(key);
+  if (!st) {
+    if (landingPool.size >= 24) {
+      const first = landingPool.keys().next().value;
+      if (first !== undefined) landingPool.delete(first);
+    }
+    st = {
+      wasGrounded: isGrounded,
+      lastVy: vy,
+      squashTimer: 0,
+      squashAmp: 0,
+      lastTime: elapsed,
+    };
+    landingPool.set(key, st);
+    return 0;
+  }
+
+  const dt = elapsed - st.lastTime;
+  if (dt < -0.001 || dt > 0.25) {
+    st.wasGrounded = isGrounded;
+    st.lastVy = vy;
+    st.squashTimer = 0;
+    st.squashAmp = 0;
+    st.lastTime = elapsed;
+    return 0;
+  }
+  if (dt > 0.0005) {
+    if (isGrounded && !st.wasGrounded) {
+      const impact = Math.min(1, Math.max(0.45, Math.abs(st.lastVy) / 560));
+      st.squashAmp = impact;
+      st.squashTimer = 0.145;
+    } else if (st.squashTimer > 0) {
+      st.squashTimer = Math.max(0, st.squashTimer - Math.min(0.033, dt));
+    }
+    st.wasGrounded = isGrounded;
+    st.lastVy = vy;
+    st.lastTime = elapsed;
+  }
+
+  if (st.squashTimer <= 0) return 0;
+  const p = st.squashTimer / 0.145;
+  return Math.sin(p * Math.PI * 0.5) * st.squashAmp;
 }

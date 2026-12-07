@@ -1,0 +1,814 @@
+import type {WorldPose} from './animations';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  FIGHTER_SPECS,
+  FLOOR_Y,
+} from './constants';
+import type {GraphicsSettings} from './graphicsSettings';
+import {RAID_BOSS_SPECS} from './raid';
+import {FIGHTER_ANATOMY} from './silhouetteAnatomy';
+import type {
+  ArenaStageId,
+  ElementStyle,
+  Fighter,
+  GameState,
+  KOFinisherCamState,
+} from './types';
+
+export interface ArenaRimLightSpec {
+  /** Unit-ish offset in px showing which side catches the primary light source */
+  dx: number;
+  dy: number;
+  rimColor: string;
+  rimAlpha: number;
+  shaftColor: string;
+  shaftAlpha: number;
+  shaftAngle: number;
+  floorSheenColor: string;
+  floorReflectAlpha: number;
+  vignetteColor: string;
+}
+
+export const ARENA_RIM_SPECS: Record<ArenaStageId, ArenaRimLightSpec> = {
+  sunset: {
+    dx: 0.4,
+    dy: -2.0,
+    rimColor: '#fef3c7',
+    rimAlpha: 0.58,
+    shaftColor: 'rgba(255, 240, 185, 0.09)',
+    shaftAlpha: 1,
+    shaftAngle: -0.24,
+    floorSheenColor: 'rgba(255, 214, 128, 0.14)',
+    floorReflectAlpha: 0.18,
+    vignetteColor: 'rgba(24, 16, 6, 0.24)',
+  },
+  bamboo: {
+    dx: 1.6,
+    dy: -2.0,
+    rimColor: '#ecfccb',
+    rimAlpha: 0.62,
+    shaftColor: 'rgba(236, 252, 203, 0.085)',
+    shaftAlpha: 1,
+    shaftAngle: 0.28,
+    floorSheenColor: 'rgba(163, 230, 53, 0.14)',
+    floorReflectAlpha: 0.22,
+    vignetteColor: 'rgba(5, 20, 12, 0.26)',
+  },
+  forge: {
+    dx: 0,
+    dy: 1.8,
+    rimColor: '#ff9c47',
+    rimAlpha: 0.72,
+    shaftColor: 'rgba(255, 118, 42, 0.09)',
+    shaftAlpha: 1,
+    shaftAngle: -0.14,
+    floorSheenColor: 'rgba(255, 92, 24, 0.22)',
+    floorReflectAlpha: 0.20,
+    vignetteColor: 'rgba(28, 4, 3, 0.36)',
+  },
+  pagoda: {
+    dx: -1.8,
+    dy: -2.0,
+    rimColor: '#e0f2fe',
+    rimAlpha: 0.68,
+    shaftColor: 'rgba(207, 250, 254, 0.075)',
+    shaftAlpha: 1,
+    shaftAngle: 0.22,
+    floorSheenColor: 'rgba(165, 243, 252, 0.15)',
+    floorReflectAlpha: 0.24,
+    vignetteColor: 'rgba(6, 16, 24, 0.32)',
+  },
+  void_eclipse: {
+    dx: 0,
+    dy: -2.2,
+    rimColor: '#fde68a',
+    rimAlpha: 0.76,
+    shaftColor: 'rgba(245, 158, 11, 0.08)',
+    shaftAlpha: 1,
+    shaftAngle: 0.08,
+    floorSheenColor: 'rgba(217, 70, 239, 0.18)',
+    floorReflectAlpha: 0.26,
+    vignetteColor: 'rgba(12, 4, 22, 0.38)',
+  },
+};
+
+// Offscreen static backdrop cache (1 fast drawImage blit per frame!)
+const backdropCache = new Map<ArenaStageId, HTMLCanvasElement>();
+
+export function getOrBuildStaticBackdropCache(
+  theme: ArenaStageId,
+  renderBaseFn: (
+    octx: CanvasRenderingContext2D,
+    elapsed: number,
+    w: number,
+    h: number,
+    arena: ArenaStageId,
+  ) => void,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const existing = backdropCache.get(theme);
+  if (existing) return existing;
+
+  const off = document.createElement('canvas');
+  off.width = ARENA_WIDTH;
+  off.height = ARENA_HEIGHT;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  // Bake static stage backdrop at a scenic neutral timestamp
+  renderBaseFn(octx, 2.4, ARENA_WIDTH, ARENA_HEIGHT, theme);
+  backdropCache.set(theme, off);
+  return off;
+}
+
+/**
+ * Draws the cached offscreen stage backdrop with optional smooth camera parallax,
+ * then layers subtle volumetric light shafts & polished floor sheen (zero shadowBlur).
+ */
+export function drawCachedParallaxBackdrop(
+  ctx: CanvasRenderingContext2D,
+  theme: ArenaStageId,
+  elapsed: number,
+  cameraFocusX: number,
+  gfx: GraphicsSettings,
+  renderBaseFn: (
+    octx: CanvasRenderingContext2D,
+    elapsed: number,
+    w: number,
+    h: number,
+    arena: ArenaStageId,
+  ) => void,
+): void {
+  const cached = getOrBuildStaticBackdropCache(theme, renderBaseFn);
+  if (!cached) {
+    renderBaseFn(ctx, elapsed, ARENA_WIDTH, ARENA_HEIGHT, theme);
+    return;
+  }
+
+  if (gfx.parallaxWeather) {
+    // Subtle overscan (1.05x) allows smooth horizontal parallax without exposing canvas borders
+    const shiftX = Math.max(
+      -26,
+      Math.min(26, (ARENA_WIDTH * 0.5 - cameraFocusX) * 0.065),
+    );
+    const padX = 32;
+    const padY = 14;
+    ctx.drawImage(
+      cached,
+      -padX + shiftX,
+      -padY,
+      ARENA_WIDTH + padX * 2,
+      ARENA_HEIGHT + padY * 2,
+    );
+
+    // Volumetric warm/cool angled light shafts across midground
+    const rim = ARENA_RIM_SPECS[theme];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const shimmer = 0.85 + Math.sin(elapsed * 0.9) * 0.15;
+    for (let i = 0; i < 3; i++) {
+      const baseX = 280 + i * 360 + shiftX * 1.6 + Math.sin(elapsed * 0.4 + i) * 18;
+      const topW = 68 + (i % 2) * 32;
+      const botW = topW * 2.15;
+      const skew = rim.shaftAngle * FLOOR_Y;
+      const grad = ctx.createLinearGradient(baseX, 0, baseX + skew, FLOOR_Y);
+      grad.addColorStop(0, rim.shaftColor);
+      grad.addColorStop(0.65, rim.shaftColor);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = (i === 1 ? 0.95 : 0.62) * shimmer;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(baseX - topW * 0.5, -10);
+      ctx.lineTo(baseX + topW * 0.5, -10);
+      ctx.lineTo(baseX + skew + botW * 0.5, FLOOR_Y + 8);
+      ctx.lineTo(baseX + skew - botW * 0.5, FLOOR_Y + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    // Low preset / Parallax OFF: single lightning-fast 1:1 offscreen blit
+    ctx.drawImage(cached, 0, 0);
+  }
+
+  // Grounded specular horizon floor sheen (only when Rim Lighting & Floor Reflections ON)
+  if (gfx.rimLighting) {
+    const rim = ARENA_RIM_SPECS[theme];
+    ctx.save();
+    const fg = ctx.createLinearGradient(0, FLOOR_Y, 0, ARENA_HEIGHT);
+    fg.addColorStop(0, rim.floorSheenColor);
+    fg.addColorStop(0.38, 'rgba(0, 0, 0, 0)');
+    fg.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, FLOOR_Y, ARENA_WIDTH, ARENA_HEIGHT - FLOOR_Y);
+
+    // Crisp horizon specular highlight thread along the dojo floor edge
+    ctx.fillStyle = rim.rimColor;
+    ctx.globalAlpha = 0.24;
+    ctx.fillRect(0, FLOOR_Y - 1, ARENA_WIDTH, 1.8);
+    ctx.restore();
+  }
+}
+
+/**
+ * Draws atmospheric foreground corner silhouettes (dojo eaves / overhanging bamboo / rocks)
+ * moving faster with camera parallax for rich 2.5D depth.
+ */
+export function drawForegroundParallaxFraming(
+  ctx: CanvasRenderingContext2D,
+  theme: ArenaStageId,
+  elapsed: number,
+  cameraFocusX: number,
+): void {
+  const shift = (ARENA_WIDTH * 0.5 - cameraFocusX) * 0.16;
+  const sway = Math.sin(elapsed * 1.4) * 5;
+  ctx.save();
+  ctx.fillStyle =
+    theme === 'void_eclipse'
+      ? 'rgba(8, 2, 16, 0.72)'
+      : theme === 'bamboo'
+        ? 'rgba(3, 12, 11, 0.68)'
+        : theme === 'pagoda'
+          ? 'rgba(6, 10, 22, 0.68)'
+          : 'rgba(10, 4, 6, 0.72)';
+
+  // Left lower/upper corner silhouette accents
+  ctx.beginPath();
+  ctx.moveTo(-40 + shift, ARENA_HEIGHT + 10);
+  ctx.lineTo(-40 + shift, ARENA_HEIGHT - 76);
+  ctx.quadraticCurveTo(42 + shift, ARENA_HEIGHT - 44, 130 + shift, ARENA_HEIGHT + 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Right lower corner silhouette accent
+  ctx.beginPath();
+  ctx.moveTo(ARENA_WIDTH + 40 + shift, ARENA_HEIGHT + 10);
+  ctx.lineTo(ARENA_WIDTH + 40 + shift, ARENA_HEIGHT - 76);
+  ctx.quadraticCurveTo(
+    ARENA_WIDTH - 42 + shift,
+    ARENA_HEIGHT - 44,
+    ARENA_WIDTH - 130 + shift,
+    ARENA_HEIGHT + 10,
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle overhanging upper-corner branch / roof beam silhouette
+  if (theme === 'sunset' || theme === 'bamboo') {
+    ctx.beginPath();
+    ctx.moveTo(-30 + shift, -10);
+    ctx.lineTo(148 + shift + sway, -10);
+    ctx.quadraticCurveTo(68 + shift + sway * 0.5, 42, -30 + shift, 74);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(ARENA_WIDTH + 30 + shift, -10);
+    ctx.lineTo(ARENA_WIDTH - 148 + shift - sway, -10);
+    ctx.quadraticCurveTo(
+      ARENA_WIDTH - 68 + shift - sway * 0.5,
+      42,
+      ARENA_WIDTH + 30 + shift,
+      74,
+    );
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Subtle radial edge vignette for dramatic theater contrast
+  const rim = ARENA_RIM_SPECS[theme];
+  const vg = ctx.createRadialGradient(
+    ARENA_WIDTH * 0.5,
+    ARENA_HEIGHT * 0.48,
+    ARENA_WIDTH * 0.34,
+    ARENA_WIDTH * 0.5,
+    ARENA_HEIGHT * 0.5,
+    ARENA_WIDTH * 0.68,
+  );
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, rim.vignetteColor);
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+  ctx.restore();
+}
+
+/**
+ * Draws a crisp directional arena-tinted rim-light highlight along the fighter's silhouette
+ * and etched elemental energy veins along their signature weapon(s). Zero shadowBlur.
+ */
+export function drawFighterDirectionalRim2D(
+  ctx: CanvasRenderingContext2D,
+  pose: WorldPose,
+  style: ElementStyle,
+  arena: ArenaStageId,
+  facing: 1 | -1,
+  isDisarmed: boolean,
+  isAttackGlow: boolean,
+  fighterScale = 1,
+  rootX = pose.pelvis.x,
+  rootY = FLOOR_Y,
+): void {
+  const rim = ARENA_RIM_SPECS[arena];
+  const fSpec = FIGHTER_SPECS[style];
+  const sx = (px: number) => rootX + (px - rootX) * fighterScale;
+  const sy = (py: number) => rootY + (py - rootY) * fighterScale;
+
+  const build = FIGHTER_ANATOMY[style];
+  // Horizontal edge sign pointing toward the primary arena light source
+  const lightDirX =
+    rim.dx !== 0
+      ? rim.dx > 0
+        ? 1
+        : -1
+      : rootX < ARENA_WIDTH * 0.5
+        ? 1
+        : -1;
+  const lightDirY = rim.dy > 0 ? 1 : -1;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Crisp 1.5px directional rim highlight strictly along outer head crown perimeter
+  // (zero internal skeleton or limb wireframe stick lines)
+  ctx.strokeStyle = rim.rimColor;
+  ctx.globalAlpha = rim.rimAlpha * (isAttackGlow ? 0.52 : 0.34);
+  ctx.lineWidth = Math.max(1.25, 1.5 * fighterScale);
+
+  const hx = sx(pose.head.x);
+  const hy = sy(pose.head.y);
+  const hr = (build.headR + 0.8) * fighterScale;
+  ctx.beginPath();
+  ctx.arc(
+    hx + lightDirX * 0.5 * fighterScale,
+    hy + lightDirY * 0.5 * fighterScale,
+    hr,
+    lightDirY > 0 ? Math.PI * 0.16 : Math.PI * 1.16,
+    lightDirY > 0 ? Math.PI * 0.84 : Math.PI * 1.84,
+  );
+  ctx.stroke();
+
+  // Etched glowing elemental energy vein along active weapon(s)
+  if (!isDisarmed) {
+    const drawVein = (
+      base: {x: number; y: number},
+      tip: {x: number; y: number},
+    ) => {
+      const bx = sx(base.x);
+      const by = sy(base.y);
+      const tx = sx(tip.x);
+      const ty = sy(tip.y);
+      const vx = bx + (tx - bx) * 0.24;
+      const vy = by + (ty - by) * 0.24;
+
+      // Wide soft additive vein core
+      ctx.strokeStyle = fSpec.accentPrimary;
+      ctx.globalAlpha = isAttackGlow ? 0.65 : 0.34;
+      ctx.lineWidth = (isAttackGlow ? 4.4 : 2.8) * fighterScale;
+      ctx.beginPath();
+      ctx.moveTo(vx, vy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      // Razor bright inner etched filigree thread
+      ctx.strokeStyle = fSpec.accentSecondary;
+      ctx.globalAlpha = isAttackGlow ? 0.92 : 0.56;
+      ctx.lineWidth = Math.max(1, 1.25 * fighterScale);
+      ctx.beginPath();
+      ctx.moveTo(vx, vy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    };
+
+    drawVein(pose.weaponBase, pose.weaponTip);
+    if (style === 'wind' || style === 'ice') {
+      drawVein(pose.backWeaponBase, pose.backWeaponTip);
+    }
+  }
+
+  void facing;
+  ctx.restore();
+}
+
+/**
+ * Draws a fast, grounded mirrored silhouette & weapon reflection on the polished dojo floor.
+ * Clipped strictly below FLOOR_Y with zero offscreen allocations and zero shadowBlur.
+ */
+export function drawFighterFloorReflection2D(
+  ctx: CanvasRenderingContext2D,
+  pose: WorldPose,
+  style: ElementStyle,
+  arena: ArenaStageId,
+  rootX: number,
+  rootY: number,
+  isDisarmed: boolean,
+  fighterScale = 1,
+): void {
+  const heightAbove = Math.max(0, FLOOR_Y - rootY);
+  if (heightAbove > 180) return;
+
+  const rim = ARENA_RIM_SPECS[arena];
+  const fade = Math.max(0, 1 - heightAbove / 180);
+  const baseAlpha = rim.floorReflectAlpha * fade;
+  if (baseAlpha < 0.02) return;
+
+  const fSpec = FIGHTER_SPECS[style];
+  const rx = (px: number) => rootX + (px - rootX) * fighterScale;
+  // Mirror across FLOOR_Y with slight perspective vertical compression (0.58x)
+  const ry = (py: number) => {
+    const wy = rootY + (py - rootY) * fighterScale;
+    return FLOOR_Y + (FLOOR_Y - wy) * 0.56 + 2;
+  };
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, FLOOR_Y, ARENA_WIDTH, ARENA_HEIGHT - FLOOR_Y);
+  ctx.clip();
+
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#07040b';
+  ctx.globalAlpha = baseAlpha;
+
+  const limb = (
+    a: {x: number; y: number},
+    b: {x: number; y: number},
+    w: number,
+  ) => {
+    ctx.lineWidth = w * fighterScale;
+    ctx.beginPath();
+    ctx.moveTo(rx(a.x), ry(a.y));
+    ctx.lineTo(rx(b.x), ry(b.y));
+    ctx.stroke();
+  };
+
+  const build = FIGHTER_ANATOMY[style];
+  limb(pose.backHip, pose.backKnee, build.thighA * 1.35);
+  limb(pose.backKnee, pose.backFoot, build.shinA * 1.25);
+  limb(pose.frontHip, pose.frontKnee, build.thighA * 1.45);
+  limb(pose.frontKnee, pose.frontFoot, build.shinA * 1.32);
+  limb(pose.pelvis, pose.chest, build.shoulderW * 1.55);
+  limb(pose.frontShoulder, pose.frontElbow, build.upperArmA * 1.3);
+  limb(pose.frontElbow, pose.frontHand, build.forearmA * 1.25);
+
+  // Subtle glowing reflected elemental weapon & eye shimmer on wet/polished floor
+  if (!isDisarmed) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = fSpec.accentPrimary;
+    ctx.globalAlpha = baseAlpha * 0.65;
+    limb(pose.weaponBase, pose.weaponTip, 3.2);
+  }
+  ctx.restore();
+}
+
+/**
+ * Upgraded Eclipse Raid Titan visual pass: glowing cracked obsidian armor fissures
+ * and faceted hexagonal crystalline energy shield.
+ */
+export function drawRaidTitanCrackedArmor2D(
+  ctx: CanvasRenderingContext2D,
+  pose: WorldPose,
+  f: Fighter,
+  raid: NonNullable<GameState['raid']>,
+  elapsed: number,
+): void {
+  const rSpec = RAID_BOSS_SPECS[raid.bossId];
+  const scale = f.scale ?? 1.35;
+  const sx = (px: number) => f.x + (px - f.x) * scale;
+  const sy = (py: number) => f.y + (py - f.y) * scale;
+  const phaseBoost = 0.55 + (raid.phase - 1) * 0.22;
+  const pulse = 0.72 + Math.sin(elapsed * (raid.staggerTimer > 0 ? 18 : 4.5)) * 0.28;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const px = sx(pose.pelvis.x);
+  const py = sy(pose.pelvis.y);
+  const cx = sx(pose.chest.x);
+  const cy = sy(pose.chest.y);
+  const mx = (px + cx) * 0.5;
+  const my = (py + cy) * 0.5;
+
+  // Heavy obsidian shoulder monolith plates anchoring each Titan's breathing stance
+  ctx.save();
+  ctx.fillStyle = '#07040a';
+  ctx.strokeStyle = rSpec.accentPrimary;
+  ctx.lineWidth = 1.6;
+  const breatheY = Math.sin(elapsed * 2.2) * 2.6 * scale;
+  for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+    const shx = sx(sh.x);
+    const shy = sy(sh.y) + breatheY;
+    ctx.beginPath();
+    ctx.moveTo(shx - 16 * scale, shy + 4 * scale);
+    ctx.lineTo(shx - 8 * scale, shy - 17 * scale);
+    ctx.lineTo(shx + 11 * scale, shy - 13 * scale);
+    ctx.lineTo(shx + 18 * scale, shy + 5 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 0.55 * pulse;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  // Jagged glowing armor fissure veins across the Titan's chest, shoulders & forearms
+  ctx.strokeStyle = raid.staggerTimer > 0 ? '#ffffff' : rSpec.accentPrimary;
+  ctx.globalAlpha = Math.min(0.95, 0.58 * phaseBoost * pulse);
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12 * scale, cy + 3 * scale);
+  ctx.lineTo(mx + 5 * scale, my - 5 * scale);
+  ctx.lineTo(mx - 7 * scale, my + 9 * scale);
+  ctx.lineTo(px + 2 * scale, py - 4 * scale);
+  ctx.moveTo(mx + 5 * scale, my - 5 * scale);
+  ctx.lineTo(sx(pose.frontShoulder.x), sy(pose.frontShoulder.y) + breatheY);
+  ctx.lineTo(sx(pose.frontElbow.x), sy(pose.frontElbow.y));
+  ctx.moveTo(cx - 12 * scale, cy + 3 * scale);
+  ctx.lineTo(sx(pose.backShoulder.x), sy(pose.backShoulder.y) + breatheY);
+  ctx.stroke();
+
+  // Inner molten/electric core thread
+  ctx.strokeStyle = rSpec.accentSecondary;
+  ctx.globalAlpha = Math.min(1, 0.88 * pulse);
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Glowing Titan core rune diamond on chest
+  ctx.fillStyle = rSpec.accentSecondary;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 9.5 * scale);
+  ctx.lineTo(cx + 7 * scale, cy);
+  ctx.lineTo(cx, cy + 9.5 * scale);
+  ctx.lineTo(cx - 7 * scale, cy);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+export function drawCrystallineRaidShield2D(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  raid: NonNullable<GameState['raid']>,
+  elapsed: number,
+): void {
+  const rSpec = RAID_BOSS_SPECS[raid.bossId];
+  const ratio = Math.max(0.08, raid.shield / Math.max(1, raid.maxShield));
+  const sc = f.scale ?? 1.35;
+  const rx = 64 * sc;
+  const ry = 94 * sc;
+  const cy = f.y - ry * 0.92;
+  const lowShield = ratio < 0.3;
+  const pulse = 0.5 + 0.5 * Math.sin(elapsed * (lowShield ? 16 : 6.2));
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Faceted hexagonal crystalline shell
+  const sides = 8;
+  const rot = elapsed * 0.38;
+  ctx.strokeStyle = lowShield ? '#fb7185' : rSpec.accentSecondary;
+  ctx.globalAlpha = 0.22 + ratio * 0.28 + pulse * 0.12;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  for (let i = 0; i <= sides; i++) {
+    const a = rot + (i / sides) * Math.PI * 2;
+    const vx = f.x + Math.cos(a) * rx;
+    const vy = cy + Math.sin(a) * ry;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // Translucent crystalline radial fill
+  const sg = ctx.createRadialGradient(f.x, cy, rx * 0.2, f.x, cy, ry);
+  sg.addColorStop(0, 'rgba(0,0,0,0)');
+  sg.addColorStop(0.75, 'rgba(0,0,0,0)');
+  sg.addColorStop(1, lowShield ? 'rgba(244,63,94,0.22)' : `${rSpec.accentPrimary}33`);
+  ctx.fillStyle = sg;
+  ctx.fill();
+
+  // Bold shield HP progress arc
+  ctx.strokeStyle = lowShield ? '#f43f5e' : rSpec.accentPrimary;
+  ctx.globalAlpha = 0.45 + 0.25 * pulse;
+  ctx.lineWidth = 4.0;
+  ctx.beginPath();
+  ctx.ellipse(
+    f.x,
+    cy,
+    rx * 1.06,
+    ry * 1.06,
+    0,
+    -Math.PI * 0.5,
+    -Math.PI * 0.5 + Math.PI * 2 * ratio,
+  );
+  ctx.stroke();
+
+  // Counter-rotating dashed lattice inner ring
+  ctx.strokeStyle = rSpec.accentSecondary;
+  ctx.globalAlpha = 0.26 + 0.14 * (1 - pulse);
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([12, 9]);
+  ctx.lineDashOffset = -elapsed * 46;
+  ctx.beginPath();
+  ctx.ellipse(f.x, cy, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/**
+ * High-contrast black-and-white / inverted ink-flash impact frames + elemental
+ * color-grade pulse for Slow-Mo KO Finishers, Elemental Surges, and Surge Clashes.
+ */
+export function drawCinematicKOAndSurgeFlash2D(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  // 1. Slow-Mo KO Finisher inverted ink-flash frames (first 160ms of KO blow)
+  const kc: KOFinisherCamState | null = state.koFinisherCam;
+  if (kc && kc.flashTimer > 0) {
+    const f = kc.flashTimer / 0.18;
+    ctx.save();
+    if (f > 0.68) {
+      // Razor high-contrast inverted impact frame
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    } else if (f > 0.36) {
+      // Stark crimson/elemental ink-flash frame
+      ctx.fillStyle = kc.accent;
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    }
+    ctx.restore();
+  }
+
+  // 2. Super-Freeze opening ink-flash & elemental color-grade vignette
+  if (state.superFreeze) {
+    const sf = state.superFreeze;
+    const fSpec = FIGHTER_SPECS[sf.style];
+    ctx.save();
+    if (sf.elapsed < 0.065) {
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    } else if (sf.elapsed < 0.16) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = fSpec.accentPrimary;
+      ctx.globalAlpha = (1 - (sf.elapsed - 0.065) / 0.095) * 0.24;
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    }
+    ctx.restore();
+  }
+
+  // 3. Ult-vs-Ult Surge Clash energetic edge pulse & clash tap flash
+  if (state.surgeClash && !state.surgeClash.resolved) {
+    const sc = state.surgeClash;
+    ctx.save();
+    if (sc.pulseTimer > 0.08) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = Math.min(0.22, sc.pulseTimer * 1.1);
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Dramatic vertical elemental magic energy pillar & ground-impact shockwave
+ * rendered during Elemental Surges, Super-Freeze, and peak Signature Combo Skills.
+ * Uses pure additive gradients & crisp strokes (zero ctx.shadowBlur).
+ */
+export function drawMagicEnergyPillar2D(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  elapsed: number,
+): void {
+  const drawBeam = (
+    x: number,
+    floorY: number,
+    primary: string,
+    secondary: string,
+    intensity: number,
+    widthScale = 1,
+  ) => {
+    if (intensity <= 0.02) return;
+    const beamHalfW = (54 + Math.sin(elapsed * 34) * 8) * widthScale;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Outer elemental aura column
+    const outerGrad = ctx.createLinearGradient(x - beamHalfW * 2.1, 0, x + beamHalfW * 2.1, 0);
+    outerGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    outerGrad.addColorStop(0.28, primary);
+    outerGrad.addColorStop(0.5, secondary);
+    outerGrad.addColorStop(0.72, primary);
+    outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = intensity * 0.42;
+    ctx.fillStyle = outerGrad;
+    ctx.fillRect(x - beamHalfW * 2.1, -40, beamHalfW * 4.2, floorY + 52);
+
+    // White-hot inner core beam
+    const coreHalfW = beamHalfW * 0.44;
+    const coreGrad = ctx.createLinearGradient(x - coreHalfW, 0, x + coreHalfW, 0);
+    coreGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    coreGrad.addColorStop(0.35, secondary);
+    coreGrad.addColorStop(0.5, '#ffffff');
+    coreGrad.addColorStop(0.65, secondary);
+    coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = intensity * 0.85;
+    ctx.fillStyle = coreGrad;
+    ctx.fillRect(x - coreHalfW, -40, coreHalfW * 2, floorY + 46);
+
+    // Jagged inner lightning filament coursing vertically through the pillar
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.globalAlpha = intensity * 0.88;
+    ctx.beginPath();
+    const segs = 9;
+    for (let i = 0; i <= segs; i++) {
+      const sy = -20 + (i / segs) * (floorY + 24);
+      const jitter =
+        i === 0 || i === segs
+          ? 0
+          : Math.sin(elapsed * 42 + i * 2.9 + x * 0.05) * (beamHalfW * 0.48);
+      if (i === 0) ctx.moveTo(x + jitter, sy);
+      else ctx.lineTo(x + jitter, sy);
+    }
+    ctx.stroke();
+
+    // Ground impact radial burst & expanding shockwave dome
+    const burstR = (88 + (1 - intensity) * 48) * widthScale;
+    const burstGrad = ctx.createRadialGradient(x, floorY - 6, 4, x, floorY - 6, burstR);
+    burstGrad.addColorStop(0, '#ffffff');
+    burstGrad.addColorStop(0.32, secondary);
+    burstGrad.addColorStop(0.68, primary);
+    burstGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = intensity * 0.72;
+    ctx.fillStyle = burstGrad;
+    ctx.beginPath();
+    ctx.arc(x, floorY - 6, burstR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp horizontal shockwave ellipse ring on the arena floor
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3 * intensity;
+    ctx.globalAlpha = intensity * 0.75;
+    ctx.beginPath();
+    ctx.ellipse(x, floorY, burstR * 1.18, 16 * widthScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  // Super-Freeze dramatic beam erupting around the casting fighter
+  if (state.superFreeze) {
+    const sf = state.superFreeze;
+    const caster = sf.actorId === 'p1' ? state.p1 : state.p2;
+    const spec = FIGHTER_SPECS[sf.style];
+    const progress = sf.elapsed / Math.max(0.01, sf.duration);
+    const intensity = Math.sin(Math.min(1, progress) * Math.PI) * 0.95;
+    drawBeam(caster.x, FLOOR_Y, spec.accentPrimary, spec.accentSecondary, intensity, 1.25);
+  }
+
+  // Active Elemental Surge or peak Signature Skill pillars
+  for (const f of [state.p1, state.p2]) {
+    const spec = FIGHTER_SPECS[f.style];
+    if (f.action === 'surge') {
+      const p = f.actionTime / Math.max(0.01, f.actionDuration);
+      if (p > 0.14 && p < 0.72) {
+        const bell = Math.sin(((p - 0.14) / 0.58) * Math.PI);
+        drawBeam(
+          f.x + f.facing * 24,
+          FLOOR_Y,
+          spec.accentPrimary,
+          spec.accentSecondary,
+          bell * 0.72,
+          0.95,
+        );
+      }
+    } else if (f.activeSkillSlot === 3) {
+      const p = f.actionTime / Math.max(0.01, f.actionDuration);
+      if (p > 0.22 && p < 0.54) {
+        const bell = Math.sin(((p - 0.22) / 0.32) * Math.PI);
+        drawBeam(
+          f.x + f.facing * 42,
+          FLOOR_Y,
+          spec.accentPrimary,
+          spec.accentSecondary,
+          bell * 0.45,
+          0.62,
+        );
+      }
+    }
+  }
+}
+

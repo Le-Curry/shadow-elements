@@ -12,6 +12,7 @@ import {ModeSelectScreen} from './components/ModeSelectScreen';
 import {SettingsTabId} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
 import {TournamentBracketScreen} from './components/TournamentBracketScreen';
+import {useDevUnlockAll} from './game/devMode';
 import {
   loadTouchLayoutConfig,
   loadTouchUiPreference,
@@ -222,6 +223,8 @@ export default function App() {
     useState<PlayableElementStyle>('water');
   const [arcadeRun, setArcadeRun] = useState<ArcadeRunState | null>(null);
   const [stats, setStats] = useState<PlayerStats>(() => loadStats());
+  const [devUnlockAll] = useDevUnlockAll();
+  const effectiveVoidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
   const [keybinds, setKeybinds] = useState<KeybindConfig>(() => loadKeybinds());
   const [sfxVolume, setSfxVolume] = useState<number>(() => sound.getVolume());
   const [musicVolume, setMusicVolume] = useState<number>(() =>
@@ -383,10 +386,31 @@ export default function App() {
     setShowFpsCounter(enabled);
   }, []);
 
+  // Cleanly fall back active loadout selections if Dev Mode is turned OFF without Arcade clear
+  useEffect(() => {
+    if (effectiveVoidUnlocked) return;
+    if (matchMode !== 'training') {
+      setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
+    }
+    setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
+    setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
+    setArenaSelection((prev) => (prev === 'void_eclipse' ? 'sunset' : prev));
+    setP1Crew((prev) =>
+      prev.includes('void')
+        ? prev.map((s) => (s === 'void' ? 'fire' : s))
+        : prev,
+    );
+    setP2Crew((prev) =>
+      prev.includes('void')
+        ? prev.map((s) => (s === 'void' ? 'earth' : s))
+        : prev,
+    );
+  }, [effectiveVoidUnlocked, matchMode]);
+
   const handleSelectModeFromTitle = useCallback(
     (mode: MatchMode) => {
       sound.unlock();
-      if (mode !== 'training' && stats.arcadeClears.length === 0) {
+      if (mode !== 'training' && !effectiveVoidUnlocked) {
         setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
         setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
         setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
@@ -395,7 +419,7 @@ export default function App() {
       setMatchMode(mode);
       setScreen('select');
     },
-    [stats.arcadeClears.length],
+    [effectiveVoidUnlocked],
   );
 
   const handleRecordMatchStats = useCallback((deltas: PendingStatDeltas) => {
@@ -445,17 +469,17 @@ export default function App() {
   const handleOpenPlayerTournamentSetup = useCallback(() => {
     sound.unlock();
     setActiveTournamentMatchId(null);
-    if (stats.arcadeClears.length === 0) {
+    if (!effectiveVoidUnlocked) {
       setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
     }
     setMatchMode('versus');
     setTournamentSetupActive(true);
     setScreen('select');
-  }, [stats.arcadeClears.length]);
+  }, [effectiveVoidUnlocked]);
 
   const handleGeneratePlayerTournament = useCallback(() => {
     sound.unlock();
-    const voidUnlocked = stats.arcadeClears.length > 0;
+    const voidUnlocked = effectiveVoidUnlocked;
     const resolvedStyle: PlayableElementStyle =
       playerStyle === 'void' && !voidUnlocked ? 'fire' : playerStyle;
     if (resolvedStyle !== playerStyle) {
@@ -478,10 +502,10 @@ export default function App() {
     setScreen('tournament');
   }, [
     aiDifficultyLevel,
+    effectiveVoidUnlocked,
     p1Perks,
     playerEnchantment,
     playerStyle,
-    stats.arcadeClears.length,
     tournamentRoundFormat,
   ]);
 
@@ -766,7 +790,7 @@ export default function App() {
 
   const handleStartMatch = () => {
     sound.unlock();
-    const voidUnlocked = stats.arcadeClears.length > 0;
+    const voidUnlocked = effectiveVoidUnlocked;
     const resolvedPlayerStyle: PlayableElementStyle =
       matchMode !== 'training' && playerStyle === 'void' && !voidUnlocked
         ? 'fire'
@@ -841,7 +865,7 @@ export default function App() {
 
   const handleRandomizeSpectatorRematch = useCallback(() => {
     sound.unlock();
-    const voidUnlocked = stats.arcadeClears.length > 0;
+    const voidUnlocked = effectiveVoidUnlocked;
     const nextP1 = pickRandomStyle(voidUnlocked);
     const pool = (voidUnlocked ? PLAYABLE_STYLES : ELEMENTAL_MASTER_STYLES).filter(
       (s) => s !== nextP1,
@@ -860,7 +884,7 @@ export default function App() {
       setActiveArena(pickRandomArena(voidUnlocked));
     }
     setSpectatorMatchKey((k) => k + 1);
-  }, [arenaSelection, stats.arcadeClears.length]);
+  }, [arenaSelection, effectiveVoidUnlocked]);
 
   const handleExitToSelect = useCallback(() => {
     if (matchMode === 'versus' || matchMode === 'survival') {
@@ -1126,7 +1150,7 @@ export default function App() {
       <TournamentBracketScreen
         tournament={shownTournament}
         arenaSelection={arenaSelection}
-        voidUnlocked={stats.arcadeClears.length > 0}
+        voidUnlocked={effectiveVoidUnlocked}
         onBack={() => setScreen('modes')}
         onExitToMenu={() => setScreen('modes')}
         onShuffle={
@@ -1414,7 +1438,7 @@ export default function App() {
         }}
         onBack={() => setScreen('title')}
         arenaSelection={arenaSelection}
-        voidUnlocked={stats.arcadeClears.length > 0}
+        voidUnlocked={effectiveVoidUnlocked}
       />
     );
   }

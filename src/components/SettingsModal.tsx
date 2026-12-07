@@ -1,8 +1,9 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   BookOpen,
   Bot,
+  Code2,
   Film,
   Flame,
   Gamepad2,
@@ -11,11 +12,29 @@ import {
   Music,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
+  Swords,
   Trophy,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  getOverheadTagMode,
+  setOverheadTagMode,
+  type OverheadTagMode,
+} from '../game/controllerTags';
+import {useDevUnlockAll} from '../game/devMode';
+import {
+  buildGraphicsPreset,
+  type DprScaleOption,
+  getActiveGraphicsSettings,
+  type GraphicsQualityPreset,
+  type GraphicsSettings,
+  isDesktopGraphicsDevice,
+  type ParticleDensityOption,
+  saveGraphicsSettings,
+} from '../game/graphicsSettings';
 import {
   formatKeyCode,
   getProfileConflicts,
@@ -38,6 +57,7 @@ import {
 import {TrialProgressMap} from '../game/trials';
 import {MasteryAndBountiesState} from '../game/mastery';
 import {BattleRecordsContent} from './BattleRecordsModal';
+import {FightersStatsTab} from './FightersStatsTab';
 import {MatchReplaysContent} from './MatchReplaysContent';
 import {MovelistContent} from './MovelistModal';
 import {
@@ -51,6 +71,7 @@ import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 export type SettingsTabId =
   | 'general'
   | 'controls'
+  | 'fighters'
   | 'movelist'
   | 'replays'
   | 'records';
@@ -110,6 +131,12 @@ const SETTINGS_TABS: Array<{
     label: 'Controls & Keybinds',
     subtitle: 'Click any action row and press a key to rebind for 1P or 2P',
     icon: Keyboard,
+  },
+  {
+    id: 'fighters',
+    label: 'Fighters & Stats',
+    subtitle: 'Live silhouette showcase, exact combat stats, mastery XP & signature kits',
+    icon: Swords,
   },
   {
     id: 'movelist',
@@ -261,6 +288,96 @@ export function SettingsModal({
     null,
   );
   const [movelistSplitView, setMovelistSplitView] = useState(false);
+  const [movelistOverrideTab, setMovelistOverrideTab] = useState<
+    MovelistTabId | undefined
+  >(undefined);
+  const [graphics, setGraphics] = useState<GraphicsSettings>(() =>
+    getActiveGraphicsSettings(),
+  );
+  const [overheadTagMode, setOverheadTagModeState] = useState<OverheadTagMode>(() =>
+    getOverheadTagMode(),
+  );
+  const [devUnlockAll, setDevUnlockAll] = useDevUnlockAll();
+  const [devToast, setDevToast] = useState<string | null>(null);
+  const devTapCountRef = useRef(0);
+  const devTapTimerRef = useRef<number | null>(null);
+  const devToastTimerRef = useRef<number | null>(null);
+
+  const showDevToast = (msg: string) => {
+    setDevToast(msg);
+    if (devToastTimerRef.current !== null) {
+      window.clearTimeout(devToastTimerRef.current);
+    }
+    devToastTimerRef.current = window.setTimeout(() => {
+      setDevToast(null);
+      devToastTimerRef.current = null;
+    }, 2400);
+  };
+
+  const handleToggleDevUnlock = (next: boolean) => {
+    sound.unlock();
+    setDevUnlockAll(next);
+    showDevToast(
+      next ? 'Dev Mode: All Content Unlocked' : 'Dev Mode: Disabled',
+    );
+  };
+
+  const handleBrandSecretTap = () => {
+    devTapCountRef.current += 1;
+    if (devTapTimerRef.current !== null) {
+      window.clearTimeout(devTapTimerRef.current);
+    }
+    if (devTapCountRef.current >= 5) {
+      devTapCountRef.current = 0;
+      devTapTimerRef.current = null;
+      handleToggleDevUnlock(!devUnlockAll);
+      return;
+    }
+    devTapTimerRef.current = window.setTimeout(() => {
+      devTapCountRef.current = 0;
+      devTapTimerRef.current = null;
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (devTapTimerRef.current !== null) {
+        window.clearTimeout(devTapTimerRef.current);
+      }
+      if (devToastTimerRef.current !== null) {
+        window.clearTimeout(devToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectOverheadTagMode = (next: OverheadTagMode) => {
+    setOverheadTagModeState(next);
+    setOverheadTagMode(next);
+  };
+  const isDesktopGfx = useMemo(() => isDesktopGraphicsDevice(), []);
+
+  const applyGraphics = (next: GraphicsSettings) => {
+    setGraphics(next);
+    saveGraphicsSettings(next);
+  };
+
+  const selectGraphicsPreset = (preset: GraphicsQualityPreset) => {
+    sound.unlock();
+    if (preset === 'custom') {
+      applyGraphics({...graphics, preset: 'custom'});
+      return;
+    }
+    applyGraphics(buildGraphicsPreset(preset, isDesktopGfx));
+  };
+
+  const patchCustomGraphics = (patch: Partial<GraphicsSettings>) => {
+    sound.unlock();
+    applyGraphics({
+      ...graphics,
+      ...patch,
+      preset: 'custom',
+    });
+  };
 
   const conflictsByProfile = useMemo(
     () => ({
@@ -278,7 +395,9 @@ export function SettingsModal({
 
   const isTouchUi = useTouchControlUi(touchUiMode);
   const isControlsTab = activeTab === 'controls';
+  const isFightersTab = activeTab === 'fighters';
   const isMovelistTab = activeTab === 'movelist';
+  const isLockedTwoPaneTab = isMovelistTab || isFightersTab;
   const showKeyboardRebinds = !isTouchUi;
   const activeConflicts = conflictsByProfile[activeProfile];
   const activeTabMeta =
@@ -357,9 +476,11 @@ export function SettingsModal({
     ? mode === 'local_pvp' && movelistSplitView
       ? 'max-w-[1320px]'
       : 'max-w-5xl'
-    : activeTab === 'replays'
-      ? 'max-w-3xl'
-      : 'max-w-2xl';
+    : isFightersTab
+      ? 'max-w-5xl'
+      : activeTab === 'replays'
+        ? 'max-w-3xl'
+        : 'max-w-2xl';
 
   return (
     <div
@@ -377,7 +498,7 @@ export function SettingsModal({
             ? 'desktop-split-shell'
             : ''
         } relative w-full ${dialogWidthClass} modal-dvh ${
-          isMovelistTab ? 'h-[92dvh]' : ''
+          isLockedTwoPaneTab ? 'h-[92dvh]' : ''
         } flex flex-col bg-[#120b0f]/97 border border-amber-200/25 rounded-2xl shadow-2xl overflow-hidden transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -386,9 +507,21 @@ export function SettingsModal({
         {/* Header */}
         <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="modal-eyebrow flex items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <span>Shadow Elements</span>
+            <div className="modal-eyebrow flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
+              <button
+                type="button"
+                onClick={handleBrandSecretTap}
+                className="inline-flex items-center gap-2 uppercase tracking-[0.2em] text-left cursor-pointer select-none hover:text-amber-200 transition-colors"
+                title="Shadow Elements"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>Shadow Elements</span>
+              </button>
+              {devUnlockAll && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 text-[9.5px] font-extrabold tracking-wider uppercase text-amber-200 whitespace-nowrap">
+                  DEV UNLOCK ACTIVE
+                </span>
+              )}
             </div>
             <h2
               id="settings-modal-title" className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50 text-balance"
@@ -408,6 +541,17 @@ export function SettingsModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Subtle confirmation toast for Dev Mode toggle / 5-tap gesture */}
+        {devToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full border border-amber-300/65 bg-[#1a110b] text-amber-100 text-[11px] font-bold tracking-wider uppercase shadow-lg whitespace-nowrap"
+          >
+            {devToast}
+          </div>
+        )}
 
         {/* 5 Unified Top Tabs (Horizontally scrollable on narrow screens) */}
         <div
@@ -453,7 +597,7 @@ export function SettingsModal({
         {/* Scrollable Tab Body */}
         <div
           className={
-            isMovelistTab
+            isLockedTwoPaneTab
               ? 'settings-tab-body-movelist flex-1 min-h-0 flex flex-col overflow-hidden px-3 sm:px-6 py-3 sm:py-4'
               : 'settings-tab-body flex-1 min-h-0 dojo-scroll-y px-4 sm:px-6 py-4 pb-8 space-y-4'
           }
@@ -702,6 +846,324 @@ export function SettingsModal({
                         }`}
                       >
                         {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Overhead Fighter Tags Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>Overhead Fighter Tags</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    {overheadTagMode === 'always'
+                      ? 'Shows crisp P1 / P2 / CPU / BOSS / DUMMY pointers above each fighter throughout the match (auto-hides during Super-Freeze, KO Finishers & Victory Poses).'
+                      : overheadTagMode === 'round_start'
+                        ? 'Displays overhead controller tags at the start of each round for 3 seconds, then fades cleanly out.'
+                        : 'Hidden on the arena canvas. Top health-bar controller badges remain visible.'}
+                  </p>
+                </div>
+
+                <div
+                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Overhead Fighter Tags"
+                >
+                  {(
+                    [
+                      {id: 'always', label: 'Always'},
+                      {id: 'round_start', label: 'Round Start (3s)'},
+                      {id: 'off', label: 'OFF'},
+                    ] as Array<{id: OverheadTagMode; label: string}>
+                  ).map((opt) => {
+                    const active = overheadTagMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          sound.unlock();
+                          handleSelectOverheadTagMode(opt.id);
+                        }}
+                        className={`min-h-[44px] px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-gradient-to-r from-amber-300 to-orange-400 text-[#0b0709] shadow-sm'
+                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Graphics Quality Section (Low / Medium / High / Custom) */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                      <Sparkles className="w-4 h-4 text-amber-300" />
+                      <span>Graphics Quality</span>
+                    </h3>
+                    <p className="text-xs text-amber-100/65 mt-0.5">
+                      {graphics.preset === 'low'
+                        ? 'Low: 1.0x DPR, 30% particles, all extra visual layers OFF for maximum battery life & 60 FPS on older phones.'
+                        : graphics.preset === 'medium'
+                          ? 'Medium: 1.25x DPR, 65% particles, rim lighting, parallax & weapon smears ON (balanced mobile default).'
+                          : graphics.preset === 'high'
+                            ? `High: ${isDesktopGfx ? '2.0x' : '1.5x'} DPR, 100% particles, all layered 2D lighting, reflections & impact flashes ON.`
+                            : 'Custom: Fine-tune resolution scale, particle density, and individual 2D visual layers live.'}
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md border border-amber-300/30 bg-amber-400/10 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    {graphics.dprScale}x · {Math.round(graphics.particleDensity * 100)}% FX
+                  </span>
+                </div>
+
+                {/* Preset Selector Pills */}
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Graphics Quality Preset"
+                >
+                  {(
+                    [
+                      {id: 'low', label: 'Low'},
+                      {id: 'medium', label: 'Medium'},
+                      {id: 'high', label: 'High'},
+                      {id: 'custom', label: 'Custom'},
+                    ] as const
+                  ).map((opt) => {
+                    const active = graphics.preset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => selectGraphicsPreset(opt.id)}
+                        className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] shadow-sm'
+                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Expandable Custom Controls */}
+                {graphics.preset === 'custom' && (
+                  <div className="pt-2 border-t border-amber-100/12 space-y-3">
+                    {/* 1. Resolution Scale (DPR) */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold uppercase tracking-wider text-amber-100/85">
+                          Resolution Scale (DPR)
+                        </span>
+                        <span className="text-amber-200/70 font-mono text-[11px]">
+                          {graphics.dprScale.toFixed(
+                            graphics.dprScale === 1.25 ? 2 : 1,
+                          )}
+                          x
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/10">
+                        {(
+                          [
+                            {val: 1, label: '1.0x', sub: 'Performance'},
+                            {val: 1.25, label: '1.25x', sub: 'Balanced'},
+                            {val: 1.5, label: '1.5x', sub: 'Sharp'},
+                            ...(isDesktopGfx
+                              ? [{val: 2 as DprScaleOption, label: '2.0x', sub: 'Ultra'}]
+                              : []),
+                          ] as Array<{val: DprScaleOption; label: string; sub: string}>
+                        ).map((opt) => {
+                          const active = graphics.dprScale === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() =>
+                                patchCustomGraphics({dprScale: opt.val})
+                              }
+                              className={`min-h-[38px] px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-amber-400 text-[#0b0709]'
+                                  : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                              }`}
+                            >
+                              {opt.label}{' '}
+                              <span className="opacity-75 font-semibold normal-case">
+                                ({opt.sub})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 2. Particle Density */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold uppercase tracking-wider text-amber-100/85">
+                          Particle Density
+                        </span>
+                        <span className="text-amber-200/70 font-mono text-[11px]">
+                          {Math.round(graphics.particleDensity * 100)}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/10">
+                        {(
+                          [
+                            {val: 0.3, label: 'Low (30%)'},
+                            {val: 0.65, label: 'Medium (65%)'},
+                            {val: 1, label: 'High (100%)'},
+                          ] as Array<{val: ParticleDensityOption; label: string}>
+                        ).map((opt) => {
+                          const active = graphics.particleDensity === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() =>
+                                patchCustomGraphics({particleDensity: opt.val})
+                              }
+                              className={`min-h-[36px] px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-amber-400 text-[#0b0709]'
+                                  : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 3–5. Visual Layer Toggles */}
+                    <div className="space-y-2">
+                      {(
+                        [
+                          {
+                            key: 'rimLighting',
+                            title: 'Rim Lighting & Floor Reflections',
+                            desc: 'Directional arena rim highlights, weapon energy veins & glossy dojo floor reflections.',
+                            value: graphics.rimLighting,
+                          },
+                          {
+                            key: 'parallaxWeather',
+                            title: 'Parallax Scenery & Weather',
+                            desc: 'Multi-layer background parallax, drifting embers/leaves/rain & dynamic light shafts.',
+                            value: graphics.parallaxWeather,
+                          },
+                          {
+                            key: 'smearsFlashes',
+                            title: 'Weapon Smears & Impact Flashes',
+                            desc: 'Tapered slash ribbons, shockwave rings & Slow-Mo KO ink-flash impact frames.',
+                            value: graphics.smearsFlashes,
+                          },
+                        ] as const
+                      ).map((row) => (
+                        <div
+                          key={row.key}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                              {row.title}
+                            </div>
+                            <div className="text-[11px] text-amber-100/60 leading-snug">
+                              {row.desc}
+                            </div>
+                          </div>
+                          <div className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12">
+                            {([false, true] as const).map((flag) => {
+                              const active = row.value === flag;
+                              return (
+                                <button
+                                  key={String(flag)}
+                                  type="button"
+                                  onClick={() =>
+                                    patchCustomGraphics({[row.key]: flag})
+                                  }
+                                  className={`min-w-[44px] min-h-[32px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                                    active
+                                      ? flag
+                                        ? 'bg-emerald-400 text-[#0b0709]'
+                                        : 'bg-rose-400/85 text-[#0b0709]'
+                                      : 'text-amber-100/65 hover:text-amber-50'
+                                  }`}
+                                >
+                                  {flag ? 'ON' : 'OFF'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Developer Options (Non-Destructive Unlock Everything) */}
+              <section className="rounded-xl border border-amber-300/22 bg-black/45 p-4 sm:p-5 space-y-3">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div className="min-w-0">
+                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                      <Code2 className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>Developer Options</span>
+                    </h3>
+                    <p className="text-xs text-amber-100/65 mt-0.5">
+                      {devUnlockAll
+                        ? 'Unlock Everything (Dev Mode) is ON — Kage, Void Eclipse arena, all headgear, trails, Raid boss weapons & Grandmaster prestige are unlocked without altering real save data.'
+                        : 'Unlock Everything (Dev Mode) — temporarily unlocks all fighters, cosmetics, trails, Raid weapons & Grandmaster rank without overwriting real progression.'}
+                    </p>
+                  </div>
+                  {devUnlockAll && (
+                    <span className="px-2 py-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 whitespace-nowrap shrink-0">
+                      DEV UNLOCK ACTIVE
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Unlock Everything (Dev Mode)"
+                >
+                  {[
+                    {id: false, label: 'OFF'},
+                    {id: true, label: 'ON'},
+                  ].map((opt) => {
+                    const active = devUnlockAll === opt.id;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleToggleDevUnlock(opt.id)}
+                        className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? opt.id
+                              ? 'bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] shadow-sm'
+                              : 'bg-white/14 text-amber-50 border border-amber-100/25'
+                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                        }`}
+                      >
+                        Unlock Everything: {opt.label}
                       </button>
                     );
                   })}
@@ -1118,12 +1580,25 @@ export function SettingsModal({
             </>
           )}
 
+          {activeTab === 'fighters' && (
+            <FightersStatsTab
+              initialStyle={p1Style}
+              stats={stats}
+              masteryState={masteryState}
+              onViewMovelist={(style) => {
+                setMovelistOverrideTab(style);
+                setActiveTab('movelist');
+              }}
+            />
+          )}
+
           {activeTab === 'movelist' && (
             <MovelistContent
+              key={movelistOverrideTab ?? 'default'}
               mode={mode}
               p1Style={p1Style}
               p2Style={p2Style}
-              initialTab={initialMovelistTab ?? p1Style}
+              initialTab={movelistOverrideTab ?? initialMovelistTab ?? p1Style}
               keybinds={keybinds}
               touchUiMode={touchUiMode}
               onSplitViewChange={setMovelistSplitView}

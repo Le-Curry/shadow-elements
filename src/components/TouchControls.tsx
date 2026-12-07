@@ -627,105 +627,127 @@ export function TouchControls({
         paddingRight: `max(${edgePadRem}, env(safe-area-inset-right))`,
       }}
     >
-      {/* Left Thumb Zone: 8-Way Virtual D-Pad */}
+      {/* Left Thumb Zone: Translucent Circular Analog Pad with Amber Thumb Puck */}
       <div className="pointer-events-auto touch-none select-none flex flex-col items-center gap-1">
         <div
           ref={dpadRef}
           onMouseDown={handleDpadMouseDown}
-          role="application" aria-label="8-way movement pad"
+          role="application"
+          aria-label="8-way movement pad"
           style={{width: metrics.dpad, height: metrics.dpad}}
-          className="relative rounded-full bg-[#0e1118]/86 border border-amber-200/25 shadow-[0_8px_28px_rgba(0,0,0,0.65)] flex items-center justify-center touch-none select-none cursor-pointer"
+          className="relative rounded-full bg-[#0e1d24]/56 border-2 border-[#05080a]/85 shadow-[0_6px_22px_rgba(0,0,0,0.48)] flex items-center justify-center touch-none select-none cursor-pointer"
         >
-          {/* Crosshair guide lines */}
-          <span className="pointer-events-none absolute inset-x-5 h-px bg-amber-200/12" />
-          <span className="pointer-events-none absolute inset-y-5 w-px bg-amber-200/12" />
-          <span className="pointer-events-none absolute inset-4 rounded-full border border-amber-100/10" />
-
-          {/* Diagonal markers */}
+          {/* Subtle inner guide ring & dark center socket */}
+          <span className="pointer-events-none absolute inset-1.5 rounded-full border border-white/12" />
           <span
-            className={`pointer-events-none absolute top-4 left-4 w-1.5 h-1.5 rotate-45 transition-colors ${
-              dpadVisual.up && dpadVisual.left
-                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                : 'bg-amber-100/20'
-            }`}
-          />
-          <span
-            className={`pointer-events-none absolute top-4 right-4 w-1.5 h-1.5 rotate-45 transition-colors ${
-              dpadVisual.up && dpadVisual.right
-                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                : 'bg-amber-100/20'
-            }`}
-          />
-          <span
-            className={`pointer-events-none absolute bottom-4 left-4 w-1.5 h-1.5 rotate-45 transition-colors ${
-              dpadVisual.down && dpadVisual.left
-                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                : 'bg-amber-100/20'
-            }`}
-          />
-          <span
-            className={`pointer-events-none absolute bottom-4 right-4 w-1.5 h-1.5 rotate-45 transition-colors ${
-              dpadVisual.down && dpadVisual.right
-                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                : 'bg-amber-100/20'
-            }`}
+            className="pointer-events-none absolute rounded-full bg-[#060c10]/55"
+            style={{width: metrics.nub * 0.88, height: metrics.nub * 0.88}}
           />
 
-          {/* Cardinal directional icons */}
+          {/* 4 Diagonal triangular pips */}
+          <span
+            className={`pointer-events-none absolute top-[17%] left-[17%] w-2 h-2 -rotate-45 transition-colors ${
+              dpadVisual.up && dpadVisual.left ? 'text-amber-300' : 'text-[#05090c]/75'
+            }`}
+          >
+            <svg viewBox="0 0 10 10" className="w-full h-full fill-current">
+              <polygon points="5,1 9,8 1,8" />
+            </svg>
+          </span>
+          <span
+            className={`pointer-events-none absolute top-[17%] right-[17%] w-2 h-2 rotate-45 transition-colors ${
+              dpadVisual.up && dpadVisual.right ? 'text-amber-300' : 'text-[#05090c]/75'
+            }`}
+          >
+            <svg viewBox="0 0 10 10" className="w-full h-full fill-current">
+              <polygon points="5,1 9,8 1,8" />
+            </svg>
+          </span>
+          <span
+            className={`pointer-events-none absolute bottom-[17%] left-[17%] w-2 h-2 -rotate-[135deg] transition-colors ${
+              dpadVisual.down && dpadVisual.left ? 'text-amber-300' : 'text-[#05090c]/75'
+            }`}
+          >
+            <svg viewBox="0 0 10 10" className="w-full h-full fill-current">
+              <polygon points="5,1 9,8 1,8" />
+            </svg>
+          </span>
+          <span
+            className={`pointer-events-none absolute bottom-[17%] right-[17%] w-2 h-2 rotate-[135deg] transition-colors ${
+              dpadVisual.down && dpadVisual.right ? 'text-amber-300' : 'text-[#05090c]/75'
+            }`}
+          >
+            <svg viewBox="0 0 10 10" className="w-full h-full fill-current">
+              <polygon points="5,1 9,8 1,8" />
+            </svg>
+          </span>
+
+          {/* 4 Cardinal directional chevron icons */}
           <ChevronUp
             className={`pointer-events-none absolute top-1.5 w-4 h-4 transition-all ${
               dpadVisual.up
                 ? 'text-amber-300 scale-125'
-                : 'text-amber-100/45'
+                : 'text-[#05090c]/85'
             }`}
+            strokeWidth={3}
           />
           <ChevronDown
             className={`pointer-events-none absolute bottom-1.5 w-4 h-4 transition-all ${
               dpadVisual.down
                 ? 'text-amber-300 scale-125'
-                : 'text-amber-100/45'
+                : 'text-[#05090c]/85'
             }`}
+            strokeWidth={3}
           />
           <ChevronLeft
             className={`pointer-events-none absolute left-1.5 w-4 h-4 transition-all ${
               dpadVisual.left
                 ? 'text-amber-300 scale-125'
-                : 'text-amber-100/45'
+                : 'text-[#05090c]/85'
             }`}
+            strokeWidth={3}
           />
           <ChevronRight
             className={`pointer-events-none absolute right-1.5 w-4 h-4 transition-all ${
               dpadVisual.right
                 ? 'text-amber-300 scale-125'
-                : 'text-amber-100/45'
+                : 'text-[#05090c]/85'
             }`}
+            strokeWidth={3}
           />
 
-          {/* Responsive Thumb Nub */}
+          {/* Warm Amber Radial Analog Thumb Puck */}
           <div
-            className={`pointer-events-none rounded-full border transition-colors duration-75 flex items-center justify-center ${
+            className={`pointer-events-none rounded-full border-2 flex items-center justify-center transition-shadow duration-75 ${
               dpadVisual.left ||
               dpadVisual.right ||
               dpadVisual.up ||
               dpadVisual.down
-                ? 'bg-amber-400/30 border-amber-300/80 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-                : 'bg-black/65 border-amber-200/30'
+                ? 'border-[#3b1504] shadow-[0_0_16px_rgba(245,158,11,0.65)]'
+                : 'border-[#271005]/90 shadow-[0_3px_10px_rgba(0,0,0,0.65)]'
             }`}
             style={{
               width: metrics.nub,
               height: metrics.nub,
               transform: `translate3d(${dpadVisual.nubX}px, ${dpadVisual.nubY}px, 0)`,
+              background:
+                dpadVisual.left ||
+                dpadVisual.right ||
+                dpadVisual.up ||
+                dpadVisual.down
+                  ? 'radial-gradient(circle at 38% 32%, #fde68a 0%, #f59e0b 32%, #b45309 70%, #451a03 100%)'
+                  : 'radial-gradient(circle at 38% 32%, #f59e0b 0%, #c26a1d 38%, #7c3a12 74%, #2d1205 100%)',
             }}
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-200/70" />
+            <span className="w-[62%] h-[62%] rounded-full border border-amber-100/25" />
           </div>
         </div>
-        <span className="text-touch-sub font-medium tracking-wide text-amber-100/55 whitespace-nowrap">
+        <span className="text-touch-sub font-medium tracking-wide text-amber-100/70 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] whitespace-nowrap">
           Away Block · 2× Dodge
         </span>
       </div>
 
-      {/* Right Thumb Zone: Ergonomic 8-Button Signature Skill Cluster */}
+      {/* Right Thumb Zone: Translucent Circular Martial-Arts Action Cluster */}
       <div
         className="pointer-events-auto touch-none select-none flex items-end"
         style={{gap: metrics.gap}}
@@ -759,15 +781,15 @@ export function TouchControls({
             const readyCls =
               slot === 1
                 ? pressedBtns[btnId]
-                  ? 'scale-[0.92] border-sky-200 bg-sky-500/42 text-sky-50 shadow-[0_0_18px_rgba(56,189,248,0.75)]'
-                  : 'border-sky-300/55 bg-[#0d080b]/72 text-sky-100 hover:border-sky-200/80'
+                  ? 'scale-[0.91] border-sky-200 bg-sky-500/45 text-sky-50 shadow-[0_0_18px_rgba(56,189,248,0.75)]'
+                  : 'border-[#05080a]/85 bg-[#0e1f26]/62 text-sky-100 hover:border-sky-200/80'
                 : slot === 2
                   ? pressedBtns[btnId]
-                    ? 'scale-[0.92] border-amber-200 bg-amber-500/42 text-amber-50 shadow-[0_0_18px_rgba(251,191,36,0.75)]'
-                    : 'border-amber-300/55 bg-[#0d080b]/72 text-amber-100 hover:border-amber-200/80'
+                    ? 'scale-[0.91] border-amber-200 bg-amber-500/45 text-amber-50 shadow-[0_0_18px_rgba(251,191,36,0.75)]'
+                    : 'border-[#05080a]/85 bg-[#0e1f26]/62 text-amber-100 hover:border-amber-200/80'
                   : pressedBtns[btnId]
-                    ? 'scale-[0.92] border-pink-200 bg-pink-500/42 text-pink-50 shadow-[0_0_18px_rgba(244,114,182,0.75)]'
-                    : 'border-pink-300/55 bg-[#0d080b]/72 text-pink-100 hover:border-pink-200/80';
+                    ? 'scale-[0.91] border-pink-200 bg-pink-500/45 text-pink-50 shadow-[0_0_18px_rgba(244,114,182,0.75)]'
+                    : 'border-[#05080a]/85 bg-[#0e1f26]/62 text-pink-100 hover:border-pink-200/80';
 
             return (
               <button
@@ -777,10 +799,10 @@ export function TouchControls({
                 onMouseDown={handleButtonMouseDown(btnId)}
                 style={{width: metrics.util, height: metrics.util}}
                 aria-label={`Skill ${slot}: ${spec.name}`}
-                className={`relative overflow-hidden rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+                className={`relative overflow-hidden rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
                   ready
                     ? readyCls
-                    : 'border-amber-100/18 bg-[#0d080b]/55 text-amber-100/52'
+                    : 'border-[#05080a]/75 bg-[#0b151a]/48 text-amber-100/52'
                 }`}
               >
                 <svg
@@ -793,8 +815,8 @@ export function TouchControls({
                     cy="24"
                     r={radius}
                     fill="none"
-                    stroke="rgba(255,255,255,0.1)"
-                    strokeWidth="2.6"
+                    stroke="rgba(255,255,255,0.12)"
+                    strokeWidth="2.8"
                   />
                   <circle
                     cx="24"
@@ -802,18 +824,18 @@ export function TouchControls({
                     r={radius}
                     fill="none"
                     stroke={slotRingColor}
-                    strokeWidth="2.6"
+                    strokeWidth="2.8"
                     strokeLinecap="round"
                     strokeDasharray={circumference}
                     strokeDashoffset={dashOffset}
                     strokeOpacity={ready ? 0.94 : 0.72}
                   />
                 </svg>
-                <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
-                  SKILL {slot}
+                <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                  SK {slot}
                 </span>
                 {!ready && (
-                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-amber-100/85 leading-none mt-0.5 whitespace-nowrap">
+                  <span className="relative font-mono-tabular text-touch-sub font-semibold text-amber-100/90 leading-none mt-0.5 whitespace-nowrap">
                     {cd.toFixed(1)}s
                   </span>
                 )}
@@ -827,53 +849,79 @@ export function TouchControls({
           className="flex flex-col items-center"
           style={{gap: metrics.gap}}
         >
+          {/* THROW (Shuriken / Grapple Star Icon) */}
           <button
             ref={grabBtnRef}
             type="button"
             onMouseDown={handleButtonMouseDown('grapple')}
             style={{width: metrics.util, height: metrics.util}}
             aria-label="Close-range throw or grapple"
-            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.grapple
-                ? 'scale-[0.92] border-fuchsia-300 bg-fuchsia-500/40 text-fuchsia-50 shadow-[0_0_20px_rgba(217,70,239,0.7)]'
-                : 'border-fuchsia-300/45 bg-[#0d080b]/68 text-fuchsia-100 hover:border-fuchsia-300/75'
+                ? 'scale-[0.91] border-fuchsia-300 bg-fuchsia-500/45 text-fuchsia-50 shadow-[0_0_20px_rgba(217,70,239,0.7)]'
+                : 'border-[#05080a]/85 bg-[#12252c]/58 text-slate-950/90 hover:border-amber-200/70'
             }`}
           >
-            <span className="font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center">
+            <span className="pointer-events-none absolute inset-0.5 rounded-full border border-white/15" />
+            <svg viewBox="0 0 36 36" aria-hidden="true" className="w-[52%] h-[52%] fill-current">
+              <path d="M18 2 L21 12.5 L31.5 9.5 L24 18 L31.5 26.5 L21 23.5 L18 34 L15 23.5 L4.5 26.5 L12 18 L4.5 9.5 L15 12.5 Z" />
+              <circle cx="18" cy="18" r="3" fill="rgba(226,232,240,0.8)" />
+            </svg>
+            <span className="text-[8px] font-display font-extrabold tracking-wider uppercase text-amber-50/90 leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
               THROW
             </span>
           </button>
 
+          {/* KICK (Martial-Arts Bare Foot Silhouette Icon) */}
           <button
             ref={kickBtnRef}
             type="button"
             onMouseDown={handleButtonMouseDown('kick')}
             style={{width: metrics.primary, height: metrics.primary}}
             aria-label="Kick attack"
-            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_5px_16px_rgba(0,0,0,0.48)] transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.kick
-                ? 'scale-[0.92] border-rose-300 bg-rose-500/40 text-rose-50 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
-                : 'border-amber-200/25 bg-[#0d080b]/62 text-amber-100/90 hover:border-rose-300/50'
+                ? 'scale-[0.91] border-rose-300 bg-rose-500/45 text-rose-50 shadow-[0_0_20px_rgba(244,63,94,0.68)]'
+                : 'border-[#05080a]/85 bg-[#11242b]/58 text-[#060b0e]/90 hover:border-rose-300/60'
             }`}
           >
-            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
+            <span className="pointer-events-none absolute inset-1 rounded-full border border-white/14" />
+            <svg viewBox="0 0 40 40" aria-hidden="true" className="w-[50%] h-[50%] fill-current">
+              <ellipse cx="14" cy="9" rx="2.6" ry="3.2" />
+              <ellipse cx="19.5" cy="8.5" rx="1.8" ry="2.5" />
+              <ellipse cx="23.6" cy="9.7" rx="1.5" ry="2.2" />
+              <ellipse cx="27" cy="11.5" rx="1.3" ry="1.9" />
+              <ellipse cx="29.6" cy="13.8" rx="1.1" ry="1.6" />
+              <path d="M13 14 C19 12, 27 14, 27.5 19 C28 24, 23 26, 23.5 31 C24 35, 20 37, 16.5 36.5 C13 36, 11.5 32.5, 13 28 C14.2 24.5, 11 20, 13 14 Z" />
+            </svg>
+            <span className="text-[8.5px] font-display font-extrabold tracking-wider uppercase text-amber-50/92 leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
               KICK
             </span>
           </button>
 
+          {/* LIGHT (Clenched Martial-Arts Fist Silhouette Icon) */}
           <button
             ref={lightBtnRef}
             type="button"
             onMouseDown={handleButtonMouseDown('light')}
             style={{width: metrics.primary, height: metrics.primary}}
             aria-label="Light attack"
-            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_5px_16px_rgba(0,0,0,0.48)] transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.light
-                ? 'scale-[0.92] border-amber-300 bg-amber-400/40 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
-                : 'border-amber-300/30 bg-[#0d080b]/65 text-amber-100 hover:border-amber-300/60'
+                ? 'scale-[0.91] border-amber-300 bg-amber-400/45 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.7)]'
+                : 'border-[#05080a]/85 bg-[#12262e]/60 text-[#060b0e]/90 hover:border-amber-300/65'
             }`}
           >
-            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
+            <span className="pointer-events-none absolute inset-1 rounded-full border border-white/14" />
+            <svg viewBox="0 0 40 40" aria-hidden="true" className="w-[52%] h-[52%] fill-current">
+              <rect x="8" y="13" width="5.2" height="12" rx="2.4" />
+              <rect x="14" y="10.5" width="5.4" height="14" rx="2.5" />
+              <rect x="20.2" y="11" width="5.4" height="13.5" rx="2.5" />
+              <rect x="26.4" y="13.5" width="5" height="11.5" rx="2.3" />
+              <path d="M9.5 23.5 H30.5 C31.5 23.5 32 28 29 31.5 C26.5 34.2 14 34.2 11.5 31.5 C8.5 28 8.5 23.5 9.5 23.5 Z" />
+              <rect x="13" y="21" width="13.5" height="4.8" rx="2.4" fill="rgba(226,232,240,0.28)" />
+            </svg>
+            <span className="text-[8.5px] font-display font-extrabold tracking-wider uppercase text-amber-50/92 leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
               LIGHT
             </span>
           </button>
@@ -895,12 +943,12 @@ export function TouchControls({
                   ? `Call ${FIGHTER_SPECS[assistStyle].name} tag assist`
                   : 'Call crew tag assist'
               }
-              className={`relative rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+              className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
                 assistCooldown <= 0
                   ? pressedBtns.assist
-                    ? 'scale-[0.92] border-teal-200 bg-teal-500/45 text-teal-50 shadow-[0_0_20px_rgba(45,212,191,0.75)]'
-                    : 'border-teal-300/80 bg-teal-950/70 text-teal-100 hover:border-teal-200'
-                  : 'border-teal-300/25 bg-[#0d080b]/60 text-teal-100/50'
+                    ? 'scale-[0.91] border-teal-200 bg-teal-500/45 text-teal-50 shadow-[0_0_20px_rgba(45,212,191,0.75)]'
+                    : 'border-[#05080a]/85 bg-teal-950/65 text-teal-100 hover:border-teal-200'
+                  : 'border-[#05080a]/75 bg-[#0b151a]/50 text-teal-100/50'
               }`}
             >
               <svg
@@ -913,7 +961,7 @@ export function TouchControls({
                   r="19"
                   fill="none"
                   stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="2.4"
+                  strokeWidth="2.6"
                 />
                 <circle
                   cx="22"
@@ -921,7 +969,7 @@ export function TouchControls({
                   r="19"
                   fill="none"
                   stroke={assistStyle ? FIGHTER_SPECS[assistStyle].accentPrimary : '#2dd4bf'}
-                  strokeWidth="2.4"
+                  strokeWidth="2.6"
                   strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 19}
                   strokeDashoffset={
@@ -933,7 +981,7 @@ export function TouchControls({
                 />
               </svg>
               <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
-                ASSIST
+                TAG
               </span>
               {assistCooldown > 0 && (
                 <span className="relative font-mono-tabular text-touch-sub font-semibold text-teal-100/85 leading-none mt-0.5 whitespace-nowrap">
@@ -942,47 +990,87 @@ export function TouchControls({
               )}
             </button>
           )}
+
+          {/* SURGE (Elemental Magic Crest Icon + Radial Charge Ring) */}
           <button
             ref={surgeBtnRef}
             type="button"
             onMouseDown={handleButtonMouseDown('surge')}
             style={{width: metrics.primary, height: metrics.primary}}
             aria-label="Elemental Surge"
-            className={`rounded-full border flex flex-col items-center justify-center gap-0.5 transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`relative overflow-hidden rounded-full border-2 flex flex-col items-center justify-center shadow-[0_5px_16px_rgba(0,0,0,0.48)] transition-transform duration-75 touch-none select-none cursor-pointer ${
               surgeReady
-                ? `${surgeTheme.readyClass} ${pressedBtns.surge ? 'scale-[0.92]' : 'animate-pulse'}`
+                ? `${surgeTheme.readyClass} ${pressedBtns.surge ? 'scale-[0.91]' : 'animate-pulse'}`
                 : pressedBtns.surge
-                  ? 'scale-[0.92] border-amber-200/35 bg-black/75 text-amber-100/65'
-                  : 'border-amber-200/15 bg-[#0d080b]/50 text-amber-100/45 opacity-60'
+                  ? 'scale-[0.91] border-amber-200/45 bg-[#0e1d24]/75 text-amber-100/75'
+                  : 'border-[#05080a]/85 bg-[#0f1f26]/52 text-[#060b0e]/85 opacity-80'
             }`}
           >
+            {/* Radial Surge Charge Ring */}
+            <svg
+              viewBox="0 0 48 48"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+            >
+              <circle
+                cx="24"
+                cy="24"
+                r="21"
+                fill="none"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="2.8"
+              />
+              <circle
+                cx="24"
+                cy="24"
+                r="21"
+                fill="none"
+                stroke={surgeReady ? '#fde047' : '#f59e0b'}
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 21}
+                strokeDashoffset={
+                  2 * Math.PI * 21 * (1 - Math.max(0, Math.min(1, energyPct / 100)))
+                }
+              />
+            </svg>
+            <svg
+              viewBox="0 0 36 36"
+              aria-hidden="true"
+              className={`relative w-[46%] h-[46%] fill-current ${surgeReady ? 'text-amber-100' : 'text-[#05090c]/85'}`}
+            >
+              <path d="M18 4 C20 12, 26 15, 31 24 C25 21, 21 19, 18 20 C15 19, 11 21, 5 24 C10 15, 16 12, 18 4 Z" />
+              <path d="M18 14 L22 28 L18 24 L14 28 Z" />
+            </svg>
             <span
-              className={`font-display text-touch-secondary font-extrabold tracking-wide whitespace-nowrap text-center ${
-                surgeReady ? surgeTheme.labelClass : ''
+              className={`relative text-[8px] font-display font-extrabold tracking-wider uppercase leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)] ${
+                surgeReady ? surgeTheme.labelClass : 'text-amber-100/85'
               }`}
             >
-              SURGE
+              {surgeReady ? 'SURGE' : `${Math.floor(energyPct)}%`}
             </span>
-            {!surgeReady && (
-              <span className="font-mono-tabular text-touch-sub text-amber-100/60 whitespace-nowrap">
-                {Math.floor(energyPct)}%
-              </span>
-            )}
           </button>
 
+          {/* HEAVY (Curved Katana / Blade Icon) */}
           <button
             ref={heavyBtnRef}
             type="button"
             onMouseDown={handleButtonMouseDown('heavy')}
             style={{width: metrics.primary, height: metrics.primary}}
             aria-label="Heavy attack"
-            className={`rounded-full border flex flex-col items-center justify-center transition-transform duration-75 touch-none select-none cursor-pointer ${
+            className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_5px_16px_rgba(0,0,0,0.48)] transition-transform duration-75 touch-none select-none cursor-pointer ${
               pressedBtns.heavy
-                ? 'scale-[0.92] border-orange-300 bg-orange-500/45 text-orange-50 shadow-[0_0_20px_rgba(249,115,22,0.7)]'
-                : 'border-orange-300/30 bg-[#0d080b]/65 text-orange-100 hover:border-orange-300/60'
+                ? 'scale-[0.91] border-orange-300 bg-orange-500/45 text-orange-50 shadow-[0_0_20px_rgba(249,115,22,0.72)]'
+                : 'border-[#05080a]/85 bg-[#12262e]/60 text-[#060b0e]/90 hover:border-orange-300/65'
             }`}
           >
-            <span className="font-display text-touch-primary font-extrabold tracking-wide whitespace-nowrap text-center">
+            <span className="pointer-events-none absolute inset-1 rounded-full border border-white/14" />
+            <svg viewBox="0 0 40 40" aria-hidden="true" className="w-[52%] h-[52%] fill-current">
+              <path d="M32 7 C26 11, 19 18, 13.5 24.5 L16.5 27.5 C23 21.5, 29.5 14.5, 32 7 Z" />
+              <rect x="9.5" y="21.5" width="11" height="3.2" rx="1.2" transform="rotate(45 15 23.1)" />
+              <rect x="6.5" y="27" width="8.5" height="3.6" rx="1.4" transform="rotate(-45 10.7 28.8)" />
+            </svg>
+            <span className="text-[8.5px] font-display font-extrabold tracking-wider uppercase text-amber-50/92 leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
               HEAVY
             </span>
           </button>

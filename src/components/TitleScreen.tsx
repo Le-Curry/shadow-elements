@@ -2,6 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import {SlidersHorizontal, Swords} from 'lucide-react';
 import {syncCanvasDpr} from '../game/canvas';
 import {ARENA_HEIGHT, ARENA_WIDTH} from '../game/constants';
+import {useDevUnlockAll} from '../game/devMode';
+import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {KeybindConfig} from '../game/keybinds';
 import {renderTitleBackdrop} from '../game/renderer';
 import {MasteryAndBountiesState} from '../game/mastery';
@@ -99,7 +101,8 @@ export function TitleScreen({
     }
   }, [autoOpenSettingsTab, onConsumeAutoOpenSettings]);
 
-  const voidUnlocked = stats.arcadeClears.length > 0;
+  const [devUnlockAll] = useDevUnlockAll();
+  const voidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
   const backdropTheme: ArenaStageId =
     arenaSelection === 'random'
       ? 'sunset'
@@ -116,7 +119,13 @@ export function TitleScreen({
     let rafId = 0;
     const start = performance.now();
     const renderBg = (now: number) => {
-      syncCanvasDpr(canvas, ctx, ARENA_WIDTH, ARENA_HEIGHT, 1.5);
+      syncCanvasDpr(
+        canvas,
+        ctx,
+        ARENA_WIDTH,
+        ARENA_HEIGHT,
+        getEffectiveCanvasDprCap(),
+      );
       renderTitleBackdrop(
         ctx,
         (now - start) / 1000,

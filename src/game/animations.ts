@@ -119,17 +119,17 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   const sub = Math.sin(time * 1.45);
 
   if (style === 'fire') {
-    // Kazan: Disciplined low iaido stance, subtle diaphragm breathing, back hand poised near katana hilt
+    // Kazan: Tall, poised iaido stance with subtle diaphragm breathing & relaxed athletic knees
     const hiltSettle = Math.sin(time * 2.9 - 0.5) * 0.035;
     return {
-      pelvisY: -74 + breathe * 2.6,
+      pelvisY: -98 + breathe * 1.8,
       pelvisX: 1,
-      torsoAngle: 0.21 + breathe * 0.025,
-      headTilt: -0.09 - breathe * 0.015,
-      frontThigh: 0.54 + breathe * 0.025,
-      frontShin: 0.64 + breathe * 0.02,
-      backThigh: -0.52 - breathe * 0.02,
-      backShin: 0.36,
+      torsoAngle: 0.11 + breathe * 0.018,
+      headTilt: -0.05 - breathe * 0.012,
+      frontThigh: 0.24 + breathe * 0.014,
+      frontShin: 0.19 + breathe * 0.012,
+      backThigh: -0.22 - breathe * 0.012,
+      backShin: 0.16,
       frontShoulder: 0.86 + hiltSettle,
       frontElbow: 0.84 - breathe * 0.03,
       backShoulder: 0.42 + hiltSettle * 0.6,
@@ -140,18 +140,18 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'void') {
-    // Kage: Levitating void-step hover with regal float oscillation & relaxed trailing feet
-    const hover = Math.sin(time * 2.6) * 7.5 + Math.sin(time * 5.2) * 1.4;
-    const sway = Math.sin(time * 1.8) * 0.045;
+    // Kage: Tall levitating void-step hover with regal float oscillation & elongated trailing legs
+    const hover = Math.sin(time * 2.6) * 6.5 + Math.sin(time * 5.2) * 1.2;
+    const sway = Math.sin(time * 1.8) * 0.04;
     return {
-      pelvisY: -94 + hover,
-      pelvisX: Math.sin(time * 1.8) * 3.5,
-      torsoAngle: 0.06 + sway,
-      headTilt: -0.04 - sway * 0.5,
-      frontThigh: 0.36 + Math.sin(time * 2.6 - 0.8) * 0.08,
-      frontShin: 0.72 + Math.sin(time * 2.6 - 1.2) * 0.07,
-      backThigh: -0.26 + Math.cos(time * 2.6 - 0.6) * 0.07,
-      backShin: 0.64 + Math.cos(time * 2.6 - 1.0) * 0.08,
+      pelvisY: -112 + hover,
+      pelvisX: Math.sin(time * 1.8) * 3.0,
+      torsoAngle: 0.04 + sway,
+      headTilt: -0.03 - sway * 0.5,
+      frontThigh: 0.18 + Math.sin(time * 2.6 - 0.8) * 0.05,
+      frontShin: 0.28 + Math.sin(time * 2.6 - 1.2) * 0.05,
+      backThigh: -0.14 + Math.cos(time * 2.6 - 0.6) * 0.05,
+      backShin: 0.24 + Math.cos(time * 2.6 - 1.0) * 0.05,
       frontShoulder: 0.72 + Math.sin(time * 2.6 - 0.4) * 0.07,
       frontElbow: 0.68 + breathe * 0.04,
       backShoulder: -0.28 - sway,
@@ -162,18 +162,18 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'earth') {
-    // Tetsu: Heavy, wide-legged earth stance with rhythmic warhammer weight shifts
+    // Tetsu: Towering, broad-shouldered earth stance with rhythmic warhammer weight shifts
     const shift = Math.sin(time * 1.9);
     const heave = easeInOutCubic(Math.sin(time * 2.2) * 0.5 + 0.5);
     return {
-      pelvisY: -71 + heave * 3.2,
-      pelvisX: -3 + shift * 5.2,
-      torsoAngle: 0.24 + heave * 0.032 + shift * 0.035,
-      headTilt: -0.11 - shift * 0.02,
-      frontThigh: 0.6 + shift * 0.06,
-      frontShin: 0.7 + heave * 0.03,
-      backThigh: -0.64 + shift * 0.05,
-      backShin: 0.42 - shift * 0.03,
+      pelvisY: -95.5 + heave * 2.0,
+      pelvisX: -2 + shift * 3.6,
+      torsoAngle: 0.12 + heave * 0.022 + shift * 0.025,
+      headTilt: -0.06 - shift * 0.015,
+      frontThigh: 0.28 + shift * 0.03,
+      frontShin: 0.22 + heave * 0.018,
+      backThigh: -0.28 + shift * 0.025,
+      backShin: 0.18 - shift * 0.015,
       frontShoulder: 0.62 + heave * 0.055,
       frontElbow: 0.96 - heave * 0.04,
       backShoulder: -0.22 - shift * 0.05,
@@ -184,18 +184,18 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'water') {
-    // Kaito: Fluid spear-twirling stance with flowing water-like posture shifts
+    // Kaito: Tall, fluid spear-twirling stance with flowing water-like posture shifts
     const flow = Math.sin(time * 2.4);
     const twirl = Math.sin(time * 4.4) * 0.22 + Math.cos(time * 2.2) * 0.1;
     return {
-      pelvisY: -76 + Math.sin(time * 2.4 - 0.4) * 3.4,
-      pelvisX: -1 + flow * 4.2,
-      torsoAngle: 0.17 + flow * 0.045,
-      headTilt: -0.06 - flow * 0.02,
-      frontThigh: 0.52 + flow * 0.05,
-      frontShin: 0.58 + breathe * 0.03,
-      backThigh: -0.56 + flow * 0.04,
-      backShin: 0.38 - flow * 0.03,
+      pelvisY: -100 + Math.sin(time * 2.4 - 0.4) * 2.0,
+      pelvisX: -1 + flow * 3.0,
+      torsoAngle: 0.09 + flow * 0.03,
+      headTilt: -0.04 - flow * 0.015,
+      frontThigh: 0.24 + flow * 0.025,
+      frontShin: 0.18 + breathe * 0.015,
+      backThigh: -0.24 + flow * 0.02,
+      backShin: 0.16 - flow * 0.015,
       frontShoulder: 0.86 + Math.sin(time * 4.4 - 0.3) * 0.08,
       frontElbow: 0.64 + Math.cos(time * 4.4) * 0.09,
       backShoulder: -0.24 - flow * 0.09,
@@ -206,18 +206,18 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'lightning') {
-    // Raiden: High-mobility staff guard with crisp crackling posture micro-shifts
+    // Raiden: Tall, high-mobility staff guard with crisp crackling posture micro-shifts
     const bounce = Math.abs(Math.sin(time * 4.6));
     const crackle = Math.sin(time * 19) * (Math.sin(time * 3.1) > 0.72 ? 0.045 : 0.006);
     return {
-      pelvisY: -73 + bounce * 3.2,
-      pelvisX: 2 + Math.sin(time * 4.6) * 2.2,
-      torsoAngle: 0.23 + bounce * 0.025 + crackle,
-      headTilt: -0.11,
-      frontThigh: 0.6 + bounce * 0.04,
-      frontShin: 0.72 + bounce * 0.03,
-      backThigh: -0.54 - bounce * 0.03,
-      backShin: 0.46,
+      pelvisY: -99 + bounce * 2.1,
+      pelvisX: 1.5 + Math.sin(time * 4.6) * 1.8,
+      torsoAngle: 0.12 + bounce * 0.018 + crackle,
+      headTilt: -0.06,
+      frontThigh: 0.26 + bounce * 0.02,
+      frontShin: 0.21 + bounce * 0.018,
+      backThigh: -0.24 - bounce * 0.018,
+      backShin: 0.17,
       frontShoulder: 0.96 + Math.sin(time * 4.6 - 0.4) * 0.06 + crackle,
       frontElbow: 0.74 - crackle,
       backShoulder: -0.2 + Math.cos(time * 4.6) * 0.06,
@@ -228,18 +228,18 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'ice') {
-    // Yuki: Graceful, balanced twin-sai martial stance with crisp poised counter-balance
+    // Yuki: Tall, graceful twin-sai martial stance with crisp poised counter-balance
     const poise = Math.sin(time * 2.2);
     const wrist = Math.sin(time * 3.3) * 0.1;
     return {
-      pelvisY: -76 + breathe * 2.2,
-      pelvisX: poise * 2.2,
-      torsoAngle: 0.12 + breathe * 0.018 + poise * 0.02,
-      headTilt: -0.05 - poise * 0.015,
-      frontThigh: 0.48 + poise * 0.025,
-      frontShin: 0.58 + breathe * 0.02,
-      backThigh: -0.52 + poise * 0.02,
-      backShin: 0.42,
+      pelvisY: -98.5 + breathe * 1.6,
+      pelvisX: poise * 1.8,
+      torsoAngle: 0.07 + breathe * 0.014 + poise * 0.015,
+      headTilt: -0.03 - poise * 0.012,
+      frontThigh: 0.22 + poise * 0.015,
+      frontShin: 0.17 + breathe * 0.012,
+      backThigh: -0.22 + poise * 0.015,
+      backShin: 0.15,
       frontShoulder: 0.94 + Math.sin(time * 2.2 - 0.5) * 0.05,
       frontElbow: 0.96 - wrist * 0.4,
       backShoulder: -0.26 - Math.sin(time * 2.2 - 0.5) * 0.06,
@@ -250,20 +250,20 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
   }
 
   if (style === 'light') {
-    // Sora: Rhythmic nunchaku idle twirl and agile footwork bounce
+    // Sora: Upright temple martial stance with rhythmic nunchaku idle twirl
     const hop = Math.abs(Math.sin(time * 4.8));
     const sway = Math.sin(time * 2.4);
     const spinCycle = time * 6.8;
     const twirlBurst = Math.sin(time * 1.35) > -0.15 ? 1 : 0.25;
     return {
-      pelvisY: -74 + hop * 3.6,
-      pelvisX: 2 + sway * 3.4,
-      torsoAngle: 0.15 + hop * 0.022 + sway * 0.025,
-      headTilt: -0.08,
-      frontThigh: 0.54 + hop * 0.045,
-      frontShin: 0.64 + hop * 0.04,
-      backThigh: -0.52 - hop * 0.03,
-      backShin: 0.44,
+      pelvisY: -97.5 + hop * 2.2,
+      pelvisX: 1.5 + sway * 2.6,
+      torsoAngle: 0.08 + hop * 0.016 + sway * 0.018,
+      headTilt: -0.04,
+      frontThigh: 0.23 + hop * 0.022,
+      frontShin: 0.18 + hop * 0.02,
+      backThigh: -0.22 - hop * 0.018,
+      backShin: 0.16,
       frontShoulder: 0.9 + Math.sin(spinCycle) * 0.08 * twirlBurst,
       frontElbow: 0.84 + Math.cos(spinCycle) * 0.12 * twirlBurst,
       backShoulder: 0.24 - sway * 0.07,
@@ -273,21 +273,21 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
     };
   }
 
-  // Hayate (wind): Low-crouched assassin poise with coiled knees & alert blade micro-shifts
+  // Hayate (wind): Sleek, upright assassin poise with alert blade micro-shifts (non-squatting)
   const coil = easeInOutCubic(Math.sin(time * 3.8) * 0.5 + 0.5);
   return {
-    pelvisY: -66 + coil * 3.4,
-    pelvisX: 6 + sub * 2.2,
-    torsoAngle: 0.42 + coil * 0.035,
-    headTilt: -0.2 - coil * 0.02,
-    frontThigh: 0.74 + coil * 0.045,
-    frontShin: 0.94 + coil * 0.04,
-    backThigh: -0.58 - coil * 0.03,
-    backShin: 0.58,
-    frontShoulder: 1.12 + coil * 0.06,
-    frontElbow: 0.92 - coil * 0.04,
-    backShoulder: -0.44 - Math.sin(time * 3.8 - 0.6) * 0.07,
-    backElbow: 0.98,
+    pelvisY: -96 + coil * 2.0,
+    pelvisX: 3 + sub * 1.8,
+    torsoAngle: 0.17 + coil * 0.022,
+    headTilt: -0.09 - coil * 0.015,
+    frontThigh: 0.28 + coil * 0.022,
+    frontShin: 0.23 + coil * 0.02,
+    backThigh: -0.26 - coil * 0.018,
+    backShin: 0.19,
+    frontShoulder: 1.06 + coil * 0.05,
+    frontElbow: 0.9 - coil * 0.04,
+    backShoulder: -0.4 - Math.sin(time * 3.8 - 0.6) * 0.06,
+    backElbow: 0.96,
     weaponAngleOffset: -0.48 + Math.sin(time * 3.8) * 0.06,
     backWeaponAngleOffset: 2.38 - Math.sin(time * 3.8) * 0.06,
   };
@@ -361,24 +361,24 @@ export function getJointAngles(
       const c = Math.cos(cycle);
       const isHeavy = style === 'earth';
       const isNinja = style === 'wind';
-      const stride = isNinja ? 0.62 : isHeavy ? 0.42 : 0.5;
-      const leanAdd = isNinja ? 0.22 : isHeavy ? 0.1 : 0.09;
-      const bob = isHeavy ? Math.abs(c) * 6.5 : isNinja ? Math.abs(c) * 3.0 : Math.abs(c) * 4.4;
+      const stride = isNinja ? 0.46 : isHeavy ? 0.34 : 0.4;
+      const leanAdd = isNinja ? 0.12 : isHeavy ? 0.06 : 0.06;
+      const bob = isHeavy ? Math.abs(c) * 3.8 : isNinja ? Math.abs(c) * 2.2 : Math.abs(c) * 3.0;
       return {
         ...idle,
         pelvisY: idle.pelvisY + bob,
-        pelvisX: idle.pelvisX + (isNinja ? 6 : 2),
-        torsoAngle: idle.torsoAngle + leanAdd + s * (isHeavy ? 0.045 : 0.025),
-        headTilt: idle.headTilt - (isNinja ? 0.08 : 0.02),
-        frontThigh: 0.16 + s * stride,
-        frontShin: 0.36 + Math.max(0, -c) * (isNinja ? 0.58 : 0.48),
-        backThigh: 0.14 - s * stride,
-        backShin: 0.36 + Math.max(0, c) * (isNinja ? 0.58 : 0.48),
-        frontShoulder: idle.frontShoulder - s * (isNinja ? 0.18 : 0.12),
-        frontElbow: idle.frontElbow + Math.max(0, c) * 0.08,
-        backShoulder: isNinja ? -0.68 + s * 0.12 : idle.backShoulder + s * 0.16,
+        pelvisX: idle.pelvisX + (isNinja ? 4 : 1.5),
+        torsoAngle: idle.torsoAngle + leanAdd + s * (isHeavy ? 0.035 : 0.02),
+        headTilt: idle.headTilt - (isNinja ? 0.05 : 0.015),
+        frontThigh: 0.08 + s * stride,
+        frontShin: 0.14 + Math.max(0, -c) * (isNinja ? 0.46 : 0.38),
+        backThigh: 0.06 - s * stride,
+        backShin: 0.14 + Math.max(0, c) * (isNinja ? 0.46 : 0.38),
+        frontShoulder: idle.frontShoulder - s * (isNinja ? 0.16 : 0.12),
+        frontElbow: idle.frontElbow + Math.max(0, c) * 0.07,
+        backShoulder: isNinja ? -0.56 + s * 0.12 : idle.backShoulder + s * 0.15,
         weaponAngleOffset:
-          idle.weaponAngleOffset + (isHeavy ? c * 0.08 : s * 0.05),
+          idle.weaponAngleOffset + (isHeavy ? c * 0.07 : s * 0.05),
       };
     }
 
@@ -4586,6 +4586,79 @@ function limbEnd(
   };
 }
 
+/**
+ * Lightweight 2-bone analytical inverse kinematics for a grounded leg.
+ * Keeps the foot firmly pinned to targetFoot while bending the knee naturally
+ * forward along `facing` as the pelvis breathes, crouches, or shifts weight.
+ */
+function solveTwoBoneLegIK(
+  hip: Vec2,
+  targetFoot: Vec2,
+  l1: number,
+  l2: number,
+  facing: 1 | -1,
+  minKneeDeg?: number,
+): {knee: Vec2; foot: Vec2} {
+  const dx = targetFoot.x - hip.x;
+  const dy = targetFoot.y - hip.y;
+  const maxReach = (l1 + l2) * 0.9992;
+  const minReach = Math.abs(l1 - l2) + 4;
+  const rawDist = Math.hypot(dx, dy) || 0.001;
+  const d = Math.max(minReach, Math.min(maxReach, rawDist));
+
+  const foot: Vec2 =
+    rawDist > maxReach
+      ? {x: hip.x + (dx / rawDist) * maxReach, y: hip.y + (dy / rawDist) * maxReach}
+      : {x: targetFoot.x, y: targetFoot.y};
+
+  const cosA = Math.max(
+    -1,
+    Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)),
+  );
+  let sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  let clampedCosA = cosA;
+
+  // Clamp neutral standing knee interior angle (e.g. 171°-176°) so legs stand straight & athletic
+  if (minKneeDeg !== undefined) {
+    const maxHalfBendRad = ((180 - minKneeDeg) * 0.5 * Math.PI) / 180;
+    const maxSin = Math.sin(Math.max(0.01, maxHalfBendRad));
+    const minSin = Math.sin((2.0 * Math.PI) / 180); // keep subtle 176° natural knee curve
+    if (sinA > maxSin) {
+      sinA = maxSin;
+      clampedCosA = Math.sqrt(Math.max(0, 1 - sinA * sinA));
+    } else if (sinA < minSin) {
+      sinA = minSin;
+      clampedCosA = Math.sqrt(Math.max(0, 1 - sinA * sinA));
+    }
+  }
+
+  const ux = dx / rawDist;
+  const uy = dy / rawDist;
+
+  // Knee bends forward in the fighter's facing direction (perpendicular to hip->foot)
+  const px = uy * facing;
+  const py = -ux * facing;
+
+  const kneeLen = minKneeDeg !== undefined ? d * (l1 / (l1 + l2)) : l1;
+  const knee: Vec2 = {
+    x: hip.x + (ux * clampedCosA + px * sinA) * kneeLen,
+    y: hip.y + (uy * clampedCosA + py * sinA) * kneeLen,
+  };
+
+  return {knee, foot};
+}
+
+const STYLE_STANCE_FEET: Record<ElementStyle, {frontX: number; backX: number}> = {
+  fire: {frontX: 19, backX: -19},
+  earth: {frontX: 24, backX: -23},
+  water: {frontX: 21, backX: -21},
+  wind: {frontX: 20, backX: -20},
+  lightning: {frontX: 21, backX: -20},
+  ice: {frontX: 18, backX: -18},
+  light: {frontX: 18, backX: -18},
+  void: {frontX: 20, backX: -20},
+};
+
 export function solveWorldPose(
   x: number,
   y: number,
@@ -4618,61 +4691,210 @@ export function solveWorldPose(
     knockdownPhase,
     knockdownRollDir,
   );
-  const a = blendKey
-    ? smoothJointAngles(blendKey, rawAngles, action, elapsed)
-    : rawAngles;
 
-  const scale = style === 'void' ? 1.09 : 1;
+  // Proportionally elevate legacy standing keyframes (~20% taller stature) BEFORE pose cross-blending,
+  // while preserving deep knee bends for explicit crouch, low sweeps, dodge, and knockdown/KO.
+  const isBaseUprightAction = action === 'idle' || action === 'walk';
+  const isLowPosture =
+    action === 'crouch' ||
+    action === 'dodge' ||
+    action === 'knockdown' ||
+    action === 'ko' ||
+    action === 'wakeup_roll' ||
+    action === 'kick_sweep' ||
+    action === 'kick_handstand_sweep' ||
+    ((action === 'attack_light' || action === 'attack_heavy') &&
+      attackVariant === 'down');
+  const elevatedAngles: JointAngles =
+    isBaseUprightAction
+      ? rawAngles
+      : {
+          ...rawAngles,
+          pelvisY:
+            action === 'knockdown' || action === 'ko' || action === 'wakeup_roll'
+              ? rawAngles.pelvisY
+              : isLowPosture
+                ? rawAngles.pelvisY * 1.18
+                : Math.min(rawAngles.pelvisY, rawAngles.pelvisY * 1.29),
+        };
+
+  const a = blendKey
+    ? smoothJointAngles(blendKey, elevatedAngles, action, elapsed)
+    : elevatedAngles;
+
+  // Distinct visual height/proportion scaling per fighter
+  const scale =
+    style === 'void'
+      ? 1.09
+      : style === 'earth'
+        ? 1.06
+        : style === 'water' || style === 'lightning'
+          ? 1.03
+          : style === 'wind'
+            ? 0.97
+            : 1.0;
+
+  // Forward center-of-gravity lean on dashes/lunges
+  const dashLean = action === 'dodge' ? 0.14 : 0;
+  const torsoAngle = a.torsoAngle + dashLean;
+
+  // Hip-and-shoulder counter-rotation during strikes & weapon swings
+  const isStrikeAction =
+    action.startsWith('attack_') ||
+    action.startsWith('kick_') ||
+    action === 'skill' ||
+    action === 'surge';
+  const armDelta = a.frontShoulder - a.backShoulder;
+  const shoulderTwist = isStrikeAction
+    ? Math.max(-4.5, Math.min(4.5, armDelta * 2.2))
+    : Math.sin(elapsed * 2.4) * 0.6;
+  const hipTwist = isStrikeAction ? -shoulderTwist * 0.45 : 0;
+
+  const legRatio = style === 'water' || style === 'lightning' ? 1.03 : 1.0;
+  const thighLen = 47 * scale * legRatio;
+  const shinLen = 48 * scale * legRatio;
+  const totalLegLen = thighLen + shinLen;
+  const footFloorY = y - 4;
+
+  // Enforce upright 98% leg-length hip height for all neutral grounded states
+  // (Idle, Walk, Block, Victory, Fighter Select Cards, and Movelist Preview)
+  const isNeutralUprightState =
+    style !== 'void' &&
+    (action === 'idle' ||
+      action === 'walk' ||
+      action === 'victory' ||
+      action === 'block');
+  const subtleBob =
+    action === 'idle'
+      ? Math.sin(elapsed * 2.8) * 1.1
+      : action === 'walk'
+        ? Math.abs(Math.sin(elapsed * 7.5)) * 1.4
+        : 0;
+  const uprightPelvisY = footFloorY - totalLegLen * 0.98 - 4 * scale + subtleBob;
 
   const pelvis: Vec2 = {
     x: x + a.pelvisX * facing,
-    y: y + a.pelvisY * scale,
+    y: isNeutralUprightState
+      ? Math.min(y + a.pelvisY * scale, uprightPelvisY)
+      : y + a.pelvisY * scale,
   };
 
-  const torsoLen = 46 * scale;
+  // Harmonious ~20% taller athletic martial-arts proportions
+  const torsoLen =
+    (style === 'earth' ? 53 : style === 'wind' ? 49 : 51) * scale;
   const chest: Vec2 = {
-    x: pelvis.x + Math.sin(a.torsoAngle) * torsoLen * facing,
-    y: pelvis.y - Math.cos(a.torsoAngle) * torsoLen,
+    x: pelvis.x + Math.sin(torsoAngle) * torsoLen * facing,
+    y: pelvis.y - Math.cos(torsoAngle) * torsoLen,
   };
 
-  const neckLen = 17 * scale;
+  const neckLen = (style === 'earth' ? 18 : 19) * scale;
   const head: Vec2 = {
-    x: chest.x + Math.sin(a.torsoAngle + a.headTilt) * neckLen * facing,
-    y: chest.y - Math.cos(a.torsoAngle + a.headTilt) * neckLen,
+    x: chest.x + Math.sin(torsoAngle + a.headTilt) * neckLen * facing,
+    y: chest.y - Math.cos(torsoAngle + a.headTilt) * neckLen,
   };
 
-  const thighLen = 41 * scale;
-  const shinLen = 42 * scale;
+  const hipSpread = (style === 'earth' ? 6.5 : 5.2) * scale;
+  const frontHip: Vec2 = {
+    x: pelvis.x + (hipSpread + hipTwist) * facing,
+    y: pelvis.y + 4 * scale,
+  };
+  const backHip: Vec2 = {
+    x: pelvis.x - (hipSpread - hipTwist) * facing,
+    y: pelvis.y + 4 * scale,
+  };
 
-  const frontHip: Vec2 = {x: pelvis.x + 5 * facing, y: pelvis.y + 4};
-  const frontKnee = limbEnd(frontHip, a.frontThigh, thighLen, facing);
-  const frontFoot = limbEnd(frontKnee, a.frontThigh - a.frontShin, shinLen, facing);
+  let frontKnee = limbEnd(frontHip, a.frontThigh, thighLen, facing);
+  let frontFoot = limbEnd(frontKnee, a.frontThigh - a.frontShin, shinLen, facing);
+  let backKnee = limbEnd(backHip, a.backThigh, thighLen, facing);
+  let backFoot = limbEnd(backKnee, a.backThigh - a.backShin, shinLen, facing);
 
-  const backHip: Vec2 = {x: pelvis.x - 5 * facing, y: pelvis.y + 4};
-  const backKnee = limbEnd(backHip, a.backThigh, thighLen, facing);
-  const backFoot = limbEnd(backKnee, a.backThigh - a.backShin, shinLen, facing);
+  // 2-bone analytical leg IK for grounded stances (clamped 171°-176° knees for upright neutral states)
+  const useGroundedIK =
+    style !== 'void' &&
+    (action === 'idle' ||
+      action === 'block' ||
+      action === 'crouch' ||
+      action === 'victory');
+  if (useGroundedIK) {
+    const stance = STYLE_STANCE_FEET[style];
+    const spreadMult =
+      action === 'crouch' ? 1.38 : action === 'block' ? 1.08 : 1.0;
+    const neutralKneeMinDeg =
+      action === 'crouch' ? undefined : action === 'block' ? 168 : 172;
+    // Apply planted IK feet whenever FK feet are near the ground plane (works in arena AND previews)
+    if (frontFoot.y > y - 42 && backFoot.y > y - 42) {
+      const fTarget: Vec2 = {
+        x: x + stance.frontX * spreadMult * scale * facing,
+        y: footFloorY,
+      };
+      const bTarget: Vec2 = {
+        x: x + stance.backX * spreadMult * scale * facing,
+        y: footFloorY,
+      };
+      const fIK = solveTwoBoneLegIK(frontHip, fTarget, thighLen, shinLen, facing, neutralKneeMinDeg);
+      const bIK = solveTwoBoneLegIK(backHip, bTarget, thighLen, shinLen, facing, neutralKneeMinDeg);
+      frontKnee = fIK.knee;
+      frontFoot = fIK.foot;
+      backKnee = bIK.knee;
+      backFoot = bIK.foot;
+    }
+  } else if (action === 'walk' && style !== 'void') {
+    // Keep stride feet grounded without sinking and knees tall & athletic (170°-176°)
+    if (frontFoot.y > footFloorY) {
+      const fIK = solveTwoBoneLegIK(
+        frontHip,
+        {x: frontFoot.x, y: footFloorY},
+        thighLen,
+        shinLen,
+        facing,
+        170,
+      );
+      frontKnee = fIK.knee;
+      frontFoot = fIK.foot;
+    }
+    if (backFoot.y > footFloorY) {
+      const bIK = solveTwoBoneLegIK(
+        backHip,
+        {x: backFoot.x, y: footFloorY},
+        thighLen,
+        shinLen,
+        facing,
+        170,
+      );
+      backKnee = bIK.knee;
+      backFoot = bIK.foot;
+    }
+  }
 
-  const upperArmLen = 29 * scale;
-  const forearmLen = 27 * scale;
+  const armRatio = style === 'earth' ? 1.04 : style === 'water' || style === 'lightning' ? 1.03 : 1.0;
+  const upperArmLen = 33 * scale * armRatio;
+  const forearmLen = 30.5 * scale * armRatio;
+  const shoulderSpread = (style === 'earth' ? 8.5 : style === 'void' ? 7.5 : style === 'wind' ? 5.8 : 6.8) * scale;
 
-  const frontShoulder: Vec2 = {x: chest.x + 6 * facing, y: chest.y + 5};
+  const frontShoulder: Vec2 = {
+    x: chest.x + (shoulderSpread + shoulderTwist) * facing,
+    y: chest.y + 5 * scale,
+  };
   const frontElbow = limbEnd(
     frontShoulder,
-    a.frontShoulder - a.torsoAngle * 0.4,
+    a.frontShoulder - torsoAngle * 0.4,
     upperArmLen,
     facing,
   );
-  const frontForearmAngle = a.frontShoulder - a.torsoAngle * 0.4 + a.frontElbow;
+  const frontForearmAngle = a.frontShoulder - torsoAngle * 0.4 + a.frontElbow;
   const frontHand = limbEnd(frontElbow, frontForearmAngle, forearmLen, facing);
 
-  const backShoulder: Vec2 = {x: chest.x - 6 * facing, y: chest.y + 5};
+  const backShoulder: Vec2 = {
+    x: chest.x - (shoulderSpread - shoulderTwist) * facing,
+    y: chest.y + 5 * scale,
+  };
   const backElbow = limbEnd(
     backShoulder,
-    a.backShoulder - a.torsoAngle * 0.4,
+    a.backShoulder - torsoAngle * 0.4,
     upperArmLen,
     facing,
   );
-  const backForearmAngle = a.backShoulder - a.torsoAngle * 0.4 + a.backElbow;
+  const backForearmAngle = a.backShoulder - torsoAngle * 0.4 + a.backElbow;
   const backHand = limbEnd(backElbow, backForearmAngle, forearmLen, facing);
 
   const weaponAngle = frontForearmAngle + a.weaponAngleOffset;

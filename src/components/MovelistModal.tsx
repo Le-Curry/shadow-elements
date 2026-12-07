@@ -37,7 +37,7 @@ import {
   UNIVERSAL_PERKS,
 } from '../game/movelist';
 import {MovePreviewKeyLabels, renderMovePreview} from '../game/renderer';
-import {MovePreviewRenderer3D} from '../game/three/movePreview3D';
+import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {ElementStyle, MatchMode, PlayableElementStyle} from '../game/types';
 import type {TouchUiPreference} from './TouchControls';
 import {
@@ -364,7 +364,6 @@ function PlayerMovelistPane({
   isTouchUi = false,
 }: PlayerMovelistPaneProps) {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
-  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [unarmedPreview, setUnarmedPreview] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
@@ -413,66 +412,39 @@ function PlayerMovelistPane({
   keycapToneRef.current = keycapTone;
   isTouchUiRef.current = isTouchUi;
 
-  // Single mount-lifetime rAF loop + ResizeObserver for immediate 0px-safe 3D/2D canvas sync
+  // Single mount-lifetime rAF loop + ResizeObserver for immediate 0px-safe 2D canvas sync
   useEffect(() => {
     const canvas = canvasRef.current;
-    const webglCanvas = webglCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const wrap = canvasWrapRef.current;
-
-    let preview3d: MovePreviewRenderer3D | null = null;
-    if (webglCanvas) {
-      try {
-        preview3d = new MovePreviewRenderer3D(webglCanvas);
-      } catch {
-        preview3d = null;
-      }
-    }
-
-    const ctx = !preview3d && canvas ? canvas.getContext('2d') : null;
-    if (!preview3d && (!canvas || !ctx)) return;
-
-    if (canvas) {
-      canvas.style.display = preview3d ? 'none' : 'block';
-    }
-    if (webglCanvas) {
-      webglCanvas.style.display = preview3d ? 'block' : 'none';
-    }
 
     let cssW = 0;
     let cssH = 0;
     let currentDpr = 1;
+    let lastCap = getEffectiveCanvasDprCap();
     let needsSync = true;
 
     const syncBackingStore = () => {
-      const targetEl = preview3d ? webglCanvas : canvas;
+      const cap = getEffectiveCanvasDprCap();
+      lastCap = cap;
       const nextW = wrap
         ? wrap.clientWidth
-        : Math.floor(targetEl?.getBoundingClientRect().width ?? 0);
+        : Math.floor(canvas.getBoundingClientRect().width);
       const nextH = wrap
         ? wrap.clientHeight
-        : Math.floor(targetEl?.getBoundingClientRect().height ?? 0);
-
-      if (preview3d) {
-        const w = nextW >= 16 ? nextW : PREVIEW_WIDTH;
-        const h = nextH >= 16 ? nextH : PREVIEW_HEIGHT;
-        preview3d.resize(w, h);
-        cssW = w;
-        cssH = h;
-        needsSync = nextW < 16 || nextH < 16;
-        return !needsSync;
-      }
-
-      if (!canvas || !ctx) return false;
+        : Math.floor(canvas.getBoundingClientRect().height);
 
       if (nextW < 16 || nextH < 16) {
-        syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, MAX_CANVAS_DPR);
+        syncCanvasDpr(canvas, ctx, PREVIEW_WIDTH, PREVIEW_HEIGHT, cap);
         cssW = PREVIEW_WIDTH;
         cssH = PREVIEW_HEIGHT;
         currentDpr = Math.max(
           1,
           Math.min(
             typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-            MAX_CANVAS_DPR,
+            cap,
           ),
         );
         return false;
@@ -482,7 +454,7 @@ function PlayerMovelistPane({
         1,
         Math.min(
           typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-          MAX_CANVAS_DPR,
+          cap,
         ),
       );
       const targetW = Math.round(nextW * dpr);
@@ -525,57 +497,45 @@ function PlayerMovelistPane({
       lastNow = now;
       elapsedRef.current += rawDt * (slowMoRef.current ? 0.5 : 1);
 
-      if (needsSync || frameCount < 4) {
+      if (needsSync || frameCount < 4 || getEffectiveCanvasDprCap() !== lastCap) {
         syncBackingStore();
       }
       frameCount += 1;
 
-      if (preview3d) {
-        preview3d.render(
-          previewStyleRef.current,
-          selectedMoveIdRef.current,
-          elapsedRef.current,
-          {
-            unarmed: unarmedRef.current,
-            showHitboxes: showHitboxesRef.current,
-          },
-        );
-      } else if (ctx) {
-        const drawW = cssW > 0 ? cssW : PREVIEW_WIDTH;
-        const drawH = cssH > 0 ? cssH : PREVIEW_HEIGHT;
+      const drawW = cssW > 0 ? cssW : PREVIEW_WIDTH;
+      const drawH = cssH > 0 ? cssH : PREVIEW_HEIGHT;
 
-        ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
-        ctx.fillStyle = '#050307';
-        ctx.fillRect(0, 0, drawW, drawH);
+      ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+      ctx.fillStyle = '#050307';
+      ctx.fillRect(0, 0, drawW, drawH);
 
-        const scale = Math.min(drawW / PREVIEW_WIDTH, drawH / PREVIEW_HEIGHT);
-        const offsetX = (drawW - PREVIEW_WIDTH * scale) * 0.5;
-        const offsetY = (drawH - PREVIEW_HEIGHT * scale) * 0.5;
-        ctx.setTransform(
-          scale * currentDpr,
-          0,
-          0,
-          scale * currentDpr,
-          offsetX * currentDpr,
-          offsetY * currentDpr,
-        );
+      const scale = Math.min(drawW / PREVIEW_WIDTH, drawH / PREVIEW_HEIGHT);
+      const offsetX = (drawW - PREVIEW_WIDTH * scale) * 0.5;
+      const offsetY = (drawH - PREVIEW_HEIGHT * scale) * 0.5;
+      ctx.setTransform(
+        scale * currentDpr,
+        0,
+        0,
+        scale * currentDpr,
+        offsetX * currentDpr,
+        offsetY * currentDpr,
+      );
 
-        renderMovePreview(
-          ctx,
-          previewStyleRef.current,
-          selectedMoveIdRef.current,
-          elapsedRef.current,
-          PREVIEW_WIDTH,
-          PREVIEW_HEIGHT,
-          {
-            unarmed: unarmedRef.current,
-            showHitboxes: showHitboxesRef.current,
-            keyLabels: keyLabelsRef.current,
-            keycapTone: keycapToneRef.current,
-            inputDisplayMode: isTouchUiRef.current ? 'touch' : 'keyboard',
-          },
-        );
-      }
+      renderMovePreview(
+        ctx,
+        previewStyleRef.current,
+        selectedMoveIdRef.current,
+        elapsedRef.current,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+        {
+          unarmed: unarmedRef.current,
+          showHitboxes: showHitboxesRef.current,
+          keyLabels: keyLabelsRef.current,
+          keycapTone: keycapToneRef.current,
+          inputDisplayMode: isTouchUiRef.current ? 'touch' : 'keyboard',
+        },
+      );
       rafId = requestAnimationFrame(frame);
     };
 
@@ -583,7 +543,6 @@ function PlayerMovelistPane({
     return () => {
       cancelAnimationFrame(rafId);
       ro?.disconnect();
-      preview3d?.dispose();
       window.removeEventListener('resize', markDirty);
       window.removeEventListener('orientationchange', markDirty);
     };
@@ -767,16 +726,10 @@ function PlayerMovelistPane({
             className="movelist-canvas-stage flex-1 min-h-0 flex items-center justify-center rounded-lg bg-[#050307] border border-amber-100/14 shadow-[inset_0_2px_14px_rgba(0,0,0,0.85)] overflow-hidden"
           >
             <canvas
-              ref={webglCanvasRef}
-              width={PREVIEW_WIDTH}
-              height={PREVIEW_HEIGHT}
-              className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] block"
-            />
-            <canvas
               ref={canvasRef}
               width={PREVIEW_WIDTH}
               height={PREVIEW_HEIGHT}
-              className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] hidden"
+              className="movelist-preview-canvas max-w-full max-h-full w-auto h-auto aspect-[42/25] block"
             />
           </div>
 
