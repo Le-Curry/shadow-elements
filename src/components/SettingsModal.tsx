@@ -1298,8 +1298,8 @@ export function SettingsModal({
                     </h3>
                     <p className="text-xs text-amber-100/65 mt-0.5">
                       {devUnlockAll
-                        ? 'Unlock Everything (Dev Mode) is ON — Kage, Void Eclipse arena, all headgear, trails, Raid boss weapons & Grandmaster prestige are unlocked without altering real save data.'
-                        : 'Unlock Everything (Dev Mode) — temporarily unlocks all fighters, cosmetics, trails, Raid weapons & Grandmaster rank without overwriting real progression.'}
+                        ? 'Unlock Everything (Dev Mode) is ON — Kage, Void Eclipse arena, all Motion Trail & Aura styles & Grandmaster prestige are unlocked without altering real save data.'
+                        : 'Unlock Everything (Dev Mode) — temporarily unlocks all fighters, Void Eclipse arena, Motion Trail & Aura styles & Grandmaster rank without overwriting real progression.'}
                     </p>
                   </div>
                   {devUnlockAll && (

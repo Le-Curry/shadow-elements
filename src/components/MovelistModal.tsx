@@ -239,7 +239,9 @@ function MoveCard({
 
   return (
     <button
-      type="button" onClick={onSelect}
+      type="button"
+      onClick={onSelect}
+      onMouseEnter={isTouchUi ? undefined : onSelect}
       className={`movelist-move-card w-full min-h-[44px] text-left rounded-xl border px-3.5 py-3 transition-all cursor-pointer ${
         selected
           ? isSignature && accent
@@ -277,9 +279,9 @@ function MoveCard({
           {isTouchUi ? (
             <TouchCommandRow moveId={move.id} compact fighterStyle={fighterStyle} />
           ) : (
-            move.keys.map((keycap) => (
+            move.keys.map((keycap, kIdx) => (
               <kbd
-                key={keycap}
+                key={`${move.id}-${keycap}-${kIdx}`}
                 className={`px-2 py-0.5 text-[11px] font-mono-tabular font-semibold bg-black/75 border rounded whitespace-nowrap ${kbdClass}`}
               >
                 {keycap}
@@ -793,9 +795,9 @@ function PlayerMovelistPane({
                     fighterStyle={previewStyle}
                   />
                 ) : (
-                  activeMoveSpec.keys.map((k) => (
+                  activeMoveSpec.keys.map((k, kIdx) => (
                     <kbd
-                      key={k}
+                      key={`cutout-${activeMoveSpec.id}-${k}-${kIdx}`}
                       className={`px-1.5 py-0.5 text-[10px] font-mono-tabular font-semibold bg-black/80 border rounded whitespace-nowrap ${
                         keycapTone === 'cyan'
                           ? 'text-cyan-200 border-cyan-300/30'

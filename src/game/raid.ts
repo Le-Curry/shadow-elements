@@ -4,7 +4,6 @@ import {
   ElementStyle,
   RaidBossId,
   RaidDifficulty,
-  WeaponSilhouetteId,
 } from './types';
 
 const RAID_CLEARS_KEY = 'shadow_elements_raid_clears_v1';
@@ -24,8 +23,7 @@ export interface RaidBossSpec {
   hazardKind: 'magma_fissure' | 'lightning_pillar' | 'void_rift';
   hazardLabel: string;
   hazardInterval: number;
-  rewardWeaponId: WeaponSilhouetteId;
-  rewardWeaponName: string;
+  titanWeaponName: string;
   description: string;
 }
 
@@ -51,8 +49,7 @@ export const RAID_BOSS_SPECS: Record<RaidBossId, RaidBossSpec> = {
     hazardKind: 'magma_fissure',
     hazardLabel: 'Magma Fissure',
     hazardInterval: 6.2,
-    rewardWeaponId: 'colossus_cleaver',
-    rewardWeaponName: 'Colossus Cleaver',
+    titanWeaponName: 'Colossus Cleaver',
     description:
       'Armored volcanic juggernaut. Shatter its poise shield with Heavy & Skill strikes and Shadow-Step past erupting floor fissures.',
   },
@@ -71,8 +68,7 @@ export const RAID_BOSS_SPECS: Record<RaidBossId, RaidBossSpec> = {
     hazardKind: 'lightning_pillar',
     hazardLabel: 'Lightning Pillar',
     hazardInterval: 5.4,
-    rewardWeaponId: 'leviathan_trident',
-    rewardWeaponName: 'Leviathan Trident',
+    titanWeaponName: 'Leviathan Trident',
     description:
       'Relentless tempest titan wielding long-reach arcs and telegraphed sky-lightning pillars that stun anyone caught inside.',
   },
@@ -91,10 +87,9 @@ export const RAID_BOSS_SPECS: Record<RaidBossId, RaidBossSpec> = {
     hazardKind: 'void_rift',
     hazardLabel: 'Eclipse Rift',
     hazardInterval: 5.0,
-    rewardWeaponId: 'archon_scythe',
-    rewardWeaponName: 'Archon Scythe',
+    titanWeaponName: 'Archon Scythe',
     description:
-      'Towering shadow deity cycling aggressive combo skills and dual-sided Eclipse Rifts. Defeat to claim the Archon Scythe.',
+      'Towering shadow deity cycling aggressive combo skills and dual-sided Eclipse Rifts. Shatter its poise shield to survive the eclipse.',
   },
 };
 

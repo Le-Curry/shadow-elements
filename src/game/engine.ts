@@ -88,7 +88,6 @@ import {
   GameState,
   GrappleDir,
   HUDStateSnapshot,
-  HeadgearId,
   InputState,
   LanternProp,
   MartialPerkId,
@@ -109,7 +108,6 @@ import {
   TrailStyleId,
   VoidStance,
   WeaponEnchantment,
-  WeaponSilhouetteId,
 } from './types';
 import {
   FIGHTER_COMBO_SKILLS,
@@ -122,6 +120,143 @@ import {
   getResonanceModifiers,
 } from './resonance';
 import {RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from './raid';
+import {
+  ELEMENTAL_STATUS_DURATIONS,
+  ELEMENTAL_STYLE_EFFECTS,
+} from './elementalEffects';
+
+function clearElementalStatuses(f: Fighter) {
+  f.chillTimer = 0;
+  f.burnTimer = 0;
+  f.burnTickTimer = 0;
+  f.crackedGuardTimer = 0;
+  f.crackedGuardHits = 0;
+  f.soakedTimer = 0;
+  f.tailwindTimer = 0;
+  f.galeLiftTimer = 0;
+  f.shockTimer = 0;
+  f.shockHitCount = 0;
+  f.dazzleTimer = 0;
+  f.voidSiphonTimer = 0;
+  f.statusFxTimer = 0;
+}
+
+function applyElementalStyleEffect(
+  state: GameState,
+  attacker: Fighter,
+  defender: Fighter,
+  impactX: number,
+  impactY: number,
+) {
+  const style = attacker.style;
+  const spec = ELEMENTAL_STYLE_EFFECTS[style];
+
+  if (style === 'fire') {
+    const isFresh = defender.burnTimer <= 0;
+    defender.burnTimer = ELEMENTAL_STATUS_DURATIONS.burn;
+    if (isFresh) {
+      defender.burnTickTimer = ELEMENTAL_STATUS_DURATIONS.burnTickInterval;
+      spawnFloatingText(state, defender.x, defender.y - 208, 'IGNITE!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#fb923c', 6, 210, 'ember');
+  } else if (style === 'earth') {
+    const isFresh = defender.crackedGuardTimer <= 0;
+    defender.crackedGuardTimer = ELEMENTAL_STATUS_DURATIONS.cracked;
+    if (isFresh) {
+      defender.crackedGuardHits = 0;
+      spawnFloatingText(state, defender.x, defender.y - 208, 'CRACKED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#fbbf24', 6, 240, 'spark');
+  } else if (style === 'water') {
+    const isFresh = defender.soakedTimer <= 0;
+    defender.soakedTimer = ELEMENTAL_STATUS_DURATIONS.soaked;
+    if (isFresh) {
+      spawnFloatingText(state, defender.x, defender.y - 208, 'SOAKED!', spec.color, 0.86);
+    }
+    state.particles.push({
+      x: defender.x,
+      y: defender.y - 4,
+      vx: 0,
+      vy: 0,
+      size: 28,
+      color: '#38bdf8',
+      alpha: 0.78,
+      life: 0.34,
+      maxLife: 0.34,
+      gravity: 0,
+      kind: 'ring',
+    });
+    spawnSparks(state, impactX, impactY, '#7dd3fc', 5, 190, 'ember');
+  } else if (style === 'wind') {
+    const isFresh = attacker.tailwindTimer <= 0;
+    attacker.tailwindTimer = ELEMENTAL_STATUS_DURATIONS.tailwind;
+    defender.galeLiftTimer = ELEMENTAL_STATUS_DURATIONS.galeLift;
+    if (isFresh) {
+      spawnFloatingText(state, attacker.x, attacker.y - 196, 'TAILWIND!', spec.color, 0.84);
+    }
+    state.particles.push({
+      x: attacker.x,
+      y: attacker.y - 10,
+      vx: 0,
+      vy: 0,
+      size: 26,
+      color: '#34d399',
+      alpha: 0.72,
+      life: 0.28,
+      maxLife: 0.28,
+      gravity: 0,
+      kind: 'ring',
+    });
+  } else if (style === 'lightning') {
+    const isFresh = defender.shockTimer <= 0;
+    defender.shockTimer = ELEMENTAL_STATUS_DURATIONS.shocked;
+    if (isFresh) {
+      defender.shockHitCount = 0;
+      spawnFloatingText(state, defender.x, defender.y - 208, 'SHOCKED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#fde047', 6, 300, 'spark');
+  } else if (style === 'ice') {
+    const isFresh = defender.chillTimer <= 0;
+    defender.chillTimer = Math.max(defender.chillTimer, ELEMENTAL_STATUS_DURATIONS.chilled);
+    if (isFresh) {
+      spawnFloatingText(state, defender.x, defender.y - 208, 'CHILLED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#bae6fd', 6, 175, 'ember');
+  } else if (style === 'light') {
+    const isFresh = defender.dazzleTimer <= 0;
+    defender.dazzleTimer = ELEMENTAL_STATUS_DURATIONS.dazzled;
+    if (isFresh) {
+      const heal = ELEMENTAL_STATUS_DURATIONS.dazzleHealAmount;
+      if (attacker.hp > 0 && attacker.hp < attacker.maxHp) {
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+      }
+      attacker.solarFlareFlashTimer = Math.max(attacker.solarFlareFlashTimer, 0.28);
+      spawnFloatingText(state, defender.x, defender.y - 208, 'DAZZLED!', spec.color, 0.86);
+      spawnFloatingText(state, attacker.x, attacker.y - 188, `+${heal} HP`, '#fde047', 0.82);
+      state.particles.push({
+        x: impactX,
+        y: impactY,
+        vx: 0,
+        vy: 0,
+        size: 36,
+        color: '#fef08a',
+        alpha: 0.9,
+        life: 0.28,
+        maxLife: 0.28,
+        gravity: 0,
+        kind: 'ring',
+      });
+    }
+    spawnSparks(state, impactX, impactY, '#fef08a', 5, 180, 'ember');
+  } else if (style === 'void') {
+    const isFresh = defender.voidSiphonTimer <= 0;
+    defender.voidSiphonTimer = ELEMENTAL_STATUS_DURATIONS.siphon;
+    if (isFresh) {
+      spawnFloatingText(state, defender.x, defender.y - 208, 'SIPHON!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#c084fc', 6, 200, 'ember');
+  }
+}
 
 const SURGE_CLASH_WINDOW = 0.25;
 const SURGE_CLASH_DURATION = 2.5;
@@ -1286,6 +1421,18 @@ function createFighter(
     glacialMirrorTimer: 0,
     glacialMirrorFlashTimer: 0,
     chillTimer: 0,
+    burnTimer: 0,
+    burnTickTimer: 0,
+    crackedGuardTimer: 0,
+    crackedGuardHits: 0,
+    soakedTimer: 0,
+    tailwindTimer: 0,
+    galeLiftTimer: 0,
+    shockTimer: 0,
+    shockHitCount: 0,
+    dazzleTimer: 0,
+    voidSiphonTimer: 0,
+    statusFxTimer: 0,
     voltDashDone: false,
     solarFlareFlashTimer: 0,
     canExtraAirJump: false,
@@ -1295,13 +1442,12 @@ function createFighter(
     secondWindUsed,
     secondWindFlashTimer: 0,
     parryFlashTimer: 0,
+    critEyeFlashTimer: 0,
     buffer: null,
     weaponTrail: [],
     offhandTrail: [],
     kickTrail: [],
-    headgear: (cosmetics?.headgear ?? 'none') as HeadgearId,
     trailStyle: (cosmetics?.trailStyle ?? 'default') as TrailStyleId,
-    weaponStyle: (cosmetics?.weaponStyle ?? 'default') as WeaponSilhouetteId,
     scale: 1,
   };
 }
@@ -1460,7 +1606,6 @@ export function createMatchState(
     p2.hp = scaledHp;
     p2.displayHp = scaledHp;
     p2.scale = raidSpec.scale;
-    p2.weaponStyle = raidSpec.rewardWeaponId;
     raidState = {
       active: true,
       bossId: raidSpec.id,
@@ -1706,8 +1851,8 @@ function resetForNextRound(state: GameState) {
 
   const isLocalPvP = state.mode === 'local_pvp';
   const isAiVsAi = state.mode === 'ai_vs_ai';
-  const p1Cos = {headgear: state.p1.headgear, trailStyle: state.p1.trailStyle};
-  const p2Cos = {headgear: state.p2.headgear, trailStyle: state.p2.trailStyle};
+  const p1Cos = {trailStyle: state.p1.trailStyle};
+  const p2Cos = {trailStyle: state.p2.trailStyle};
   state.p1 = createFighter(
     'p1',
     p1Style,
@@ -1837,9 +1982,7 @@ function advanceSurvivalBout(state: GameState) {
     tier === 0 ? 'novice' : tier <= 2 ? 'master' : 'grandmaster';
 
   const p1SurvCos: FighterCosmetics = {
-    headgear: p1.headgear,
     trailStyle: p1.trailStyle,
-    weaponStyle: p1.weaponStyle,
   };
   state.p1 = createFighter(
     'p1',
@@ -2230,7 +2373,9 @@ function startDodge(f: Fighter, dir: -1 | 1, speedMult = 1) {
   f.actionDuration = DODGE_DURATION;
   f.attackPhase = 'none';
   f.dodgeDir = dir;
-  f.vx = dir * DODGE_SPEED * speedMult;
+  const tailwindDashMult = f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
+  const chillDashMult = f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
+  f.vx = dir * DODGE_SPEED * speedMult * tailwindDashMult * chillDashMult;
   f.invulnTimer = DODGE_INVULN_DURATION;
   f.dodgeCooldown = f.perks.includes('acrobat')
     ? DODGE_COOLDOWN * 0.65
@@ -2705,6 +2850,7 @@ function startAttack(
 
   const isDisarmed = f.disarmTimer > 0;
   const downHeld = input?.down ?? false;
+
   const variant: AttackVariant =
     kind === 'light' || kind === 'heavy'
       ? input
@@ -2722,14 +2868,8 @@ function startAttack(
     f.action = 'attack_light';
     f.actionDuration = atk.windup + atk.active + atk.recovery;
     if (f.grounded) {
-      if (variant === 'forward') {
-        f.vx = f.facing * (f.style === 'wind' || isDisarmed ? 285 : 235);
-      } else if (variant === 'up' || variant === 'down') {
-        f.vx = f.facing * 35;
-      } else {
-        const stepBoost = f.comboStep === 3 ? 130 : f.comboStep === 2 ? 85 : 55;
-        f.vx = f.facing * (f.style === 'wind' || isDisarmed ? stepBoost + 35 : stepBoost);
-      }
+      const stepBoost = f.comboStep === 3 ? 130 : f.comboStep === 2 ? 85 : 55;
+      f.vx = f.facing * (f.style === 'wind' || isDisarmed ? stepBoost + 35 : stepBoost);
     }
     if (isDisarmed) {
       sound.playPunchWhoosh(false, f.comboStep);
@@ -2750,9 +2890,7 @@ function startAttack(
       f.vx = f.facing * (f.style === 'wind' ? 250 : 190);
       f.vy = Math.max(f.vy, 760);
     } else if (f.grounded) {
-      if (variant === 'forward') {
-        f.vx = f.facing * (isDisarmed ? 255 : f.style === 'wind' ? 465 : 295);
-      } else if (variant === 'up' || variant === 'down') {
+      if (variant === 'down') {
         f.vx = f.facing * 50;
       } else {
         f.vx = f.facing * (isDisarmed ? 160 : f.style === 'wind' ? 430 : 80);
@@ -2764,14 +2902,13 @@ function startAttack(
       sound.playSwing(f.style, true, 1);
     }
   } else if (kind === 'kick') {
-    // Effortless core kicks: single fast standing kick, Down + Kick low sweep, or simple jump kick
+    // Streamlined core kicks: single fast kick, Down + KICK low sweep, Air KICK
     f.attackVariant = 'neutral';
     const kickVariant: KickVariant = !f.grounded
       ? 'kick_jump'
       : downHeld
         ? 'kick_sweep'
         : 'kick_stand';
-
     f.comboStep = 1;
     const atk = getEffectiveTimings(f, getKickAttackSpec(kickVariant, 1));
     f.action = kickVariant;
@@ -3027,9 +3164,15 @@ function updateFighter(
   const stanceSpeedMult =
     f.isBoss && f.voidStance === 'fire' ? 1.22 : 1;
   const mistSlowMult = f.mistSlowTimer > 0 ? 0.6 : 1;
-  const chillSlowMult = f.chillTimer > 0 ? 0.65 : 1;
+  const chillSlowMult = f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
+  const tailwindSpeedMult = f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
   const effectiveWalkSpeed =
-    spec.walkSpeed * stanceSpeedMult * mistSlowMult * chillSlowMult * resMods.moveSpeedMult;
+    spec.walkSpeed *
+    stanceSpeedMult *
+    mistSlowMult *
+    chillSlowMult *
+    tailwindSpeedMult *
+    resMods.moveSpeedMult;
   const jumpVel = spec.jumpVelocity * (f.perks.includes('acrobat') ? 1.07 : 1);
 
   if (f.displayHp > f.hp) {
@@ -3046,9 +3189,11 @@ function updateFighter(
   f.throwCooldown = 0;
   const instantCd =
     state.mode === 'training' && state.training.instantSkillCooldown;
-  f.skillCooldowns[0] = instantCd ? 0 : Math.max(0, f.skillCooldowns[0] - dt);
-  f.skillCooldowns[1] = instantCd ? 0 : Math.max(0, f.skillCooldowns[1] - dt);
-  f.skillCooldowns[2] = instantCd ? 0 : Math.max(0, f.skillCooldowns[2] - dt);
+  const soakedCdMult =
+    f.soakedTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.soakedCooldownSlow : 1;
+  f.skillCooldowns[0] = instantCd ? 0 : Math.max(0, f.skillCooldowns[0] - dt * soakedCdMult);
+  f.skillCooldowns[1] = instantCd ? 0 : Math.max(0, f.skillCooldowns[1] - dt * soakedCdMult);
+  f.skillCooldowns[2] = instantCd ? 0 : Math.max(0, f.skillCooldowns[2] - dt * soakedCdMult);
   f.assistCooldown = Math.max(0, f.assistCooldown - dt);
   if (
     state.phase === 'FIGHTING' &&
@@ -3078,9 +3223,59 @@ function updateFighter(
   f.glacialMirrorTimer = Math.max(0, f.glacialMirrorTimer - dt);
   f.glacialMirrorFlashTimer = Math.max(0, f.glacialMirrorFlashTimer - dt);
   f.chillTimer = Math.max(0, f.chillTimer - dt);
+  if (f.burnTimer > 0) {
+    f.burnTimer = Math.max(0, f.burnTimer - dt);
+    if (state.phase === 'FIGHTING' && f.action !== 'ko') {
+      f.burnTickTimer -= dt;
+      if (f.burnTickTimer <= 0) {
+        f.burnTickTimer += ELEMENTAL_STATUS_DURATIONS.burnTickInterval;
+        if (f.hp > 1) {
+          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.burnTickDamage);
+          spawnFloatingText(
+            state,
+            f.x + (Math.random() - 0.5) * 20,
+            f.y - 166,
+            `-${ELEMENTAL_STATUS_DURATIONS.burnTickDamage}`,
+            '#fb923c',
+            0.72,
+          );
+        }
+      }
+    }
+    if (f.burnTimer === 0) f.burnTickTimer = 0;
+  }
+  if (f.crackedGuardTimer > 0) {
+    f.crackedGuardTimer = Math.max(0, f.crackedGuardTimer - dt);
+    if (f.crackedGuardTimer === 0) f.crackedGuardHits = 0;
+  }
+  f.soakedTimer = Math.max(0, f.soakedTimer - dt);
+  f.tailwindTimer = Math.max(0, f.tailwindTimer - dt);
+  f.galeLiftTimer = Math.max(0, f.galeLiftTimer - dt);
+  if (f.shockTimer > 0) {
+    f.shockTimer = Math.max(0, f.shockTimer - dt);
+    if (f.shockTimer === 0) f.shockHitCount = 0;
+  }
+  f.dazzleTimer = Math.max(0, f.dazzleTimer - dt);
+  if (f.voidSiphonTimer > 0) {
+    f.voidSiphonTimer = Math.max(0, f.voidSiphonTimer - dt);
+    if (
+      state.phase === 'FIGHTING' &&
+      f.action !== 'ko' &&
+      opponent.action !== 'ko' &&
+      f.energy > 0
+    ) {
+      const drained = Math.min(
+        f.energy,
+        ELEMENTAL_STATUS_DURATIONS.siphonRatePerSec * dt,
+      );
+      f.energy = Math.max(0, f.energy - drained);
+      opponent.energy = Math.min(opponent.maxEnergy, opponent.energy + drained);
+    }
+  }
   f.solarFlareFlashTimer = Math.max(0, f.solarFlareFlashTimer - dt);
   f.secondWindFlashTimer = Math.max(0, f.secondWindFlashTimer - dt);
   f.parryFlashTimer = Math.max(0, f.parryFlashTimer - dt);
+  f.critEyeFlashTimer = Math.max(0, f.critEyeFlashTimer - dt);
   f.dynamicCancelSmearTimer = Math.max(0, f.dynamicCancelSmearTimer - dt);
   f.wallJumpCooldown = Math.max(0, f.wallJumpCooldown - dt);
 
@@ -4021,7 +4216,9 @@ function updateFighter(
     }
 
     const windupChillMult =
-      f.chillTimer > 0 && f.attackPhase === 'windup' ? 0.65 : 1;
+      f.chillTimer > 0 && f.attackPhase === 'windup'
+        ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty
+        : 1;
     f.actionTime += dt * windupChillMult;
 
     // Queue next hit in 3-hit neutral light combo
@@ -4033,16 +4230,6 @@ function updateFighter(
       input.lightPressed
     ) {
       f.comboQueued = true;
-    }
-
-    // Queue next hit in 3-hit standing kick chain (Snap -> Roundhouse -> Crescent Axe)
-    if (
-      state.phase === 'FIGHTING' &&
-      f.action === 'kick_stand' &&
-      f.comboStep < 3 &&
-      input.kickPressed
-    ) {
-      f.kickComboQueued = true;
     }
 
     let windup = 0;
@@ -4071,10 +4258,7 @@ function updateFighter(
       active = atk.active;
       recovery = atk.recovery;
     } else if (isKickAction(f.action)) {
-      const atk = getEffectiveTimings(
-        f,
-        getKickAttackSpec(f.action, f.comboStep),
-      );
+      const atk = getEffectiveTimings(f, getKickAttackSpec(f.action, f.comboStep));
       windup = atk.windup;
       active = atk.active;
       recovery = atk.recovery;
@@ -4685,8 +4869,7 @@ function updateFighter(
 
     if (f.actionTime >= f.actionDuration) {
       const wasChainable =
-        (f.action === 'attack_light' && f.attackVariant === 'neutral') ||
-        f.action === 'kick_stand';
+        f.action === 'attack_light' && f.attackVariant === 'neutral';
       const finishedStep = f.comboStep;
       f.attackPhase = 'none';
       f.attackVariant = 'neutral';
@@ -4833,13 +5016,12 @@ function updateFighter(
         f.action = 'idle';
       }
     } else {
-      // Hayate Gale Vault: allow refreshed mid-air double jump on fresh Up press
-      if (f.canExtraAirJump && upFreshPress) {
+      if (f.canExtraAirJump && upFreshPress && f.actionTime > 0.08) {
         f.canExtraAirJump = false;
-        f.vy = jumpVel * 0.92;
+        f.vy = jumpVel * 0.88;
         f.action = 'jump';
         f.actionTime = 0;
-        spawnSparks(state, f.x, f.y - 30, '#a7f3d0', 10, 280, 'wind');
+        spawnSparks(state, f.x, f.y - 30, '#e2e8f0', 6, 220, 'dust');
       }
       const airSpeedRatio = f.perks.includes('acrobat') ? 0.96 : 0.85;
       if (input.left && !input.right) f.vx = -effectiveWalkSpeed * airSpeedRatio;
@@ -4863,7 +5045,13 @@ function updateFighter(
 function applyPhysics(state: GameState, f: Fighter, dt: number) {
   f.x += f.vx * dt;
   if (!f.grounded) {
-    f.vy += GRAVITY * dt;
+    const galeFloatMult =
+      f.galeLiftTimer > 0 &&
+      f.vy > 0 &&
+      (f.action === 'hitstun' || f.action === 'stunned' || f.action === 'knockdown')
+        ? ELEMENTAL_STATUS_DURATIONS.galeLiftGravityMult
+        : 1;
+    f.vy += GRAVITY * galeFloatMult * dt;
     f.y += f.vy * dt;
     if (f.y >= FLOOR_Y) {
       f.y = FLOOR_Y;
@@ -5470,35 +5658,88 @@ function applyDamageHit(
 
     const attackerRes = getFighterResonanceMods(state, attacker.id);
     const defenderRes = getFighterResonanceMods(state, defender.id);
+    const crackedPoiseMult =
+      defender.crackedGuardTimer > 0
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedPoiseReduction
+        : 1;
     const chip = isProjectile
       ? 0
-      : Math.max(1, Math.round(damage * 0.2 * defenderRes.chipDamageMult));
+      : Math.max(
+          1,
+          Math.round(damage * 0.2 * defenderRes.chipDamageMult * crackedPoiseMult),
+        );
     defender.hp = Math.max(0, defender.hp - chip);
     if (defender.id === 'p1' && chip > 0) {
       state.bountyTracker.p1TookGuardChipThisRound = true;
     }
-    defender.action = 'block';
-    defender.blockFlashTimer = 0.16;
-    defender.vx = knockDir * knockback * (isProjectile ? 0.26 : 0.38);
+    const triggersCrackedBreak =
+      !isProjectile &&
+      defender.crackedGuardTimer > 0 &&
+      (++defender.crackedGuardHits >= 2 ||
+        attacker.action === 'attack_heavy' ||
+        attacker.action === 'skill');
+    if (triggersCrackedBreak) {
+      defender.crackedGuardHits = 0;
+      defender.action = 'stunned';
+      defender.stunTimer = Math.max(defender.stunTimer, 0.55);
+      defender.attackPhase = 'none';
+      defender.vx = knockDir * knockback * 0.62;
+      state.hitStopTimer = 0.06;
+      sound.playGlacialShatter();
+      state.particles.push({
+        x: impactX,
+        y: impactY,
+        vx: 0,
+        vy: 0,
+        size: 36,
+        color: '#fbbf24',
+        alpha: 0.95,
+        life: 0.28,
+        maxLife: 0.28,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, impactX, impactY, '#fbbf24', 12, 340, 'spark');
+      spawnFloatingText(
+        state,
+        defender.x,
+        defender.y - 186,
+        'GUARD BREAK!',
+        '#fbbf24',
+        1.08,
+      );
+    } else {
+      defender.action = 'block';
+      defender.blockFlashTimer = 0.16;
+      defender.vx =
+        knockDir * knockback * (isProjectile ? 0.26 : 0.38 * crackedPoiseMult);
+      state.hitStopTimer = 0.032;
+      sound.playBlock();
+      spawnSparks(state, impactX, impactY, '#fde68a', 10, 290, 'spark');
+      spawnFloatingText(
+        state,
+        defender.x,
+        defender.y - 168,
+        isProjectile ? 'BLOCKED' : `-${chip} GUARD`,
+        '#fde68a',
+        0.78,
+      );
+    }
     defender.comboStep = 1;
     defender.comboLinkTimer = 0;
-    addEnergyWithEnchantment(attacker, energyOnBlock, attackerRes.energyGainMult);
+    const soakedBlockBonus =
+      defender.soakedTimer > 0
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus
+        : 1;
+    addEnergyWithEnchantment(
+      attacker,
+      energyOnBlock * soakedBlockBonus,
+      attackerRes.energyGainMult,
+    );
     addEnergyWithEnchantment(
       defender,
       isProjectile ? 2 : 4,
       defenderRes.energyGainMult,
-    );
-
-    state.hitStopTimer = 0.032;
-    sound.playBlock();
-    spawnSparks(state, impactX, impactY, '#fde68a', 10, 290, 'spark');
-    spawnFloatingText(
-      state,
-      defender.x,
-      defender.y - 168,
-      isProjectile ? 'BLOCKED' : `-${chip} GUARD`,
-      '#fde68a',
-      0.78,
     );
     if (
       state.mode === 'training' &&
@@ -5561,9 +5802,15 @@ function applyDamageHit(
       attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + 5);
     }
 
-    // Critical Hit calculation on unblocked melee/kick strikes
+    // Critical Hit calculation on unblocked melee/kick strikes (disabled while Dazzled)
     let isCrit = false;
-    if (!isSurge && !isProjectile && !isCounterSlash && !hasPoise) {
+    if (
+      !isSurge &&
+      !isProjectile &&
+      !isCounterSlash &&
+      !hasPoise &&
+      attacker.dazzleTimer <= 0
+    ) {
       const baseCrit =
         attacker.action === 'attack_heavy' || isComboFinisher
           ? CRIT_CHANCE_HEAVY
@@ -5632,6 +5879,16 @@ function applyDamageHit(
             : 1
         : 1;
 
+    const crackedDmgMult =
+      defender.crackedGuardTimer > 0 &&
+      (attacker.action === 'attack_heavy' || attacker.action === 'skill')
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedHeavySkillBonus
+        : 1;
+    const dazzleOutMult =
+      attacker.dazzleTimer > 0
+        ? 1 - ELEMENTAL_STATUS_DURATIONS.dazzleDamagePenalty
+        : 1;
+
     const finalDamage = Math.max(
       1,
       Math.round(
@@ -5642,6 +5899,8 @@ function applyDamageHit(
           headhunterMult *
           ironGripMult *
           stoneArmorMult *
+          crackedDmgMult *
+          dazzleOutMult *
           comboScale *
           attackerRes.damageMult *
           raidOutMult *
@@ -5690,7 +5949,14 @@ function applyDamageHit(
             : attacker.action === 'skill'
               ? 1.45
               : 0.7;
-      const shieldDmg = Math.max(1, Math.round(damage * shieldBonus));
+      const crackedShieldMult =
+        defender.crackedGuardTimer > 0
+          ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedPoiseReduction
+          : 1;
+      const shieldDmg = Math.max(
+        1,
+        Math.round(damage * shieldBonus * crackedShieldMult),
+      );
       state.raid.shield = Math.max(0, state.raid.shield - shieldDmg);
       if (state.raid.shield === 0) {
         state.raid.staggerTimer = 3.0;
@@ -5812,8 +6078,59 @@ function applyDamageHit(
       }
     }
 
+    // Cracked Guard earth-fracture impact ticks when struck
+    if (defender.crackedGuardTimer > 0) {
+      spawnSparks(state, impactX, impactY, '#f59e0b', 4, 180, 'spark');
+    }
+
+    // Volt • Static Shock: every 2nd hit triggers a 0.22s micro-paralyze jolt +2 arc damage
+    if (defender.shockTimer > 0 && defender.hp > 0) {
+      defender.shockHitCount += 1;
+      if (defender.shockHitCount % 2 === 0) {
+        defender.hp = Math.max(
+          0,
+          defender.hp - ELEMENTAL_STATUS_DURATIONS.shockArcDamage,
+        );
+        if (!hasPoise) {
+          stunDuration = Math.max(
+            stunDuration,
+            ELEMENTAL_STATUS_DURATIONS.shockJoltDuration,
+          );
+        }
+        spawnSparks(state, impactX, impactY, '#fde047', 8, 340, 'spark');
+        spawnFloatingText(
+          state,
+          defender.x,
+          defender.y - 194,
+          `JOLT +${ELEMENTAL_STATUS_DURATIONS.shockArcDamage}`,
+          '#fde047',
+          0.84,
+        );
+      }
+    }
+
+    // Trigger Elemental Style Combat Effect on Signature Combo Skills, Heavy Finishers & Surges
+    if (
+      !isProjectile &&
+      !isCounterSlash &&
+      defender.hp > 0 &&
+      (attacker.action === 'skill' ||
+        attacker.action === 'attack_heavy' ||
+        isSurge)
+    ) {
+      applyElementalStyleEffect(state, attacker, defender, impactX, impactY);
+    }
+
     defender.hitFlashTimer = isCrit ? 0.16 : 0.11;
-    addEnergyWithEnchantment(attacker, energyOnHit, attackerRes.energyGainMult);
+    const soakedEnergyMult =
+      defender.soakedTimer > 0
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus
+        : 1;
+    addEnergyWithEnchantment(
+      attacker,
+      energyOnHit * soakedEnergyMult,
+      attackerRes.energyGainMult,
+    );
     addEnergyWithEnchantment(
       defender,
       isMultiHitTick ? 3 : isProjectile ? 5 : 9,
@@ -6034,7 +6351,10 @@ function applyDamageHit(
         attacker.id === 'p1' ? state.p1ComboHits : state.p2ComboHits;
       const fighterStats = state.combatStats[attacker.id];
       fighterStats.hitsLanded += 1;
-      if (isCrit) fighterStats.criticalHits += 1;
+      if (isCrit) {
+        fighterStats.criticalHits += 1;
+        attacker.critEyeFlashTimer = 0.42;
+      }
       if (triggeredDisarm) fighterStats.weaponDisarms += 1;
       fighterStats.highestCombo = Math.max(fighterStats.highestCombo, activeCombo);
 
@@ -7736,6 +8056,7 @@ export function stepGame(
               state.p1.vy = 0;
               state.p1.y = FLOOR_Y;
               state.p1.grounded = true;
+              clearElementalStatuses(state.p1);
               spawnFloatingText(
                 state,
                 state.p1.x,
@@ -7781,6 +8102,7 @@ export function stepGame(
               state.p2.vy = 0;
               state.p2.y = FLOOR_Y;
               state.p2.grounded = true;
+              clearElementalStatuses(state.p2);
               spawnFloatingText(
                 state,
                 state.p2.x,
@@ -8265,6 +8587,14 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       mistSlowTimer: state.p1.mistSlowTimer,
       glacialMirrorTimer: state.p1.glacialMirrorTimer,
       chillTimer: state.p1.chillTimer,
+      burnTimer: state.p1.burnTimer,
+      crackedGuardTimer: state.p1.crackedGuardTimer,
+      soakedTimer: state.p1.soakedTimer,
+      tailwindTimer: state.p1.tailwindTimer,
+      galeLiftTimer: state.p1.galeLiftTimer,
+      shockTimer: state.p1.shockTimer,
+      dazzleTimer: state.p1.dazzleTimer,
+      voidSiphonTimer: state.p1.voidSiphonTimer,
       secondWindUsed: state.p1.secondWindUsed,
     },
     p2: {
@@ -8296,6 +8626,14 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       mistSlowTimer: state.p2.mistSlowTimer,
       glacialMirrorTimer: state.p2.glacialMirrorTimer,
       chillTimer: state.p2.chillTimer,
+      burnTimer: state.p2.burnTimer,
+      crackedGuardTimer: state.p2.crackedGuardTimer,
+      soakedTimer: state.p2.soakedTimer,
+      tailwindTimer: state.p2.tailwindTimer,
+      galeLiftTimer: state.p2.galeLiftTimer,
+      shockTimer: state.p2.shockTimer,
+      dazzleTimer: state.p2.dazzleTimer,
+      voidSiphonTimer: state.p2.voidSiphonTimer,
       secondWindUsed: state.p2.secondWindUsed,
     },
   };

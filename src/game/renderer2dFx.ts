@@ -331,64 +331,18 @@ export function drawFighterDirectionalRim2D(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Crisp 1.5px directional rim highlight strictly along outer head crown perimeter
-  // (zero internal skeleton or limb wireframe stick lines)
-  ctx.strokeStyle = rim.rimColor;
-  ctx.globalAlpha = rim.rimAlpha * (isAttackGlow ? 0.52 : 0.34);
-  ctx.lineWidth = Math.max(1.25, 1.5 * fighterScale);
-
-  const hx = sx(pose.head.x);
-  const hy = sy(pose.head.y);
-  const hr = (build.headR + 0.8) * fighterScale;
-  ctx.beginPath();
-  ctx.arc(
-    hx + lightDirX * 0.5 * fighterScale,
-    hy + lightDirY * 0.5 * fighterScale,
-    hr,
-    lightDirY > 0 ? Math.PI * 0.16 : Math.PI * 1.16,
-    lightDirY > 0 ? Math.PI * 0.84 : Math.PI * 1.84,
-  );
-  ctx.stroke();
-
-  // Etched glowing elemental energy vein along active weapon(s)
-  if (!isDisarmed) {
-    const drawVein = (
-      base: {x: number; y: number},
-      tip: {x: number; y: number},
-    ) => {
-      const bx = sx(base.x);
-      const by = sy(base.y);
-      const tx = sx(tip.x);
-      const ty = sy(tip.y);
-      const vx = bx + (tx - bx) * 0.24;
-      const vy = by + (ty - by) * 0.24;
-
-      // Wide soft additive vein core
-      ctx.strokeStyle = fSpec.accentPrimary;
-      ctx.globalAlpha = isAttackGlow ? 0.65 : 0.34;
-      ctx.lineWidth = (isAttackGlow ? 4.4 : 2.8) * fighterScale;
-      ctx.beginPath();
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-
-      // Razor bright inner etched filigree thread
-      ctx.strokeStyle = fSpec.accentSecondary;
-      ctx.globalAlpha = isAttackGlow ? 0.92 : 0.56;
-      ctx.lineWidth = Math.max(1, 1.25 * fighterScale);
-      ctx.beginPath();
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-    };
-
-    drawVein(pose.weaponBase, pose.weaponTip);
-    if (style === 'wind' || style === 'ice') {
-      drawVein(pose.backWeaponBase, pose.backWeaponTip);
-    }
-  }
-
+  // Pure solid-ink silhouette policy: directional rim light is rendered strictly as
+  // an outer-perimeter offset pass behind the opaque #070505 body in renderer.ts.
+  // Zero internal glowing weapon veins or overlapping body lines.
+  void fSpec;
+  void isDisarmed;
+  void isAttackGlow;
   void facing;
+  void build;
+  void lightDirX;
+  void lightDirY;
+  void sx;
+  void sy;
   ctx.restore();
 }
 
@@ -428,7 +382,7 @@ export function drawFighterFloorReflection2D(
   ctx.clip();
 
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#07040b';
+  ctx.strokeStyle = '#070505';
   ctx.globalAlpha = baseAlpha;
 
   const limb = (
@@ -452,13 +406,10 @@ export function drawFighterFloorReflection2D(
   limb(pose.frontShoulder, pose.frontElbow, build.upperArmA * 1.3);
   limb(pose.frontElbow, pose.frontHand, build.forearmA * 1.25);
 
-  // Subtle glowing reflected elemental weapon & eye shimmer on wet/polished floor
   if (!isDisarmed) {
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = fSpec.accentPrimary;
-    ctx.globalAlpha = baseAlpha * 0.65;
-    limb(pose.weaponBase, pose.weaponTip, 3.2);
+    limb(pose.weaponBase, pose.weaponTip, 3.0);
   }
+  void fSpec;
   ctx.restore();
 }
 
@@ -489,62 +440,159 @@ export function drawRaidTitanCrackedArmor2D(
   const py = sy(pose.pelvis.y);
   const cx = sx(pose.chest.x);
   const cy = sy(pose.chest.y);
+  const hx = sx(pose.head.x);
+  const hy = sy(pose.head.y);
   const mx = (px + cx) * 0.5;
   const my = (py + cy) * 0.5;
+  const breatheY = Math.sin(elapsed * 2.2) * 2.8 * scale;
+  const jawDrop = Math.max(0, Math.sin(elapsed * (raid.staggerTimer > 0 ? 12 : 2.6))) * 3.2 * scale;
 
-  // Heavy obsidian shoulder monolith plates anchoring each Titan's breathing stance
+  // 1. Multi-layered obsidian armor monolith plates & articulated crown/jaw per Titan
   ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#07040a';
   ctx.strokeStyle = rSpec.accentPrimary;
-  ctx.lineWidth = 1.6;
-  const breatheY = Math.sin(elapsed * 2.2) * 2.6 * scale;
+  ctx.lineWidth = 1.7;
+
+  // Distinct layered shoulder pauldrons
   for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+    const isFront = sh === pose.frontShoulder;
+    const dir = (isFront ? 1 : -1) * f.facing;
     const shx = sx(sh.x);
     const shy = sy(sh.y) + breatheY;
     ctx.beginPath();
-    ctx.moveTo(shx - 16 * scale, shy + 4 * scale);
-    ctx.lineTo(shx - 8 * scale, shy - 17 * scale);
-    ctx.lineTo(shx + 11 * scale, shy - 13 * scale);
-    ctx.lineTo(shx + 18 * scale, shy + 5 * scale);
+    if (raid.bossId === 'magma_colossus') {
+      // Stepped volcanic furnace pauldrons with jagged chimney spikes
+      ctx.moveTo(shx - 19 * scale * dir, shy + 6 * scale);
+      ctx.lineTo(shx - 12 * scale * dir, shy - 21 * scale);
+      ctx.lineTo(shx - 2 * scale * dir, shy - 14 * scale);
+      ctx.lineTo(shx + 9 * scale * dir, shy - 24 * scale);
+      ctx.lineTo(shx + 21 * scale * dir, shy + 4 * scale);
+      ctx.lineTo(shx + 14 * scale * dir, shy + 12 * scale);
+    } else if (raid.bossId === 'storm_leviathan') {
+      // Swept aerodynamic tempest fin pauldrons
+      ctx.moveTo(shx - 18 * scale * dir, shy + 5 * scale);
+      ctx.quadraticCurveTo(shx - 8 * scale * dir, shy - 24 * scale, shx + 24 * scale * dir, shy - 16 * scale);
+      ctx.lineTo(shx + 16 * scale * dir, shy - 4 * scale);
+      ctx.lineTo(shx + 22 * scale * dir, shy + 6 * scale);
+      ctx.lineTo(shx - 12 * scale * dir, shy + 10 * scale);
+    } else {
+      // Void Archon floating serrated eclipse shoulder crescents
+      const floatOff = Math.sin(elapsed * 3.4 + (isFront ? 0 : 1.6)) * 4 * scale;
+      ctx.moveTo(shx - 17 * scale * dir, shy + 2 * scale + floatOff);
+      ctx.lineTo(shx - 6 * scale * dir, shy - 26 * scale + floatOff);
+      ctx.lineTo(shx + 6 * scale * dir, shy - 12 * scale + floatOff);
+      ctx.lineTo(shx + 19 * scale * dir, shy - 20 * scale + floatOff);
+      ctx.lineTo(shx + 15 * scale * dir, shy + 9 * scale + floatOff);
+    }
     ctx.closePath();
     ctx.fill();
-    ctx.globalAlpha = 0.55 * pulse;
+    ctx.globalAlpha = 0.72 * pulse;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
+
+  // Articulated Titan head crest & armored jaw plate
+  if (raid.bossId === 'magma_colossus') {
+    // Horned obsidian helm + hinged molten lower jaw
+    ctx.beginPath();
+    ctx.moveTo(hx - 12 * scale * f.facing, hy - 8 * scale);
+    ctx.lineTo(hx - 18 * scale * f.facing, hy - 26 * scale);
+    ctx.lineTo(hx - 3 * scale * f.facing, hy - 15 * scale);
+    ctx.lineTo(hx + 10 * scale * f.facing, hy - 24 * scale);
+    ctx.lineTo(hx + 13 * scale * f.facing, hy - 6 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Articulated jaw
+    ctx.beginPath();
+    ctx.moveTo(hx + 2 * scale * f.facing, hy + 4 * scale + jawDrop);
+    ctx.lineTo(hx + 15 * scale * f.facing, hy + 6 * scale + jawDrop);
+    ctx.lineTo(hx + 11 * scale * f.facing, hy + 13 * scale + jawDrop);
+    ctx.lineTo(hx - 2 * scale * f.facing, hy + 11 * scale + jawDrop);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rSpec.accentSecondary;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else if (raid.bossId === 'storm_leviathan') {
+    // Sweeping serpent-crown crest fins
+    ctx.beginPath();
+    ctx.moveTo(hx - 10 * scale * f.facing, hy - 10 * scale);
+    ctx.lineTo(hx - 28 * scale * f.facing, hy - 28 * scale);
+    ctx.lineTo(hx - 12 * scale * f.facing, hy - 18 * scale);
+    ctx.lineTo(hx - 24 * scale * f.facing, hy - 6 * scale);
+    ctx.lineTo(hx + 6 * scale * f.facing, hy - 20 * scale);
+    ctx.lineTo(hx + 12 * scale * f.facing, hy - 6 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Void Archon floating eclipse ring halo behind head + jagged crown spires
+    ctx.save();
+    ctx.strokeStyle = rSpec.accentSecondary;
+    ctx.lineWidth = 2.0;
+    ctx.globalAlpha = 0.62 * pulse;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy - 4 * scale, 22 * scale, 22 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(hx - 12 * scale, hy - 10 * scale);
+    ctx.lineTo(hx - 8 * scale, hy - 28 * scale);
+    ctx.lineTo(hx, hy - 18 * scale);
+    ctx.lineTo(hx + 8 * scale, hy - 28 * scale);
+    ctx.lineTo(hx + 12 * scale, hy - 10 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 
-  // Jagged glowing armor fissure veins across the Titan's chest, shoulders & forearms
+  // 2. Branching glowing armor fissure veins across chest, shoulders, forearms & thighs
   ctx.strokeStyle = raid.staggerTimer > 0 ? '#ffffff' : rSpec.accentPrimary;
-  ctx.globalAlpha = Math.min(0.95, 0.58 * phaseBoost * pulse);
+  ctx.globalAlpha = Math.min(0.95, 0.62 * phaseBoost * pulse);
   ctx.lineWidth = 3.4;
   ctx.beginPath();
   ctx.moveTo(cx - 12 * scale, cy + 3 * scale);
-  ctx.lineTo(mx + 5 * scale, my - 5 * scale);
+  ctx.lineTo(mx + 6 * scale, my - 5 * scale);
   ctx.lineTo(mx - 7 * scale, my + 9 * scale);
   ctx.lineTo(px + 2 * scale, py - 4 * scale);
-  ctx.moveTo(mx + 5 * scale, my - 5 * scale);
+  ctx.moveTo(mx + 6 * scale, my - 5 * scale);
   ctx.lineTo(sx(pose.frontShoulder.x), sy(pose.frontShoulder.y) + breatheY);
   ctx.lineTo(sx(pose.frontElbow.x), sy(pose.frontElbow.y));
+  ctx.lineTo(sx(pose.frontHand.x), sy(pose.frontHand.y));
   ctx.moveTo(cx - 12 * scale, cy + 3 * scale);
   ctx.lineTo(sx(pose.backShoulder.x), sy(pose.backShoulder.y) + breatheY);
+  ctx.lineTo(sx(pose.backElbow.x), sy(pose.backElbow.y));
+  ctx.moveTo(px + 2 * scale, py - 4 * scale);
+  ctx.lineTo(sx(pose.frontKnee.x), sy(pose.frontKnee.y));
   ctx.stroke();
 
-  // Inner molten/electric core thread
+  // Inner molten / electric / void core thread
   ctx.strokeStyle = rSpec.accentSecondary;
-  ctx.globalAlpha = Math.min(1, 0.88 * pulse);
+  ctx.globalAlpha = Math.min(1, 0.9 * pulse);
   ctx.lineWidth = 1.4;
   ctx.stroke();
 
-  // Glowing Titan core rune diamond on chest
+  // Glowing Titan core rune diamond + articulated jaw glow vent
   ctx.fillStyle = rSpec.accentSecondary;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 9.5 * scale);
-  ctx.lineTo(cx + 7 * scale, cy);
-  ctx.lineTo(cx, cy + 9.5 * scale);
-  ctx.lineTo(cx - 7 * scale, cy);
+  ctx.moveTo(cx, cy - 10.5 * scale);
+  ctx.lineTo(cx + 8 * scale, cy);
+  ctx.lineTo(cx, cy + 10.5 * scale);
+  ctx.lineTo(cx - 8 * scale, cy);
   ctx.closePath();
   ctx.fill();
+
+  if (raid.bossId === 'magma_colossus' && jawDrop > 0.6) {
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(hx + 3 * scale * f.facing, hy + 4.5 * scale);
+    ctx.lineTo(hx + 13 * scale * f.facing, hy + 5.5 * scale);
+    ctx.stroke();
+  }
 
   ctx.restore();
 }

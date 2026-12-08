@@ -44,12 +44,8 @@ import {TournamentRoundFormat} from '../game/tournament';
 import {
   EquippedCosmeticsMap,
   getFighterCosmetics,
-  HEADGEAR_SPECS,
-  isHeadgearUnlocked,
   isTrailStyleUnlocked,
-  isWeaponStyleUnlocked,
   TRAIL_STYLE_SPECS,
-  WEAPON_SILHOUETTE_SPECS,
 } from '../game/cosmetics';
 import {useDevUnlockAll} from '../game/devMode';
 import {
@@ -208,7 +204,6 @@ function SilhouettePortrait({
   cosmetics?: FighterCosmetics;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const headgear = cosmetics?.headgear ?? 'none';
   const trailStyle = cosmetics?.trailStyle ?? 'default';
 
   useEffect(() => {
@@ -224,14 +219,13 @@ function SilhouettePortrait({
       syncCanvasDpr(canvas, ctx, 180, 144, 1.5);
       const elapsed = Math.max(0, (now - start) / 1000);
       renderFighterPreview(ctx, style, elapsed, 180, 144, 'idle', {
-        headgear,
         trailStyle,
       });
       rafId = requestAnimationFrame(frame);
     };
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [style, headgear, trailStyle]);
+  }, [style, trailStyle]);
 
   return (
     <canvas
@@ -698,16 +692,12 @@ export function FighterSelect({
       stats,
       totalTrialStars,
       isTraining,
-      raidClears,
-      masteryState,
     );
     const nextPreset: FighterLoadoutPreset = {
       enchantment: activeEnchantment,
       perks: [activePerks[0], activePerks[1]],
       cosmetics: {
-        headgear: cos.headgear,
         trailStyle: cos.trailStyle,
-        weaponStyle: cos.weaponStyle,
       },
     };
     setPresetStore((prev) => {
@@ -728,9 +718,7 @@ export function FighterSelect({
         existing.enchantment === nextPreset.enchantment &&
         existing.perks[0] === nextPreset.perks[0] &&
         existing.perks[1] === nextPreset.perks[1] &&
-        existing.cosmetics.headgear === nextPreset.cosmetics.headgear &&
-        existing.cosmetics.trailStyle === nextPreset.cosmetics.trailStyle &&
-        existing.cosmetics.weaponStyle === nextPreset.cosmetics.weaponStyle
+        existing.cosmetics.trailStyle === nextPreset.cosmetics.trailStyle
       ) {
         return prev;
       }
@@ -789,8 +777,6 @@ export function FighterSelect({
         stats,
         totalTrialStars,
         isTraining,
-        raidClears,
-        masteryState,
       );
       const snapshot: [
         FighterLoadoutPreset | null,
@@ -1010,8 +996,6 @@ export function FighterSelect({
                     stats,
                     totalTrialStars,
                     isTraining,
-                    raidClears,
-                    masteryState,
                   )}
                 />
                 {locked && (
@@ -1386,7 +1370,7 @@ export function FighterSelect({
                         </div>
                         <div className="mt-2 flex items-center justify-between gap-1 text-[10px] font-semibold">
                           <span className="text-orange-200/85 truncate">
-                            Reward: {spec.rewardWeaponName}
+                            Weapon: {spec.titanWeaponName}
                           </span>
                           {cleared && (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 shrink-0">
@@ -1740,14 +1724,14 @@ export function FighterSelect({
                   </div>
                 </div>
 
-                {/* Unlockable Silhouette Cosmetics & Elemental Trail Styles */}
+                {/* Unlockable Elemental Motion Trail & Victory Aura Styles */}
                 {onChangeFighterCosmetics && (
-                  <div className="pt-2 border-t border-amber-100/12 space-y-2.5">
+                  <div className="pt-2 border-t border-amber-100/12 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-200/85">
                         <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                         <span>
-                          Cosmetics — {FIGHTER_SPECS[activeOwnerStyle].name}
+                          Motion Trail &amp; Aura — {FIGHTER_SPECS[activeOwnerStyle].name}
                         </span>
                       </span>
                       <span className="text-[10.5px] text-emerald-300/85">
@@ -1764,167 +1748,53 @@ export function FighterSelect({
                         stats,
                         totalTrialStars,
                         isTraining,
-                        raidClears,
-                        masteryState,
                       );
                       return (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                          {/* Headgear */}
-                          <div className="space-y-1">
-                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-100/65">
-                              Headgear &amp; Accessories
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {HEADGEAR_SPECS.map((hg) => {
-                                const unlocked = isHeadgearUnlocked(
-                                  hg.id,
-                                  stats,
-                                  totalTrialStars,
-                                  isTraining,
-                                );
-                                const active = currentCos.headgear === hg.id;
-                                return (
-                                  <button
-                                    key={hg.id}
-                                    type="button"
-                                    disabled={!unlocked}
-                                    title={
-                                      unlocked
-                                        ? hg.name
-                                        : `Locked: ${hg.unlockHint}`
-                                    }
-                                    onClick={() =>
-                                      unlocked &&
-                                      onChangeFighterCosmetics(
-                                        activeOwnerStyle,
-                                        {...currentCos, headgear: hg.id},
-                                      )
-                                    }
-                                    className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                      !unlocked
-                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
-                                        : active
-                                          ? 'bg-amber-500/24 border-amber-400/75 text-amber-100 cursor-pointer'
-                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
-                                    }`}
-                                  >
-                                    {!unlocked && (
-                                      <Lock className="w-2.5 h-2.5 shrink-0" />
-                                    )}
-                                    <span>{hg.shortName}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {/* Trail Style */}
-                          <div className="space-y-1">
-                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-100/65">
-                              Motion-Trail &amp; Aura Style
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {TRAIL_STYLE_SPECS.map((tr) => {
-                                const unlocked = isTrailStyleUnlocked(
-                                  tr.id,
-                                  stats,
-                                  totalTrialStars,
-                                  isTraining,
-                                );
-                                const active = currentCos.trailStyle === tr.id;
-                                return (
-                                  <button
-                                    key={tr.id}
-                                    type="button"
-                                    disabled={!unlocked}
-                                    title={
-                                      unlocked
-                                        ? tr.name
-                                        : `Locked: ${tr.unlockHint}`
-                                    }
-                                    onClick={() =>
-                                      unlocked &&
-                                      onChangeFighterCosmetics(
-                                        activeOwnerStyle,
-                                        {...currentCos, trailStyle: tr.id},
-                                      )
-                                    }
-                                    className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                      !unlocked
-                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
-                                        : active
-                                          ? 'bg-amber-500/24 border-amber-400/75 text-amber-100 cursor-pointer'
-                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
-                                    }`}
-                                  >
-                                    {!unlocked ? (
-                                      <Lock className="w-2.5 h-2.5 shrink-0" />
-                                    ) : (
-                                      <span
-                                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
-                                        style={{backgroundColor: tr.swatch}}
-                                      />
-                                    )}
-                                    <span>{tr.shortName}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {/* Weapon Silhouette Cosmetics (Unlocked via Eclipse Raid & Fighter Mastery) */}
-                          <div>
-                            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-200/70 mb-1.5">
-                              Weapon Silhouette
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {WEAPON_SILHOUETTE_SPECS.map((ws) => {
-                                const unlocked = isWeaponStyleUnlocked(
-                                  ws.id,
-                                  raidClears,
-                                  masteryState,
-                                  isTraining,
-                                );
-                                const active = (currentCos.weaponStyle ?? 'default') === ws.id;
-                                return (
-                                  <button
-                                    key={ws.id}
-                                    type="button"
-                                    disabled={!unlocked}
-                                    title={
-                                      unlocked
-                                        ? ws.name
-                                        : `Locked: ${ws.unlockHint}`
-                                    }
-                                    onClick={() =>
-                                      unlocked &&
-                                      onChangeFighterCosmetics(
-                                        activeOwnerStyle,
-                                        {...currentCos, weaponStyle: ws.id},
-                                      )
-                                    }
-                                    className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                      !unlocked
-                                        ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
-                                        : active
-                                          ? 'bg-orange-500/24 border-orange-300/75 text-orange-100 cursor-pointer'
-                                          : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
-                                    }`}
-                                  >
-                                    {!unlocked ? (
-                                      <Lock className="w-2.5 h-2.5 shrink-0" />
-                                    ) : (
-                                      <span
-                                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
-                                        style={{backgroundColor: ws.swatch}}
-                                      />
-                                    )}
-                                    <span>{ws.shortName}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TRAIL_STYLE_SPECS.map((tr) => {
+                            const unlocked = isTrailStyleUnlocked(
+                              tr.id,
+                              stats,
+                              totalTrialStars,
+                              isTraining,
+                            );
+                            const active = currentCos.trailStyle === tr.id;
+                            return (
+                              <button
+                                key={tr.id}
+                                type="button"
+                                disabled={!unlocked}
+                                title={
+                                  unlocked
+                                    ? tr.name
+                                    : `Locked: ${tr.unlockHint}`
+                                }
+                                onClick={() =>
+                                  unlocked &&
+                                  onChangeFighterCosmetics(activeOwnerStyle, {
+                                    trailStyle: tr.id,
+                                  })
+                                }
+                                className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                  !unlocked
+                                    ? 'bg-black/30 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
+                                    : active
+                                      ? 'bg-amber-500/24 border-amber-400/75 text-amber-100 cursor-pointer'
+                                      : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40 cursor-pointer'
+                                }`}
+                              >
+                                {!unlocked ? (
+                                  <Lock className="w-2.5 h-2.5 shrink-0" />
+                                ) : (
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
+                                    style={{backgroundColor: tr.swatch}}
+                                  />
+                                )}
+                                <span>{tr.name}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       );
                     })()}

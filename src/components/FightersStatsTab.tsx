@@ -19,12 +19,12 @@ import {
   loadEquippedCosmetics,
 } from '../game/cosmetics';
 import {useDevUnlockAll} from '../game/devMode';
+import {ELEMENTAL_STYLE_EFFECTS} from '../game/elementalEffects';
 import {getActiveGraphicsSettings} from '../game/graphicsSettings';
 import {
   getMasteryRankInfo,
   MasteryAndBountiesState,
 } from '../game/mastery';
-import {loadRaidClears} from '../game/raid';
 import {
   type FighterPreviewAction,
   renderFighterPreview,
@@ -187,7 +187,7 @@ export function FightersStatsTab({
     style: selectedStyle,
     action: poseAction,
     isDisarmed,
-    cosmetics: {headgear: 'none', trailStyle: 'default'},
+    cosmetics: {trailStyle: 'default'},
     startTime: performance.now(),
   });
 
@@ -200,7 +200,6 @@ export function FightersStatsTab({
   );
 
   const equippedMap = useMemo(() => loadEquippedCosmetics(), []);
-  const raidClears = useMemo(() => loadRaidClears(), []);
   const totalTrialStars = useMemo(
     () => countTotalTrialStars(loadTrialProgress()),
     [],
@@ -213,18 +212,8 @@ export function FightersStatsTab({
         stats,
         totalTrialStars,
         false,
-        raidClears,
-        masteryState,
       ),
-    [
-      devUnlockAll,
-      equippedMap,
-      masteryState,
-      raidClears,
-      selectedStyle,
-      stats,
-      totalTrialStars,
-    ],
+    [devUnlockAll, equippedMap, selectedStyle, stats, totalTrialStars],
   );
 
   // Sync preview ref without recreating RAF loop
@@ -338,8 +327,7 @@ export function FightersStatsTab({
 
   const isLockedKage = selectedStyle === 'void' && !kageUnlocked;
   const hasCosmeticBadge =
-    (cosmetics.headgear && cosmetics.headgear !== 'none') ||
-    (cosmetics.trailStyle && cosmetics.trailStyle !== 'default');
+    Boolean(cosmetics.trailStyle && cosmetics.trailStyle !== 'default');
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
@@ -421,7 +409,7 @@ export function FightersStatsTab({
               </span>
               {hasCosmeticBadge && (
                 <span className="px-1.5 py-0.5 rounded border border-amber-300/35 bg-amber-500/15 text-[9px] font-bold uppercase tracking-wider text-amber-200 whitespace-nowrap">
-                  Cosmetics
+                  Trail Aura
                 </span>
               )}
             </div>
@@ -721,6 +709,62 @@ export function FightersStatsTab({
               </div>
             </div>
           </section>
+
+          {/* 2b. Elemental Style Passive Callout */}
+          {(() => {
+            const elem = ELEMENTAL_STYLE_EFFECTS[selectedStyle];
+            return (
+              <section
+                className="rounded-xl border p-3.5 sm:p-4 space-y-1.5"
+                style={{
+                  borderColor: elem.borderColor,
+                  backgroundColor: 'rgba(10, 7, 13, 0.72)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Sparkles
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{color: elem.color}}
+                    />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/70">
+                      Elemental Style Passive
+                    </span>
+                  </div>
+                  <span
+                    className="px-1.5 py-0.5 rounded-sm border text-[9.5px] font-extrabold uppercase tracking-wider whitespace-nowrap"
+                    style={{
+                      color: elem.color,
+                      backgroundColor: elem.bgColor,
+                      borderColor: elem.borderColor,
+                    }}
+                  >
+                    {elem.badgeLabel}
+                  </span>
+                </div>
+                <div
+                  className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+                  style={{color: elem.color}}
+                >
+                  {elem.title}
+                </div>
+                <p className="text-[11px] text-amber-100/80 leading-snug">
+                  {elem.summary}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px]">
+                  <span
+                    className="font-mono-tabular font-bold"
+                    style={{color: elem.color}}
+                  >
+                    {elem.numbersLine}
+                  </span>
+                  <span className="text-amber-100/50">
+                    On: {elem.triggerLabel}
+                  </span>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* 3. Signature Kit Summary */}
           <section className="rounded-xl border border-amber-100/14 bg-black/45 p-3.5 sm:p-4 space-y-2.5">

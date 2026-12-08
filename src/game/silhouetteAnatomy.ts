@@ -281,32 +281,44 @@ export function drawSculptedLimb(
   const ny = ux;
   const ang = Math.atan2(dy, dx);
 
-  const midX = a.x + dx * bulgePos;
-  const midY = a.y + dy * bulgePos;
-  const rMid = rA + (rB - rA) * bulgePos;
+  // Two-point cubic Bezier profile for organic martial-arts muscle flow:
+  // swells smoothly through upper muscle belly (t1) and tapers cleanly into slender joint (t2)
+  const t1 = Math.max(0.22, Math.min(0.46, bulgePos * 0.85));
+  const t2 = Math.max(t1 + 0.24, 0.74);
+  const p1X = a.x + dx * t1;
+  const p1Y = a.y + dy * t1;
+  const p2X = a.x + dx * t2;
+  const p2Y = a.y + dy * t2;
+  const r1 = rA + (rB - rA) * t1;
+  const r2 = rA + (rB - rA) * t2;
 
-  const endRB = rB + bracerFlare * 0.35;
-  // Keep muscle curvature smoothly outward so silhouette limbs never pinch or invert
-  const outPos = Math.max(0, Math.abs(bulgeFront) * 0.72);
-  const outNeg = Math.max(0, Math.abs(bulgeBack) * 0.72);
+  const endRB = rB + bracerFlare * 0.28;
+  // Asymmetric outward muscle fullness with graceful distal taper toward knee/ankle/wrist
+  const peakPos = Math.max(0.25, Math.abs(bulgeFront) * 1.18);
+  const peakNeg = Math.max(0.25, Math.abs(bulgeBack) * 1.18);
+  const taperPos = Math.max(-r2 * 0.14, peakPos * 0.12 - 0.35);
+  const taperNeg = Math.max(-r2 * 0.14, peakNeg * 0.12 - 0.35);
 
-  // Continuous, non-self-intersecting perimeter (zero knee/elbow crescent cutout gaps)
+  // Continuous, non-self-intersecting cubic Bezier perimeter (zero joint cutout gaps)
   ctx.beginPath();
-  // Proximal cap: clockwise from (ang + PI/2) [+n] behind point a to (ang - PI/2) [-n]
   ctx.arc(a.x, a.y, rA, ang + Math.PI * 0.5, ang - Math.PI * 0.5, false);
-  // Side (-n) from a to b
-  ctx.quadraticCurveTo(
-    midX - nx * (rMid + outNeg),
-    midY - ny * (rMid + outNeg),
+  // Side (-n) from proximal (a) to distal (b)
+  ctx.bezierCurveTo(
+    p1X - nx * (r1 + peakNeg),
+    p1Y - ny * (r1 + peakNeg),
+    p2X - nx * (r2 + taperNeg),
+    p2Y - ny * (r2 + taperNeg),
     b.x - nx * endRB,
     b.y - ny * endRB,
   );
-  // Distal cap: clockwise from (ang - PI/2) [-n] around point b to (ang + PI/2) [+n]
+  // Distal joint cap around b
   ctx.arc(b.x, b.y, endRB, ang - Math.PI * 0.5, ang + Math.PI * 0.5, false);
-  // Side (+n) from b back to a
-  ctx.quadraticCurveTo(
-    midX + nx * (rMid + outPos),
-    midY + ny * (rMid + outPos),
+  // Side (+n) from distal (b) back to proximal (a)
+  ctx.bezierCurveTo(
+    p2X + nx * (r2 + taperPos),
+    p2Y + ny * (r2 + taperPos),
+    p1X + nx * (r1 + peakPos),
+    p1Y + ny * (r1 + peakPos),
     a.x + nx * rA,
     a.y + ny * rA,
   );
@@ -320,15 +332,18 @@ export function drawSculptedLimb(
   ctx.fill();
 
   if (bracerFlare > 0.6) {
-    // Armored bracer / gauntlet cuff ridge near wrist/ankle
-    const cX = a.x + dx * 0.58;
-    const cY = a.y + dy * 0.58;
-    const cR = rA + (rB - rA) * 0.58 + bracerFlare;
+    // Contoured armored bracer / gauntlet cuff ridge near wrist
+    const cX = a.x + dx * 0.56;
+    const cY = a.y + dy * 0.56;
+    const mX = a.x + dx * 0.78;
+    const mY = a.y + dy * 0.78;
+    const cR = rA + (rB - rA) * 0.56 + bracerFlare * 0.92;
+    const wR = rB + bracerFlare * 0.45;
     ctx.beginPath();
     ctx.moveTo(cX + nx * cR, cY + ny * cR);
-    ctx.lineTo(b.x + nx * (rB + bracerFlare * 0.55), b.y + ny * (rB + bracerFlare * 0.55));
-    ctx.lineTo(b.x - nx * (rB + bracerFlare * 0.55), b.y - ny * (rB + bracerFlare * 0.55));
-    ctx.lineTo(cX - nx * cR, cY - ny * cR);
+    ctx.quadraticCurveTo(mX + nx * (cR * 0.92), mY + ny * (cR * 0.92), b.x + nx * wR, b.y + ny * wR);
+    ctx.lineTo(b.x - nx * wR, b.y - ny * wR);
+    ctx.quadraticCurveTo(mX - nx * (cR * 0.92), mY - ny * (cR * 0.92), cX - nx * cR, cY - ny * cR);
     ctx.closePath();
     ctx.fill();
   }
@@ -368,16 +383,16 @@ export function drawTabiBoot(
   ctx.rotate(footTilt);
 
   ctx.beginPath();
-  // Slim rear ankle collar / heel
-  ctx.moveTo(-4.4 * facing, -h * 0.48);
-  ctx.quadraticCurveTo(-6.2 * facing, h * 0.35, -4.8 * facing, h * 0.68);
-  // Flat sole with subtle arch
-  ctx.lineTo(len * 0.28 * facing, h * 0.64);
-  ctx.quadraticCurveTo(len * 0.58 * facing, h * 0.72, len * 0.90 * facing, h * 0.65);
-  // Sleek tapered upturned tabi toe
-  ctx.quadraticCurveTo(len * 1.06 * facing, h * 0.25, len * 0.76 * facing, -h * 0.14);
-  // Instep curving smoothly back into slender ankle
-  ctx.quadraticCurveTo(len * 0.30 * facing, -h * 0.45, 3.8 * facing, -h * 0.55);
+  // Crisp rear ankle collar curving down into solid planted heel
+  ctx.moveTo(-4.6 * facing, -h * 0.56);
+  ctx.lineTo(-5.8 * facing, h * 0.12);
+  ctx.quadraticCurveTo(-6.4 * facing, h * 0.62, -4.4 * facing, h * 0.70);
+  // Flat martial-arts tabi sole flush against dojo floor line
+  ctx.lineTo(len * 0.88 * facing, h * 0.70);
+  // Subtle rounded tabi toe profile tapering smoothly into instep
+  ctx.quadraticCurveTo(len * 1.07 * facing, h * 0.52, len * 0.92 * facing, h * 0.04);
+  ctx.quadraticCurveTo(len * 0.56 * facing, -h * 0.28, len * 0.26 * facing, -h * 0.44);
+  ctx.lineTo(4.0 * facing, -h * 0.58);
   ctx.closePath();
   ctx.fill();
   void innerFoldColor;
@@ -434,6 +449,7 @@ export function drawSculptedTorso(
     innerFoldColor: string | null;
     accentColor: string;
     isTinted: boolean;
+    style?: ElementStyle;
   },
 ): void {
   const dx = pose.chest.x - pose.pelvis.x;
@@ -457,119 +473,564 @@ export function drawSculptedTorso(
   const ww = build.waistW;
   const hw = build.hipW;
 
-  // 1. Solid overlapping neck column anchoring head naturally into upper chest (zero floating gap)
+  // 1. Smoothly contoured neck column flowing into trapezius (zero floating gap or cylinder look)
   const nw = build.neckW;
-  const neckBaseX = pose.chest.x - ux * 9;
-  const neckBaseY = pose.chest.y - uy * 9;
-  const neckTopX = pose.head.x + ux * 7;
-  const neckTopY = pose.head.y + uy * 7;
+  const neckBaseX = pose.chest.x - ux * 8.5;
+  const neckBaseY = pose.chest.y - uy * 8.5;
+  const neckMidX = (pose.chest.x + pose.head.x) * 0.5;
+  const neckMidY = (pose.chest.y + pose.head.y) * 0.5;
+  const neckTopX = pose.head.x + ux * 6.5;
+  const neckTopY = pose.head.y + uy * 6.5;
   ctx.beginPath();
-  ctx.moveTo(neckBaseX - fx * nw * 1.42, neckBaseY - fy * nw * 1.42);
-  ctx.lineTo(neckBaseX + fx * nw * 1.42, neckBaseY + fy * nw * 1.42);
-  ctx.lineTo(neckTopX + fx * nw * 0.96, neckTopY + fy * nw * 0.96);
-  ctx.lineTo(neckTopX - fx * nw * 0.96, neckTopY - fy * nw * 0.96);
+  ctx.moveTo(neckBaseX - fx * nw * 1.65, neckBaseY - fy * nw * 1.65);
+  ctx.lineTo(neckBaseX + fx * nw * 1.55, neckBaseY + fy * nw * 1.55);
+  ctx.quadraticCurveTo(
+    neckMidX + fx * nw * 0.92,
+    neckMidY + fy * nw * 0.92,
+    neckTopX + fx * nw * 0.94,
+    neckTopY + fy * nw * 0.94,
+  );
+  ctx.lineTo(neckTopX - fx * nw * 0.98, neckTopY - fy * nw * 0.98);
+  ctx.quadraticCurveTo(
+    neckMidX - fx * nw * 0.96,
+    neckMidY - fy * nw * 0.96,
+    neckBaseX - fx * nw * 1.65,
+    neckBaseY - fy * nw * 1.65,
+  );
   ctx.closePath();
   ctx.fill();
 
-  // 2. Sculpted upper-chest -> ribcage -> tapered waist -> hip/pelvis block
+  // 2. Organic cubic Bezier V-taper torso: trim athletic shoulders -> ribcage -> narrow waist -> tailored hip/belt
+  const waistX = pose.pelvis.x + dx * 0.36;
+  const waistY = pose.pelvis.y + dy * 0.36;
+  const upperRibX = pose.pelvis.x + dx * 0.80;
+  const upperRibY = pose.pelvis.y + dy * 0.80;
+  const lowerRibX = pose.pelvis.x + dx * 0.56;
+  const lowerRibY = pose.pelvis.y + dy * 0.56;
+
   ctx.beginPath();
-  // Trapezius shoulder ridge (back -> front)
-  ctx.moveTo(pose.chest.x - fx * sw, pose.chest.y - fy * sw + 2);
-  ctx.quadraticCurveTo(
-    pose.chest.x + ux * 6.5,
-    pose.chest.y + uy * 6.5,
-    pose.chest.x + fx * sw,
-    pose.chest.y + fy * sw + 2,
+  // Trapezius / deltoid ridge across shoulders (back -> front)
+  ctx.moveTo(pose.chest.x - fx * (sw * 1.04), pose.chest.y - fy * (sw * 1.04) + 2.2);
+  ctx.bezierCurveTo(
+    pose.chest.x - fx * (sw * 0.45) + ux * 7.2,
+    pose.chest.y - fy * (sw * 0.45) + uy * 7.2,
+    pose.chest.x + fx * (sw * 0.45) + ux * 7.2,
+    pose.chest.y + fy * (sw * 0.45) + uy * 7.2,
+    pose.chest.x + fx * (sw * 1.04),
+    pose.chest.y + fy * (sw * 1.04) + 2.2,
   );
-  // Pectoral / front rib curve tapering to waist
-  ctx.quadraticCurveTo(
-    ribX + fx * cw * 1.08,
-    ribY + fy * cw * 1.08,
-    midX + fx * ww,
-    midY + fy * ww,
+  // Front pectoral swell -> sculpted ribcage -> narrow athletic waist
+  ctx.bezierCurveTo(
+    upperRibX + fx * (cw * 1.15),
+    upperRibY + fy * (cw * 1.15),
+    lowerRibX + fx * (ww * 1.06),
+    lowerRibY + fy * (ww * 1.06),
+    waistX + fx * (ww * 0.90),
+    waistY + fy * (ww * 0.90),
   );
-  // Waist flare into obi / hip crest
-  ctx.quadraticCurveTo(
-    pose.pelvis.x + fx * hw * 1.02,
-    pose.pelvis.y + fy * hw * 1.02,
-    hipBotX + fx * (hw * 1.06),
-    hipBotY + fy * (hw * 1.06),
+  // Subtle obi / sash waist cinch curving into tailored hip crest
+  ctx.bezierCurveTo(
+    pose.pelvis.x + fx * (hw * 0.98),
+    pose.pelvis.y + fy * (hw * 0.98) + 1.5,
+    pose.pelvis.x + fx * (hw * 1.08),
+    pose.pelvis.y + fy * (hw * 1.08) - 2,
+    hipBotX + fx * (hw * 1.04),
+    hipBotY + fy * (hw * 1.04),
   );
-  // Rounded pelvis hem
+  // Smooth rounded pelvis base
   ctx.quadraticCurveTo(
-    hipBotX - ux * 3.5,
-    hipBotY - uy * 3.5,
-    hipBotX - fx * (hw * 1.06),
-    hipBotY - fy * (hw * 1.06),
+    hipBotX - ux * 3.8,
+    hipBotY - uy * 3.8,
+    hipBotX - fx * (hw * 1.04),
+    hipBotY - fy * (hw * 1.04),
   );
-  // Back hip into lumbar curve
-  ctx.quadraticCurveTo(
-    pose.pelvis.x - fx * hw * 1.02,
-    pose.pelvis.y - fy * hw * 1.02,
-    midX - fx * ww * 0.98,
-    midY - fy * ww * 0.98,
+  // Back hip -> concave lumbar hollow
+  ctx.bezierCurveTo(
+    pose.pelvis.x - fx * (hw * 1.06),
+    pose.pelvis.y - fy * (hw * 1.06) - 2,
+    pose.pelvis.x - fx * (hw * 0.96),
+    pose.pelvis.y - fy * (hw * 0.96) + 1.5,
+    waistX - fx * (ww * 0.88),
+    waistY - fy * (ww * 0.88),
   );
-  // Lat sweep up to back shoulder
-  ctx.quadraticCurveTo(
-    ribX - fx * cw * 1.06,
-    ribY - fy * cw * 1.06,
-    pose.chest.x - fx * sw,
-    pose.chest.y - fy * sw + 2,
+  // Sweeping latissimus curve up to rear shoulder
+  ctx.bezierCurveTo(
+    lowerRibX - fx * (ww * 1.04),
+    lowerRibY - fy * (ww * 1.04),
+    upperRibX - fx * (cw * 1.12),
+    upperRibY - fy * (cw * 1.12),
+    pose.chest.x - fx * (sw * 1.04),
+    pose.chest.y - fy * (sw * 1.04) + 2.2,
   );
   ctx.closePath();
   ctx.fill();
-  if (opts.showStroke) ctx.stroke();
 
-  // 3. Form-fitting shoulder / collar silhouette accents
-  if (build.garment === 'bruiser') {
-    // Tetsu: sleek angled armored pauldrons preserving powerhouse shoulders without bloat
+  // 3. Canonical layered shoulder guards, collars, mantles & hip gear with element-matched outer trims
+  const st = opts.style;
+  const colored = !opts.isTinted;
+  const baseFill = ctx.fillStyle;
+  if (st === 'earth' || build.garment === 'bruiser') {
+    // Tetsu: angular sculpted stone-plated pauldrons with burnished bronze-amber edge plates
     for (const sh of [pose.backShoulder, pose.frontShoulder]) {
       const side = sh === pose.frontShoulder ? 1 : -1;
       ctx.beginPath();
-      ctx.moveTo(sh.x - 9 * facing * side, sh.y + 3);
-      ctx.quadraticCurveTo(sh.x, sh.y - 10.5, sh.x + 10.8 * facing * side, sh.y + 2);
-      ctx.lineTo(sh.x + 8.6 * facing * side, sh.y + 7.5);
-      ctx.quadraticCurveTo(sh.x, sh.y + 1.5, sh.x - 7.8 * facing * side, sh.y + 6.5);
+      ctx.moveTo(sh.x - 10.5 * facing * side, sh.y + 3.5);
+      ctx.quadraticCurveTo(sh.x - 8.5 * facing * side, sh.y - 6.5, sh.x - 5.5 * facing * side, sh.y - 10.8);
+      ctx.lineTo(sh.x + 5.8 * facing * side, sh.y - 11.6);
+      ctx.quadraticCurveTo(sh.x + 11.2 * facing * side, sh.y - 5.2, sh.x + 12.6 * facing * side, sh.y + 2.0);
+      ctx.lineTo(sh.x + 9.2 * facing * side, sh.y + 8.6);
+      ctx.lineTo(sh.x - 8.2 * facing * side, sh.y + 7.2);
       ctx.closePath();
       ctx.fill();
-      if (opts.showStroke) ctx.stroke();
+      if (colored) {
+        ctx.save();
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 5.5 * facing * side, sh.y - 10.8);
+        ctx.lineTo(sh.x + 5.8 * facing * side, sh.y - 11.6);
+        ctx.quadraticCurveTo(sh.x + 11.2 * facing * side, sh.y - 5.2, sh.x + 12.6 * facing * side, sh.y + 2.0);
+        ctx.stroke();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 4.0 * facing * side, sh.y - 10.9);
+        ctx.lineTo(sh.x + 5.4 * facing * side, sh.y - 11.5);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
-  } else if (build.garment === 'ronin') {
-    // Kazan: trim layered samurai sode shoulder plates
+    // Terracotta waist belt band
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#c2410c';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 2.0);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 2.0);
+      ctx.stroke();
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 4.0);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 4.0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'fire' || build.garment === 'ronin') {
+    // Kazan: iconic 3-tier layered samurai sode shoulder armor + crimson obi waist knot
+    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+      const side = sh === pose.frontShoulder ? 1 : -1;
+      for (let tier = 0; tier < 3; tier++) {
+        const ty = sh.y - 5.2 + tier * 3.9;
+        const tw = 10.6 - tier * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - tw * 0.85 * facing * side, ty + 1.2);
+        ctx.lineTo(sh.x - tw * 0.45 * facing * side, ty - 2.6);
+        ctx.lineTo(sh.x + tw * 0.62 * facing * side, ty - 2.4);
+        ctx.lineTo(sh.x + (tw + 1.6) * facing * side, ty + 2.4);
+        ctx.lineTo(sh.x + (tw + 0.5) * facing * side, ty + 4.4);
+        ctx.lineTo(sh.x - tw * 0.8 * facing * side, ty + 4.0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Subtle crimson rear samurai obi waist-sash knot protruding at waist silhouette
+    ctx.fillStyle = colored ? '#dc2626' : baseFill;
+    ctx.beginPath();
+    ctx.moveTo(pose.pelvis.x - fx * (hw * 0.92), pose.pelvis.y - 6.5);
+    ctx.lineTo(pose.pelvis.x - fx * (hw * 1.38), pose.pelvis.y - 3.5);
+    ctx.lineTo(pose.pelvis.x - fx * (hw * 1.32), pose.pelvis.y + 3.2);
+    ctx.lineTo(pose.pelvis.x - fx * (hw * 0.92), pose.pelvis.y + 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = baseFill;
+  } else if (st === 'water') {
+    // Kaito: asymmetrical wave-crested shoulder guard with deep ocean-blue outer trim
+    const sh = pose.frontShoulder;
+    ctx.beginPath();
+    ctx.moveTo(sh.x - 9.2 * facing, sh.y + 3);
+    ctx.quadraticCurveTo(sh.x - 1.2 * facing, sh.y - 12.2, sh.x + 12.2 * facing, sh.y - 3.8);
+    ctx.quadraticCurveTo(sh.x + 7.2 * facing, sh.y + 2, sh.x + 9.8 * facing, sh.y + 6.6);
+    ctx.lineTo(sh.x - 7.6 * facing, sh.y + 6);
+    ctx.closePath();
+    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(sh.x - 8.6 * facing, sh.y + 2.2);
+      ctx.quadraticCurveTo(sh.x - 1.2 * facing, sh.y - 12.2, sh.x + 12.2 * facing, sh.y - 3.8);
+      ctx.stroke();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(sh.x - 3.0 * facing, sh.y - 6.2);
+      ctx.quadraticCurveTo(sh.x + 3.5 * facing, sh.y - 9.2, sh.x + 11.4 * facing, sh.y - 4.0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'ice') {
+    // Yuki: sharp high-collared frost-shinobi tunic with frosted silver-blue outer collar trim
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * 9.4, pose.chest.y + 2);
+    ctx.quadraticCurveTo(
+      pose.head.x - fx * 11.2,
+      pose.head.y + 6.5,
+      pose.head.x - fx * 9.6,
+      pose.head.y + 1.8,
+    );
+    ctx.lineTo(pose.head.x + fx * 5.2, pose.head.y + 6.8);
+    ctx.lineTo(pose.chest.x + fx * 9.2, pose.chest.y + 2);
+    ctx.closePath();
+    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pose.head.x - fx * 9.6, pose.head.y + 1.8);
+      ctx.lineTo(pose.head.x + fx * 5.2, pose.head.y + 6.8);
+      ctx.stroke();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(pose.chest.x - fx * 9.4, pose.chest.y + 2);
+      ctx.quadraticCurveTo(
+        pose.head.x - fx * 11.2,
+        pose.head.y + 6.5,
+        pose.head.x - fx * 9.6,
+        pose.head.y + 1.8,
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'lightning') {
+    // Raiden: draped storm-monk shoulder mantle sweeping smoothly over both shoulders
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * (sw + 8.0), pose.chest.y + 8.8);
+    ctx.quadraticCurveTo(pose.chest.x - fx * (sw + 4.4), pose.chest.y - 6.8, pose.chest.x, pose.chest.y - 4.6);
+    ctx.quadraticCurveTo(pose.chest.x + fx * (sw + 4.4), pose.chest.y - 6.8, pose.chest.x + fx * (sw + 7.2), pose.chest.y + 7.8);
+    ctx.quadraticCurveTo(pose.chest.x, pose.chest.y + 12.8, pose.chest.x - fx * (sw + 8.0), pose.chest.y + 8.8);
+    ctx.closePath();
+    ctx.fill();
+  } else if (st === 'wind' || build.garment === 'shinobi') {
+    // Hayate: jade-emerald shinobi scarf wrap + dual hip kunai pouch silhouettes
+    ctx.fillStyle = colored ? '#059669' : baseFill;
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * 9.2, pose.chest.y - fy * 9.2 + 3);
+    ctx.lineTo(pose.head.x - fx * 8.0, pose.head.y - fy * 8.0 + 4.8);
+    ctx.lineTo(pose.head.x + fx * 8.6, pose.head.y + fy * 8.6 + 4.2);
+    ctx.lineTo(pose.chest.x + fx * 9.2, pose.chest.y + fy * 9.2 + 3);
+    ctx.closePath();
+    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pose.head.x - fx * 8.0, pose.head.y - fy * 8.0 + 4.8);
+      ctx.lineTo(pose.head.x + fx * 8.6, pose.head.y + fy * 8.6 + 4.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = baseFill;
+
+    for (const side of [-1, 1]) {
+      const px = pose.pelvis.x + fx * (hw * 0.96 * side);
+      const py = pose.pelvis.y + 1.5;
+      ctx.beginPath();
+      ctx.roundRect?.(px - 2.8, py - 3.8, 5.6, 7.6, 1.4);
+      if (!ctx.roundRect) {
+        ctx.rect(px - 2.8, py - 3.8, 5.6, 7.6);
+      }
+      ctx.fill();
+    }
+  } else if (st === 'light' || build.garment === 'monk') {
+    // Sora: sleeveless temple vest shoulder caps + warm solar-gold trim & waist sash knot
     for (const sh of [pose.backShoulder, pose.frontShoulder]) {
       ctx.beginPath();
-      ctx.ellipse(sh.x, sh.y - 1.5, 7.8, 4.2, pose.torsoAngle * facing * 0.6, Math.PI, 0);
-      ctx.lineTo(sh.x + 6.8, sh.y + 3.5);
-      ctx.lineTo(sh.x - 6.8, sh.y + 3.5);
+      ctx.moveTo(sh.x - 7.5 * facing, sh.y + 1.8);
+      ctx.lineTo(sh.x - 4.5 * facing, sh.y - 5.2);
+      ctx.lineTo(sh.x + 5.2 * facing, sh.y - 4.8);
+      ctx.lineTo(sh.x + 7.8 * facing, sh.y + 1.4);
       ctx.closePath();
       ctx.fill();
+      if (colored) {
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 7.2 * facing, sh.y + 1.4);
+        ctx.lineTo(sh.x - 4.5 * facing, sh.y - 5.2);
+        ctx.lineTo(sh.x + 5.2 * facing, sh.y - 4.8);
+        ctx.lineTo(sh.x + 7.5 * facing, sh.y + 1.1);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
-  } else if (build.garment === 'shinobi') {
-    // Hayate: slim high-collared shinobi scarf wrap around neck/chin
+    // Solar-gold waist sash & tied knot
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 1.2);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 1.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = colored ? '#f59e0b' : baseFill;
     ctx.beginPath();
-    ctx.moveTo(pose.chest.x - fx * 8.2, pose.chest.y - fy * 8.2 + 2);
-    ctx.lineTo(pose.head.x - fx * 6.5, pose.head.y - fy * 6.5 + 6);
-    ctx.lineTo(pose.head.x + fx * 7.2, pose.head.y + fy * 7.2 + 5);
-    ctx.lineTo(pose.chest.x + fx * 8.2, pose.chest.y + fy * 8.2 + 2);
+    ctx.ellipse(
+      pose.pelvis.x - fx * (hw * 1.16),
+      pose.pelvis.y - 1.2,
+      3.6,
+      4.4,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.fillStyle = baseFill;
+  } else if (st === 'void' || build.garment === 'void_cloak') {
+    // Kage: tattered void-cloak spiked collar with faint amethyst-violet outer edge glint
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * (sw + 9.2), pose.chest.y - 8.2);
+    ctx.quadraticCurveTo(
+      pose.head.x - fx * 13.0,
+      pose.head.y + 6.5,
+      pose.head.x - fx * 11.2,
+      pose.head.y + 1.2,
+    );
+    ctx.lineTo(pose.chest.x - fx * (sw * 0.28), pose.chest.y + 0.5);
+    ctx.lineTo(pose.chest.x + fx * (sw * 0.28), pose.chest.y + 0.5);
+    ctx.lineTo(pose.head.x + fx * 7.8, pose.head.y + 4.2);
+    ctx.lineTo(pose.chest.x + fx * (sw + 8.0), pose.chest.y - 7.0);
+    ctx.lineTo(pose.chest.x + fx * (sw + 2), pose.chest.y + 7.6);
+    ctx.lineTo(pose.chest.x - fx * (sw + 2), pose.chest.y + 7.6);
     ctx.closePath();
     ctx.fill();
-  } else if (build.garment === 'void_cloak') {
-    // Kage: sleek spiked obsidian mantle blades flaring off shoulders
-    ctx.beginPath();
-    ctx.moveTo(pose.chest.x - fx * (sw + 6.5), pose.chest.y - fy * (sw + 6.5) - 5.5);
-    ctx.lineTo(pose.chest.x - fx * (sw * 0.35), pose.chest.y - 1.5);
-    ctx.lineTo(pose.chest.x + fx * (sw * 0.35), pose.chest.y - 1.5);
-    ctx.lineTo(pose.chest.x + fx * (sw + 6.0), pose.chest.y + fy * (sw + 6.0) - 5);
-    ctx.lineTo(pose.chest.x + fx * sw, pose.chest.y + 6);
-    ctx.lineTo(pose.chest.x - fx * sw, pose.chest.y + 6);
-    ctx.closePath();
-    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(pose.chest.x - fx * (sw + 9.2), pose.chest.y - 8.2);
+      ctx.quadraticCurveTo(
+        pose.head.x - fx * 13.0,
+        pose.head.y + 6.5,
+        pose.head.x - fx * 11.2,
+        pose.head.y + 1.2,
+      );
+      ctx.moveTo(pose.head.x + fx * 7.8, pose.head.y + 4.2);
+      ctx.lineTo(pose.chest.x + fx * (sw + 8.0), pose.chest.y - 7.0);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
-  // Solid obsidian silhouette — no internal X-ray chest seam lines
+  void midX;
+  void midY;
+  void ribX;
+  void ribY;
+  void opts.showStroke;
   void opts.innerFoldColor;
   void opts.accentColor;
-  void opts.isTinted;
+}
+
+/**
+ * Draws crisp fighter-specific forearm gauntlets, wrist blades, claws, shin guards,
+ * greaves, and ankle wraps without ctx.shadowBlur.
+ */
+export function drawFighterLimbAccents(
+  ctx: CanvasRenderingContext2D,
+  style: ElementStyle,
+  pose: WorldPose,
+  facing: 1 | -1,
+  fill: string,
+  isTinted: boolean,
+): void {
+  const colored = !isTinted;
+  ctx.save();
+  ctx.fillStyle = fill;
+
+  if (style === 'earth') {
+    // Tetsu: heavy spiked gauntlet studs + bronze-amber edge plate bands on wrists
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy * facing;
+      const ny = ux * facing;
+      if (colored) {
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(el.x + dx * 0.42 + nx * 4.8, el.y + dy * 0.42 + ny * 4.8);
+        ctx.lineTo(el.x + dx * 0.86 + nx * 4.6, el.y + dy * 0.86 + ny * 4.6);
+        ctx.stroke();
+      }
+      ctx.fillStyle = colored ? '#d97706' : fill;
+      for (const t of [0.56, 0.78]) {
+        const bx = el.x + dx * t + nx * 4.8;
+        const by = el.y + dy * t + ny * 4.8;
+        ctx.beginPath();
+        ctx.moveTo(bx - ux * 2.4, by - uy * 2.4);
+        ctx.lineTo(bx + nx * 5.0, by + ny * 5.0);
+        ctx.lineTo(bx + ux * 2.4, by + uy * 2.4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (style === 'wind') {
+    // Hayate: emerald shinobi forearm guard blades protruding from outer forearm
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy * facing;
+      const ny = ux * facing;
+      ctx.fillStyle = colored ? '#059669' : fill;
+      ctx.beginPath();
+      ctx.moveTo(el.x + dx * 0.25 - nx * 3.6, el.y + dy * 0.25 - ny * 3.6);
+      ctx.quadraticCurveTo(
+        el.x + dx * 0.12 - nx * 7.8,
+        el.y + dy * 0.12 - ny * 7.8,
+        el.x + dx * 0.02 - nx * 10.2,
+        el.y + dy * 0.02 - ny * 10.2,
+      );
+      ctx.lineTo(el.x + dx * 0.72 - nx * 3.8, el.y + dy * 0.72 - ny * 3.8);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = '#6ee7b7';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(el.x + dx * 0.02 - nx * 10.2, el.y + dy * 0.02 - ny * 10.2);
+        ctx.lineTo(el.x + dx * 0.72 - nx * 3.8, el.y + dy * 0.72 - ny * 3.8);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'water' && colored) {
+    // Kaito: deep ocean-blue ankle wrap cuffs near feet
+    for (const [kn, ft] of [
+      [pose.frontKnee, pose.frontFoot],
+      [pose.backKnee, pose.backFoot],
+    ]) {
+      const dx = ft.x - kn.x;
+      const dy = ft.y - kn.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 5.2;
+      const ny = (dx / len) * 5.2;
+      for (const t of [0.78, 0.87]) {
+        const cx = kn.x + dx * t;
+        const cy = kn.y + dy * t;
+        ctx.strokeStyle = t === 0.78 ? '#0284c7' : '#38bdf8';
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - nx, cy - ny);
+        ctx.lineTo(cx + nx, cy + ny);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'lightning' && colored) {
+    // Raiden: electric-gold banded shin guards
+    for (const [kn, ft] of [
+      [pose.frontKnee, pose.frontFoot],
+      [pose.backKnee, pose.backFoot],
+    ]) {
+      const dx = ft.x - kn.x;
+      const dy = ft.y - kn.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 5.6;
+      const ny = (dx / len) * 5.6;
+      for (const t of [0.42, 0.74]) {
+        const cx = kn.x + dx * t;
+        const cy = kn.y + dy * t;
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - nx, cy - ny);
+        ctx.lineTo(cx + nx, cy + ny);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'ice' && colored) {
+    // Yuki: frosted silver-blue greave cuff accents
+    for (const [kn, ft] of [
+      [pose.frontKnee, pose.frontFoot],
+      [pose.backKnee, pose.backFoot],
+    ]) {
+      const dx = ft.x - kn.x;
+      const dy = ft.y - kn.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 5.0;
+      const ny = (dx / len) * 5.0;
+      const cx = kn.x + dx * 0.45;
+      const cy = kn.y + dy * 0.45;
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - nx, cy - ny);
+      ctx.lineTo(cx + nx, cy + ny);
+      ctx.stroke();
+      const cx2 = kn.x + dx * 0.80;
+      const cy2 = kn.y + dy * 0.80;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx2 - nx * 0.88, cy2 - ny * 0.88);
+      ctx.lineTo(cx2 + nx * 0.88, cy2 + ny * 0.88);
+      ctx.stroke();
+    }
+  } else if (style === 'void') {
+    // Kage: razor-sharp clawed gauntlet tips with faint amethyst-violet glint
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const ang = Math.atan2(ha.y - el.y, ha.x - el.x);
+      for (const spread of [-0.34, 0, 0.34]) {
+        const ca = ang + spread;
+        const px = -Math.sin(ca) * 1.1;
+        const py = Math.cos(ca) * 1.1;
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(ha.x + Math.cos(ca) * 2.5 - px, ha.y + Math.sin(ca) * 2.5 - py);
+        ctx.lineTo(ha.x + Math.cos(ca) * 10.4, ha.y + Math.sin(ca) * 10.4);
+        ctx.lineTo(ha.x + Math.cos(ca) * 2.5 + px, ha.y + Math.sin(ca) * 2.5 + py);
+        ctx.closePath();
+        ctx.fill();
+        if (colored) {
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.moveTo(ha.x + Math.cos(ca) * 5.2, ha.y + Math.sin(ca) * 5.2);
+          ctx.lineTo(ha.x + Math.cos(ca) * 10.4, ha.y + Math.sin(ca) * 10.4);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  ctx.restore();
 }
 
 /**
@@ -669,16 +1130,22 @@ export function drawFighterBackGarments(
           restDirY: 0.85,
         },
       );
-      drawTaperedClothRibbon(
-        ctx,
-        tailOuter,
-        10.5,
-        1.8,
-        fill,
-        'rgba(217, 70, 239, 0.35)',
-        0.9,
-      );
+      drawTaperedClothRibbon(ctx, tailOuter, 10.8, 1.8, fill);
       drawTaperedClothRibbon(ctx, tailInner, 7.6, 1.4, fill);
+      // Faint amethyst-violet hem wisp glints along cloak tips
+      ctx.save();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      for (const tail of [tailOuter, tailInner]) {
+        const nLast = tail[tail.length - 1];
+        const nPrev = tail[tail.length - 2];
+        ctx.beginPath();
+        ctx.moveTo(nPrev.x, nPrev.y);
+        ctx.lineTo(nLast.x, nLast.y);
+        ctx.stroke();
+      }
+      ctx.restore();
     } else {
       const capeWave = Math.sin(elapsed * 6.5) * 8;
       const capeWave2 = Math.cos(elapsed * 8.2) * 10;
@@ -702,7 +1169,20 @@ export function drawFighterBackGarments(
       );
       ctx.closePath();
       ctx.fill();
-      if (opts.showStroke) ctx.stroke();
+      if (!opts.isTinted) {
+        ctx.save();
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 1.4;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pose.pelvis.x - 66 * facing, pose.pelvis.y + 62 + capeWave);
+        ctx.lineTo(pose.pelvis.x - 48 * facing, pose.pelvis.y + 48 + capeWave2 * 0.5);
+        ctx.lineTo(pose.pelvis.x - 54 * facing, pose.pelvis.y + 74 + capeWave2);
+        ctx.lineTo(pose.pelvis.x - 28 * facing, pose.pelvis.y + 52 + capeWave * 0.4);
+        ctx.lineTo(pose.pelvis.x - 32 * facing, pose.pelvis.y + 72 - capeWave * 0.6);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     return;
   }
@@ -727,9 +1207,7 @@ export function drawFighterBackGarments(
           restDirY: 0.88,
         },
       );
-      const edgeTint =
-        style === 'ice' ? 'rgba(125, 211, 252, 0.35)' : 'rgba(254, 240, 138, 0.35)';
-      drawTaperedClothRibbon(ctx, tunicTail, 7.5, 2.6, fill, edgeTint, 0.75);
+      drawTaperedClothRibbon(ctx, tunicTail, 7.6, 2.4, fill);
     } else {
       const sway = Math.sin(elapsed * 6.4) * 4;
       ctx.beginPath();
@@ -749,65 +1227,259 @@ export function drawFighterBackGarments(
 }
 
 /**
- * Draws sleek, form-fitting hakama trousers / split-tunic panels that hug the
- * fighter's lean thigh contours cleanly without ballooning or puffy skirt flares.
+ * Draws realistic tailored martial-arts trousers hugging the thigh and blousing
+ * slightly just below the knee where they tuck crisply into wrapped kyahan shin guards
+ * (matching the iconic reference silhouette profile without ballooning).
  */
 export function drawLegGarmentDrape(
   ctx: CanvasRenderingContext2D,
   style: ElementStyle,
   hip: Vec2,
   knee: Vec2,
-  _facing: 1 | -1,
+  facing: 1 | -1,
   innerFoldColor: string | null,
+  ankle?: Vec2,
 ): void {
-  if (style === 'ice' || style === 'light') {
-    // Tailored, form-fitting hakama contour hugging lean thigh -> just below knee
-    const dx = knee.x - hip.x;
-    const dy = knee.y - hip.y;
-    const len = Math.hypot(dx, dy) || 40;
-    const ux = dx / len;
-    const uy = dy / len;
-    const nx = -uy;
-    const ny = ux;
-    const hemX = knee.x + ux * 6;
-    const hemY = knee.y + uy * 6;
+  const dx = knee.x - hip.x;
+  const dy = knee.y - hip.y;
+  const len = Math.hypot(dx, dy) || 40;
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy * facing;
+  const ny = ux * facing;
 
+  // Tailored trouser silhouette: fitted through hip, subtle organic fabric fold near knee
+  const isHakama = style === 'ice' || style === 'light';
+  const isHeavy = style === 'earth';
+  const isSleek = style === 'wind';
+  const topW = isHeavy ? 11.8 : isSleek ? 8.4 : isHakama ? 9.0 : 10.1;
+  const midW = isHeavy ? 11.6 : isSleek ? 8.0 : isHakama ? 10.6 : 10.4;
+  const kneeW = isHeavy ? 9.4 : isSleek ? 6.6 : isHakama ? 9.2 : 8.6;
+
+  // Subtle fabric crease along back of thigh + slight blouse over upper shin wrap
+  const midX = hip.x + dx * 0.54;
+  const midY = hip.y + dy * 0.54;
+  const hemX = knee.x + ux * (isHakama ? 8.5 : 5.5);
+  const hemY = knee.y + uy * (isHakama ? 8.5 : 5.5);
+
+  ctx.beginPath();
+  ctx.moveTo(hip.x - nx * topW, hip.y - ny * topW);
+  ctx.lineTo(hip.x + nx * topW, hip.y + ny * topW);
+  ctx.bezierCurveTo(
+    midX + nx * (midW * 1.04),
+    midY + ny * (midW * 1.04),
+    knee.x + nx * (kneeW * 1.08),
+    knee.y + ny * (kneeW * 1.08),
+    hemX + nx * (kneeW * 0.94),
+    hemY + ny * (kneeW * 0.94),
+  );
+  // Crisp trouser tuck notch just below knee into wrapped shin guard
+  ctx.lineTo(hemX - nx * (kneeW * 0.98), hemY - ny * (kneeW * 0.98));
+  ctx.bezierCurveTo(
+    knee.x - nx * (kneeW * 1.14),
+    knee.y - ny * (kneeW * 1.14),
+    midX - nx * (midW * 1.08),
+    midY - ny * (midW * 1.08),
+    hip.x - nx * topW,
+    hip.y - ny * topW,
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Upper-calf bloused trouser overhang tucked sharply into wrapped kyahan shin guard
+  if (ankle) {
+    const sdx = ankle.x - knee.x;
+    const sdy = ankle.y - knee.y;
+    const slen = Math.hypot(sdx, sdy) || 40;
+    const snx = (-sdy / slen) * facing;
+    const sny = (sdx / slen) * facing;
+    const tuckT = isHakama ? 0.44 : isSleek ? 0.30 : 0.38;
+    const tx = knee.x + sdx * tuckT;
+    const ty = knee.y + sdy * tuckT;
+    const blouseW = isHeavy ? 9.2 : isSleek ? 6.2 : isHakama ? 8.6 : 8.1;
+    const wrapTopW = isHeavy ? 7.2 : isSleek ? 5.0 : 6.0;
     ctx.beginPath();
-    ctx.moveTo(hip.x - nx * 8.4, hip.y - ny * 8.4);
-    ctx.lineTo(hip.x + nx * 8.4, hip.y + ny * 8.4);
+    ctx.moveTo(knee.x - snx * (kneeW * 0.94), knee.y - sny * (kneeW * 0.94));
+    ctx.lineTo(knee.x + snx * (kneeW * 0.94), knee.y + sny * (kneeW * 0.94));
     ctx.quadraticCurveTo(
-      knee.x + nx * 10.4,
-      knee.y + ny * 10.4,
-      hemX + nx * 8.8,
-      hemY + ny * 8.8,
+      knee.x + sdx * (tuckT * 0.72) + snx * (blouseW * 1.08),
+      knee.y + sdy * (tuckT * 0.72) + sny * (blouseW * 1.08),
+      tx + snx * wrapTopW,
+      ty + sny * wrapTopW,
     );
-    ctx.lineTo(hemX - nx * 8.8, hemY - ny * 8.8);
+    ctx.lineTo(tx - snx * wrapTopW, ty - sny * wrapTopW);
     ctx.quadraticCurveTo(
-      knee.x - nx * 10.4,
-      knee.y - ny * 10.4,
-      hip.x - nx * 8.4,
-      hip.y - ny * 8.4,
+      knee.x + sdx * (tuckT * 0.72) - snx * (blouseW * 1.14),
+      knee.y + sdy * (tuckT * 0.72) - sny * (blouseW * 1.14),
+      knee.x - snx * (kneeW * 0.94),
+      knee.y - sny * (kneeW * 0.94),
     );
-    ctx.closePath();
-    ctx.fill();
-    void innerFoldColor;
-  } else if (style === 'fire') {
-    // Kazan: trim, fitted ronin hip tasset hugging upper thigh without skirt flare
-    const dx = knee.x - hip.x;
-    const dy = knee.y - hip.y;
-    const len = Math.hypot(dx, dy) || 40;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const endX = hip.x + dx * 0.44;
-    const endY = hip.y + dy * 0.44;
-    ctx.beginPath();
-    ctx.moveTo(hip.x - nx * 9.0, hip.y - ny * 9.0);
-    ctx.lineTo(hip.x + nx * 9.0, hip.y + ny * 9.0);
-    ctx.lineTo(endX + nx * 9.8, endY + ny * 9.8);
-    ctx.lineTo(endX - nx * 9.2, endY - ny * 9.2);
     ctx.closePath();
     ctx.fill();
   }
+
+  void innerFoldColor;
+}
+
+/**
+ * Draws realistic hanging front waist-cloth panels (tare / sash flaps / kusazuri)
+ * draping naturally between the thighs from the obi beltline — inspired directly by
+ * classic backlit samurai silhouette art with subtle sway and zero internal lines.
+ */
+export function drawFrontWaistTare(
+  ctx: CanvasRenderingContext2D,
+  style: ElementStyle,
+  pose: WorldPose,
+  facing: 1 | -1,
+  elapsed: number,
+  fill: string,
+): void {
+  const px = pose.pelvis.x;
+  const py = pose.pelvis.y + 3;
+  // Blend hip angle mildly with thigh midpoint so panels drape between thighs naturally
+  const midKneeX = (pose.frontKnee.x + pose.backKnee.x) * 0.5;
+  const midKneeY = (pose.frontKnee.y + pose.backKnee.y) * 0.5;
+  const kneeDx = midKneeX - px;
+  const kneeDy = Math.max(24, midKneeY - py);
+  const legSpread = Math.abs(pose.frontKnee.x - pose.backKnee.x);
+  const swayA = Math.sin(elapsed * 3.1 + facing) * 2.2;
+  const swayB = Math.sin(elapsed * 3.1 + 0.9 + facing) * 2.6;
+
+  ctx.save();
+  ctx.fillStyle = fill;
+
+  if (style === 'fire') {
+    // Kazan: iconic reference-style dual split hanging front samurai tare cloth flaps
+    // Wider front-center flap + slightly narrower rear-adjacent flap with crisp narrow gap
+    const lenA = Math.min(44, kneeDy * 0.94);
+    const lenB = Math.min(41, kneeDy * 0.87);
+    const drift = kneeDx * 0.24;
+
+    // Front-most tare panel (slightly wider, straight-edged cloth fold with beveled hem)
+    ctx.beginPath();
+    ctx.moveTo(px + 2.0 * facing, py);
+    ctx.lineTo(px + 13.5 * facing, py + 1.5);
+    ctx.quadraticCurveTo(
+      px + (12.8 + drift * 0.45) * facing + swayA * 0.4,
+      py + lenA * 0.52,
+      px + (11.6 + drift * 0.7 + legSpread * 0.04) * facing + swayA,
+      py + lenA,
+    );
+    ctx.lineTo(px + (1.2 + drift * 0.5) * facing + swayA * 0.85, py + lenA - 2.6);
+    ctx.quadraticCurveTo(
+      px + (1.6 + drift * 0.25) * facing + swayA * 0.35,
+      py + lenA * 0.5,
+      px + 2.0 * facing,
+      py,
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Rear-adjacent tare panel separated by a crisp ~2px backlit daylight slit
+    ctx.beginPath();
+    ctx.moveTo(px - 8.6 * facing, py + 0.5);
+    ctx.lineTo(px - 0.6 * facing, py);
+    ctx.quadraticCurveTo(
+      px + (-1.2 + drift * 0.22) * facing + swayB * 0.35,
+      py + lenB * 0.52,
+      px + (-1.6 + drift * 0.42) * facing + swayB * 0.85,
+      py + lenB - 1.0,
+    );
+    ctx.lineTo(px + (-10.8 + drift * 0.3 - legSpread * 0.03) * facing + swayB, py + lenB - 4.0);
+    ctx.quadraticCurveTo(
+      px + (-9.8 + drift * 0.15) * facing + swayB * 0.4,
+      py + lenB * 0.5,
+      px - 8.6 * facing,
+      py + 0.5,
+    );
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'earth') {
+    // Tetsu: rugged dual armored kusazuri tasset plates
+    const len = Math.min(37, kneeDy * 0.80);
+    for (const [x0, x1, off] of [
+      [1.5, 13.2, 1],
+      [-11.8, -1.2, -1],
+    ] as const) {
+      const s = off === 1 ? swayA * 0.45 : swayB * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(px + x0 * facing, py);
+      ctx.lineTo(px + x1 * facing, py + 1);
+      ctx.lineTo(px + (x1 + off * 2.2) * facing + s, py + len);
+      ctx.lineTo(px + (x0 + off * 0.6) * facing + s, py + len - 2.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (style === 'water' || style === 'lightning') {
+    // Kaito & Raiden: sleek twin tapered martial waist sash flaps
+    const lenA = Math.min(42, kneeDy * 0.90);
+    const lenB = Math.min(36, kneeDy * 0.78);
+    ctx.beginPath();
+    ctx.moveTo(px + 1.2 * facing, py);
+    ctx.lineTo(px + 9.4 * facing, py + 1);
+    ctx.quadraticCurveTo(
+      px + 9.2 * facing + swayA * 0.5,
+      py + lenA * 0.55,
+      px + 7.2 * facing + swayA,
+      py + lenA,
+    );
+    ctx.lineTo(px + 0.8 * facing + swayA * 0.8, py + lenA - 4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(px - 8.2 * facing, py + 1);
+    ctx.lineTo(px - 1.2 * facing, py);
+    ctx.quadraticCurveTo(
+      px - 2.2 * facing + swayB * 0.5,
+      py + lenB * 0.55,
+      px - 4.2 * facing + swayB,
+      py + lenB,
+    );
+    ctx.lineTo(px - 9.2 * facing + swayB * 0.8, py + lenB - 4.0);
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'ice' || style === 'light') {
+    // Yuki & Sora: graceful center temple/shinobi front tunic panel
+    const len = Math.min(43, kneeDy * 0.92);
+    ctx.beginPath();
+    ctx.moveTo(px - 5.2 * facing, py);
+    ctx.lineTo(px + 6.8 * facing, py);
+    ctx.quadraticCurveTo(
+      px + 8.6 * facing + swayA * 0.45,
+      py + len * 0.56,
+      px + 6.2 * facing + swayA,
+      py + len,
+    );
+    ctx.lineTo(px + 0.8 * facing + swayA * 0.9, py + len - 3.0);
+    ctx.lineTo(px - 5.8 * facing + swayB * 0.85, py + len - 1.2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'wind') {
+    // Hayate: crisp tapered shinobi front sash tab
+    const len = Math.min(31, kneeDy * 0.68);
+    ctx.beginPath();
+    ctx.moveTo(px - 3.6 * facing, py);
+    ctx.lineTo(px + 6.2 * facing, py);
+    ctx.lineTo(px + 2.8 * facing + swayA * 1.2, py + len);
+    ctx.lineTo(px - 3.2 * facing + swayA, py + len - 5);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Kage: jagged tattered dual eclipse-cloak front wisps
+    const len = Math.min(48, kneeDy * 1.04);
+    ctx.beginPath();
+    ctx.moveTo(px - 8 * facing, py);
+    ctx.lineTo(px + 9 * facing, py);
+    ctx.lineTo(px + 7 * facing + swayA * 1.3, py + len * 0.86);
+    ctx.lineTo(px + 2 * facing + swayA, py + len * 0.56);
+    ctx.lineTo(px - 1 * facing + swayB * 1.2, py + len);
+    ctx.lineTo(px - 7 * facing + swayB, py + len * 0.72);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 /**

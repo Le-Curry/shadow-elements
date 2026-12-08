@@ -182,18 +182,11 @@ function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {
     obj.cosmetics && typeof obj.cosmetics === 'object'
       ? (obj.cosmetics as Record<string, unknown>)
       : {};
+  const validTrails = new Set(['default', 'solar_gold', 'shadow_ink', 'prismatic']);
   const cosmetics: FighterCosmetics = {
-    headgear:
-      typeof rawCos.headgear === 'string'
-        ? (rawCos.headgear as FighterCosmetics['headgear'])
-        : 'none',
     trailStyle:
-      typeof rawCos.trailStyle === 'string'
+      typeof rawCos.trailStyle === 'string' && validTrails.has(rawCos.trailStyle)
         ? (rawCos.trailStyle as FighterCosmetics['trailStyle'])
-        : 'default',
-    weaponStyle:
-      typeof rawCos.weaponStyle === 'string'
-        ? (rawCos.weaponStyle as FighterCosmetics['weaponStyle'])
         : 'default',
   };
   return {

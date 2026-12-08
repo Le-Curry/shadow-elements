@@ -15,6 +15,7 @@ import {getMasteryRankInfo} from '../game/mastery';
 import {RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from '../game/raid';
 import {ELEMENTAL_RESONANCES} from '../game/resonance';
 import {getFighterComboSkillList} from '../game/skills';
+import {getActiveElementalStatusPills} from '../game/elementalEffects';
 import {
   AIDifficultyLevel,
   ComboHudMode,
@@ -26,6 +27,51 @@ import {
   VoidStance,
   WeaponEnchantment,
 } from '../game/types';
+
+function ElementalStatusBadges({
+  fighter,
+  alignRight = false,
+}: {
+  fighter: HUDStateSnapshot['p1'] | HUDStateSnapshot['p2'];
+  alignRight?: boolean;
+}) {
+  const pills = getActiveElementalStatusPills(fighter);
+  if (pills.length === 0) return null;
+  return (
+    <>
+      {pills.map((p) => {
+        const pct = Math.max(
+          0,
+          Math.min(100, (p.remaining / Math.max(0.1, p.maxDuration)) * 100),
+        );
+        return (
+          <span
+            key={p.id}
+            className="relative overflow-hidden inline-flex items-center gap-1 px-1.5 py-[2px] rounded-sm border text-[9px] sm:text-[10px] font-bold uppercase tracking-wider whitespace-nowrap leading-none"
+            style={{
+              backgroundColor: p.bgColor,
+              borderColor: p.borderColor,
+              color: p.color,
+            }}
+          >
+            <span>{p.label}</span>
+            <span className="font-mono-tabular opacity-85 text-[8.5px] sm:text-[9px]">
+              {p.remaining.toFixed(1)}s
+            </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0 h-[2px] ${alignRight ? 'right-0' : 'left-0'}`}
+              style={{
+                width: `${pct}%`,
+                backgroundColor: p.color,
+              }}
+            />
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 export interface MatchHUDLiveRefs {
   p1HpBar: HTMLDivElement | null;
@@ -881,11 +927,7 @@ export const MatchHUD = memo(function MatchHUD({
                   Mirror {hud.p1.glacialMirrorTimer.toFixed(1)}s
                 </span>
               )}
-              {hud.p1.chillTimer > 0 && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/55 bg-sky-950/70 text-sky-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
-                  Chilled {hud.p1.chillTimer.toFixed(1)}s
-                </span>
-              )}
+              <ElementalStatusBadges fighter={hud.p1} />
               {hud.p1.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed
@@ -1192,11 +1234,7 @@ export const MatchHUD = memo(function MatchHUD({
                     : `Step ${hud.p2.dodgeCooldown.toFixed(1)}s`}
                 </span>
               )}
-              {hud.p2.chillTimer > 0 && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-sky-300/55 bg-sky-950/70 text-sky-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
-                  Chilled {hud.p2.chillTimer.toFixed(1)}s
-                </span>
-              )}
+              <ElementalStatusBadges fighter={hud.p2} alignRight />
               {hud.p2.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed

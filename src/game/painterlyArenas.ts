@@ -75,12 +75,22 @@ function drawJungleCanopyArena(
 ): void {
   // Sunlit emerald-gold sky gradient
   const sky = ctx.createLinearGradient(0, 0, 0, floorY);
-  sky.addColorStop(0, '#2e6b46');
-  sky.addColorStop(0.28, '#559c57');
-  sky.addColorStop(0.58, '#8ec272');
-  sky.addColorStop(0.84, '#4c8e63');
-  sky.addColorStop(1, '#25553e');
+  sky.addColorStop(0.0, '#2a6240');
+  sky.addColorStop(0.14, '#3d7c4c');
+  sky.addColorStop(0.28, '#549956');
+  sky.addColorStop(0.42, '#71b063');
+  sky.addColorStop(0.56, '#8ac070');
+  sky.addColorStop(0.70, '#6eab6b');
+  sky.addColorStop(0.84, '#4c8c62');
+  sky.addColorStop(1.0, '#24523c');
   ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, floorY + 8);
+  // Subtle diagonal atmospheric wash to prevent 8-bit gradient banding
+  const skyWash = ctx.createLinearGradient(0, 0, w, floorY);
+  skyWash.addColorStop(0, 'rgba(224, 248, 172, 0.06)');
+  skyWash.addColorStop(0.5, 'rgba(130, 198, 134, 0.03)');
+  skyWash.addColorStop(1, 'rgba(20, 56, 40, 0.09)');
+  ctx.fillStyle = skyWash;
   ctx.fillRect(0, 0, w, floorY + 8);
 
   // Warm sunlit canopy bloom upper-left / center
@@ -327,12 +337,21 @@ function drawDemonWastelandArena(
 ): void {
   // Boiling crimson storm sky
   const sky = ctx.createLinearGradient(0, 0, 0, floorY);
-  sky.addColorStop(0, '#3a0503');
-  sky.addColorStop(0.22, '#7d1007');
-  sky.addColorStop(0.55, '#b8240c');
-  sky.addColorStop(0.84, '#e64d14');
-  sky.addColorStop(1, '#ff7d24');
+  sky.addColorStop(0.0, '#360403');
+  sky.addColorStop(0.12, '#570a05');
+  sky.addColorStop(0.25, '#7a1007');
+  sky.addColorStop(0.40, '#99190a');
+  sky.addColorStop(0.55, '#b6240c');
+  sky.addColorStop(0.70, '#cf3810');
+  sky.addColorStop(0.85, '#e64f15');
+  sky.addColorStop(1.0, '#fd7b24');
   ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, floorY + 8);
+  const emberHaze = ctx.createLinearGradient(0, 0, w, floorY * 0.9);
+  emberHaze.addColorStop(0, 'rgba(255, 118, 42, 0.06)');
+  emberHaze.addColorStop(0.5, 'rgba(160, 28, 12, 0.02)');
+  emberHaze.addColorStop(1, 'rgba(40, 4, 4, 0.1)');
+  ctx.fillStyle = emberHaze;
   ctx.fillRect(0, 0, w, floorY + 8);
 
   // Fiery central storm glow behind the demon skull
@@ -649,11 +668,22 @@ function drawTwilightPagodaArena(
   floorY: number,
 ): void {
   // Twilight teal-slate sky
-  const sky = ctx.createLinearGradient(0, 0, w * 0.75, floorY);
-  sky.addColorStop(0, '#4f828f');
-  sky.addColorStop(0.45, '#29505e');
-  sky.addColorStop(1, '#142c38');
+  const sky = ctx.createLinearGradient(0, 0, w * 0.78, floorY);
+  sky.addColorStop(0.0, '#508491');
+  sky.addColorStop(0.14, '#447482');
+  sky.addColorStop(0.28, '#386472');
+  sky.addColorStop(0.42, '#2d5563');
+  sky.addColorStop(0.57, '#244755');
+  sky.addColorStop(0.72, '#1d3c49');
+  sky.addColorStop(0.86, '#173340');
+  sky.addColorStop(1.0, '#132a36');
   ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, floorY + 8);
+  const moonVeil = ctx.createLinearGradient(0, 0, 0, floorY);
+  moonVeil.addColorStop(0, 'rgba(186, 230, 253, 0.05)');
+  moonVeil.addColorStop(0.6, 'rgba(56, 112, 130, 0.04)');
+  moonVeil.addColorStop(1, 'rgba(12, 28, 38, 0.12)');
+  ctx.fillStyle = moonVeil;
   ctx.fillRect(0, 0, w, floorY + 8);
 
   // Giant luminous moon halo on upper-left
@@ -857,13 +887,23 @@ function drawDesertShipwreckArena(
   floorY: number,
 ): void {
   // Crisp azure-blue upper sky to warm sunlit ivory horizon
-  const sky = ctx.createLinearGradient(0, 0, 0, floorY * 0.62);
-  sky.addColorStop(0, '#0a6cb3');
-  sky.addColorStop(0.32, '#3d98cc');
-  sky.addColorStop(0.68, '#a7d2dc');
-  sky.addColorStop(1, '#f4ebd0');
+  const sky = ctx.createLinearGradient(0, 0, 0, floorY * 0.64);
+  sky.addColorStop(0.0, '#0b6db4');
+  sky.addColorStop(0.14, '#1e80bf');
+  sky.addColorStop(0.28, '#3694ca');
+  sky.addColorStop(0.44, '#5faed2');
+  sky.addColorStop(0.58, '#88c4d9');
+  sky.addColorStop(0.72, '#afd5db');
+  sky.addColorStop(0.86, '#d6e2d6');
+  sky.addColorStop(1.0, '#f4ebd0');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, floorY * 0.64);
+  ctx.fillRect(0, 0, w, floorY * 0.65);
+  const sunWash = ctx.createLinearGradient(0, 0, w, floorY * 0.65);
+  sunWash.addColorStop(0, 'rgba(255, 248, 220, 0.07)');
+  sunWash.addColorStop(0.5, 'rgba(255, 255, 255, 0.03)');
+  sunWash.addColorStop(1, 'rgba(14, 90, 150, 0.06)');
+  ctx.fillStyle = sunWash;
+  ctx.fillRect(0, 0, w, floorY * 0.65);
 
   // Billowing painted cream-white cumulus clouds
   const drawCloudBank = (col: string, yOff: number, puffs: Array<[number, number, number]>) => {
@@ -1059,12 +1099,22 @@ function drawEclipseSanctuaryArena(
   floorY: number,
 ): void {
   const sky = ctx.createLinearGradient(0, 0, 0, floorY);
-  sky.addColorStop(0, '#140724');
-  sky.addColorStop(0.32, '#381459');
-  sky.addColorStop(0.68, '#7e2a74');
-  sky.addColorStop(0.92, '#d67d56');
-  sky.addColorStop(1, '#f4ba68');
+  sky.addColorStop(0.0, '#130722');
+  sky.addColorStop(0.14, '#220c3a');
+  sky.addColorStop(0.28, '#341353');
+  sky.addColorStop(0.44, '#4f1b63');
+  sky.addColorStop(0.58, '#6a246e');
+  sky.addColorStop(0.72, '#8f396e');
+  sky.addColorStop(0.84, '#b85c62');
+  sky.addColorStop(0.93, '#da8458');
+  sky.addColorStop(1.0, '#f4ba68');
   ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, floorY + 8);
+  const duskShaft = ctx.createLinearGradient(0, 0, w, floorY);
+  duskShaft.addColorStop(0, 'rgba(244, 186, 104, 0.05)');
+  duskShaft.addColorStop(0.5, 'rgba(180, 92, 140, 0.03)');
+  duskShaft.addColorStop(1, 'rgba(16, 6, 30, 0.09)');
+  ctx.fillStyle = duskShaft;
   ctx.fillRect(0, 0, w, floorY + 8);
 
   // Radiant Eclipse Corona high center

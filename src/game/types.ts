@@ -23,31 +23,14 @@ export type MartialPerkId =
   | 'energy_siphon'
   | 'second_wind';
 
-export type HeadgearId =
-  | 'none'
-  | 'kasa'
-  | 'scarf'
-  | 'oni_mask'
-  | 'celestial_crown';
-
 export type TrailStyleId =
   | 'default'
   | 'solar_gold'
   | 'shadow_ink'
   | 'prismatic';
 
-export type WeaponSilhouetteId =
-  | 'default'
-  | 'colossus_cleaver'
-  | 'leviathan_trident'
-  | 'archon_scythe'
-  | 'master_gilded'
-  | 'grandmaster_eclipse';
-
 export interface FighterCosmetics {
-  headgear: HeadgearId;
   trailStyle: TrailStyleId;
-  weaponStyle?: WeaponSilhouetteId;
 }
 
 export type ElementalResonanceId =
@@ -432,7 +415,6 @@ export interface Fighter {
   perks: [MartialPerkId, MartialPerkId];
   skillCooldowns: [number, number, number];
   assistCooldown: number;
-  weaponStyle?: WeaponSilhouetteId;
   scale?: number;
   activeSkillSlot: SkillSlot | null;
   activeSkillStepIndex: number;
@@ -454,6 +436,18 @@ export interface Fighter {
   glacialMirrorTimer: number;
   glacialMirrorFlashTimer: number;
   chillTimer: number;
+  burnTimer: number;
+  burnTickTimer: number;
+  crackedGuardTimer: number;
+  crackedGuardHits: number;
+  soakedTimer: number;
+  tailwindTimer: number;
+  galeLiftTimer: number;
+  shockTimer: number;
+  shockHitCount: number;
+  dazzleTimer: number;
+  voidSiphonTimer: number;
+  statusFxTimer: number;
   voltDashDone: boolean;
   solarFlareFlashTimer: number;
   canExtraAirJump: boolean;
@@ -463,6 +457,7 @@ export interface Fighter {
   secondWindUsed: boolean;
   secondWindFlashTimer: number;
   parryFlashTimer: number;
+  critEyeFlashTimer: number;
 
   // Input buffer
   buffer: BufferedInput | null;
@@ -472,8 +467,7 @@ export interface Fighter {
   offhandTrail: TrailPoint[];
   kickTrail: TrailPoint[];
 
-  // Unlockable silhouette cosmetics
-  headgear: HeadgearId;
+  // Unlockable motion trail & aura style
   trailStyle: TrailStyleId;
 }
 
@@ -853,6 +847,14 @@ export interface HUDStateSnapshot {
     mistSlowTimer: number;
     glacialMirrorTimer: number;
     chillTimer: number;
+    burnTimer: number;
+    crackedGuardTimer: number;
+    soakedTimer: number;
+    tailwindTimer: number;
+    galeLiftTimer: number;
+    shockTimer: number;
+    dazzleTimer: number;
+    voidSiphonTimer: number;
     secondWindUsed: boolean;
   };
   p2: {
@@ -880,6 +882,14 @@ export interface HUDStateSnapshot {
     mistSlowTimer: number;
     glacialMirrorTimer: number;
     chillTimer: number;
+    burnTimer: number;
+    crackedGuardTimer: number;
+    soakedTimer: number;
+    tailwindTimer: number;
+    galeLiftTimer: number;
+    shockTimer: number;
+    dazzleTimer: number;
+    voidSiphonTimer: number;
     secondWindUsed: boolean;
   };
 }

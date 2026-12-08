@@ -2003,12 +2003,12 @@ export function MatchArena({
         `${p1.roundsWon}|${p1.disarmTimer > 0 ? 1 : 0}|${p1.secondWindUsed ? 1 : 0}|` +
         `${q10(p1.ironWillCooldown)}|${q10(p1.disarmTimer)}|` +
         `${q10(p1.skillCooldowns[0])},${q10(p1.skillCooldowns[1])},${q10(p1.skillCooldowns[2])}|${q10(p1.counterStanceTimer)}|${q10(p1.stoneArmorTimer)}|` +
-        `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
+        `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${q10(p1.burnTimer)}|${q10(p1.crackedGuardTimer)}|${q10(p1.soakedTimer)}|${q10(p1.tailwindTimer)}|${q10(p1.shockTimer)}|${q10(p1.dazzleTimer)}|${q10(p1.voidSiphonTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
         `${Math.ceil(p2.hp)}|${Math.floor((p2.energy / Math.max(1, p2.maxEnergy)) * 100)}|` +
         `${p2.roundsWon}|${p2.disarmTimer > 0 ? 1 : 0}|${p2.voidStance ?? ''}|${p2.secondWindUsed ? 1 : 0}|` +
         `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|` +
         `${q10(p2.skillCooldowns[0])},${q10(p2.skillCooldowns[1])},${q10(p2.skillCooldowns[2])}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
-        `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
+        `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${q10(p2.burnTimer)}|${q10(p2.crackedGuardTimer)}|${q10(p2.soakedTimer)}|${q10(p2.tailwindTimer)}|${q10(p2.shockTimer)}|${q10(p2.dazzleTimer)}|${q10(p2.voidSiphonTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
         `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}:${c1.dynamicBonusTriggered ? 1 : 0}|` +
         `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}:${c2.dynamicBonusTriggered ? 1 : 0}|` +
         `${q10(p1.assistCooldown)}:${q10(p2.assistCooldown)}|${state.koFinisherCam ? 1 : 0}|` +

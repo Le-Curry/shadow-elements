@@ -61,7 +61,15 @@ function stripUnsafeKeys(obj: unknown, depth = 0): unknown {
   if (isPlainObject(obj)) {
     const clean: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj)) {
-      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (
+        k === '__proto__' ||
+        k === 'constructor' ||
+        k === 'prototype' ||
+        k === 'headgear' ||
+        k === 'weaponStyle'
+      ) {
+        continue;
+      }
       const cleaned = stripUnsafeKeys(v, depth + 1);
       if (cleaned !== undefined) {
         clean[k] = cleaned;
@@ -80,7 +88,7 @@ export function exportSaveBackupCode(): string {
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (raw) {
-        data[section] = JSON.parse(raw);
+        data[section] = stripUnsafeKeys(JSON.parse(raw));
       }
     } catch {
       // Skip unreadable section
@@ -123,7 +131,7 @@ export function importSaveBackupCode(
   const labelMap: Record<BackupSectionKey, string> = {
     stats: 'Battle Records',
     trials: 'Combo Trials',
-    cosmetics: 'Cosmetics',
+    cosmetics: 'Motion Trails & Auras',
     mastery: 'Mastery & Bounties',
     raid: 'Raid Clears',
     presets: 'Loadout Presets',
