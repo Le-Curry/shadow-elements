@@ -3,10 +3,6 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
   Eye,
   EyeOff,
   Film,
@@ -14,6 +10,7 @@ import {
   Home,
   LogOut,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   RotateCw,
@@ -383,9 +380,7 @@ export function MatchArena({
   const [replayShowTaps, setReplayShowTaps] = useState(true);
   const [replayFinished, setReplayFinished] = useState(false);
   const [replayDisplayFrame, setReplayDisplayFrame] = useState(0);
-  const [trainingPanelOpen, setTrainingPanelOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
-  );
+  const [trainingPanelOpen, setTrainingPanelOpen] = useState(false);
   const [hasTouchDevice, setHasTouchDevice] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -908,19 +903,12 @@ export function MatchArena({
     setHud(extractHUDSnapshot(state));
   };
 
-  const cycleDummyBehavior = (
-    delta: -1 | 1,
+  const setDummyBehavior = (
+    nextBehavior: DummyBehavior,
     e: React.MouseEvent<HTMLButtonElement>,
   ) => {
     e.currentTarget.blur();
     const state = gameRef.current;
-    const idx = DUMMY_BEHAVIOR_OPTIONS.findIndex(
-      (opt) => opt.id === state.training.dummyBehavior,
-    );
-    const nextIdx =
-      (idx + delta + DUMMY_BEHAVIOR_OPTIONS.length) %
-      DUMMY_BEHAVIOR_OPTIONS.length;
-    const nextBehavior: DummyBehavior = DUMMY_BEHAVIOR_OPTIONS[nextIdx].id;
     state.training.dummyBehavior = nextBehavior;
     state.ai.dummyBlockHoldTimer = 0;
     state.ai.dummyWasInHitstun = false;
@@ -2354,6 +2342,26 @@ export function MatchArena({
           )}
         </button>
 
+        {mode === 'training' && !isReplayMode && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setTrainingPanelOpen((prev) => !prev);
+            }}
+            aria-label="Dojo Training Options"
+            aria-expanded={trainingPanelOpen}
+            title="Dojo Training Options"
+            className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+              trainingPanelOpen
+                ? 'bg-amber-500/28 border-amber-300/75 text-amber-100'
+                : 'bg-black/65 border-amber-200/30 text-amber-200 hover:text-amber-50 hover:bg-black/85 hover:border-amber-300/55'
+            }`}
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+        )}
+
         {mode === 'training' && (
           <button
             type="button" onClick={(e) => {
@@ -2398,231 +2406,335 @@ export function MatchArena({
         </div>
       )}
 
-      {/* Dojo Training "Quick-Lab" Strip (1-tap controls right below health bars) */}
-      {mode === 'training' && !isReplayMode && !paused && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-[54px] sm:top-[68px] left-1/2 -translate-x-1/2 z-[19] max-w-[96vw] sm:max-w-[780px] pointer-events-auto"
-        >
-          <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#09080e]/85 border border-amber-200/22 dojo-scroll-x">
-            <button
-              type="button"
-              onClick={handleQuickResetSpot}
-              className="min-h-[26px] px-2 py-0.5 rounded bg-amber-500/18 border border-amber-300/40 text-[10px] font-bold uppercase tracking-wider text-amber-100 hover:bg-amber-500/30 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
-              title="Snap both fighters back to center stage at full HP, Surge & reset cooldowns"
-            >
-              <RotateCcw className="w-2.5 h-2.5 text-amber-300" />
-              <span>Reset Spot</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleQuickSaveSpot}
-              className="min-h-[26px] px-2 py-0.5 rounded bg-black/60 border border-amber-100/20 text-[10px] font-bold uppercase tracking-wider text-amber-100/85 hover:text-amber-50 hover:border-amber-200/45 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
-              title="Save both fighters' exact position, facing, HP & Surge"
-            >
-              <Save className="w-2.5 h-2.5 text-cyan-300" />
-              <span>Save Spot</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!hasSavedSpot}
-              onClick={handleQuickLoadSpot}
-              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
-                hasSavedSpot
-                  ? 'bg-cyan-500/18 border-cyan-300/45 text-cyan-100 hover:bg-cyan-500/30 cursor-pointer'
-                  : 'bg-black/35 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
-              }`}
-              title="Restore saved training spot"
-            >
-              Load Spot
-            </button>
-
-            <span className="h-3.5 w-px bg-amber-100/15 shrink-0" />
-
-            <button
-              type="button"
-              onClick={toggleQuickAutoRefill}
-              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                hud.training.autoRefill !== false
-                  ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
-              }`}
-              title="Auto-refill HP, Surge & Skill Cooldowns 1s after combo ends"
-            >
-              Auto-Refill: {hud.training.autoRefill !== false ? 'ON' : 'OFF'}
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => cycleDummyBehavior(1, e)}
-              className="min-h-[26px] px-2 py-0.5 rounded bg-teal-500/18 border border-teal-300/45 text-[10px] font-bold uppercase tracking-wider text-teal-100 hover:bg-teal-500/30 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Cycle Dummy Mode"
-            >
-              Dummy: {currentBehaviorLabel}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleHitAdvantage}
-              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                hud.training.showHitAdvantage
-                  ? 'bg-amber-400/22 border-amber-300/55 text-amber-100'
-                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
-              }`}
-              title="Toggle floating frame-advantage popups (+ON HIT / -ON BLOCK / PUNISH!)"
-            >
-              Hit Adv: {hud.training.showHitAdvantage ? 'ON' : 'OFF'}
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setShowInputHistory((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    inputHistoryBufRef.current = createInputHistoryBuffer();
-                  }
-                  return next;
-                });
-              }}
-              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                showInputHistory
-                  ? 'bg-violet-500/25 border-violet-300/55 text-violet-100'
-                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
-              }`}
-              title="Toggle vertical scrolling input history tape along left edge"
-            >
-              Inputs: {showInputHistory ? 'ON' : 'OFF'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Collapsible Training Options Panel */}
-      {mode === 'training' && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-12 right-2.5 sm:top-16 sm:right-4 z-20 w-[224px] sm:w-[236px] max-h-[60vh] max-h-[60dvh] flex flex-col overflow-hidden bg-black/82 border border-amber-200/25 rounded-lg shadow-xl"
-        >
-          <button
-            type="button" onClick={(e) => {
-              e.currentTarget.blur();
-              setTrainingPanelOpen((prev) => !prev);
+      {/* Expandable Floating Dojo Lab Popover (triggered by top-right Pencil icon) */}
+      {mode === 'training' && !isReplayMode && !paused && trainingPanelOpen && (
+        <>
+          <div
+            aria-hidden="true"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              setTrainingPanelOpen(false);
             }}
-            className="shrink-0 w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold tracking-wide text-amber-100 hover:bg-white/5 transition-colors cursor-pointer"
+            className="fixed inset-0 z-[24] bg-black/25"
+          />
+          <div
+            role="dialog"
+            aria-label="Dojo Lab"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-12 right-2.5 sm:top-14 sm:right-4 z-[25] w-[min(90vw,360px)] max-h-[75vh] max-h-[75dvh] flex flex-col overflow-hidden rounded-xl bg-[#0e0b12]/96 border border-amber-300/35 shadow-2xl"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
-              <span>Training Options</span>
-            </span>
-            {trainingPanelOpen ? (
-              <ChevronUp className="w-3.5 h-3.5 text-amber-200/70" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-amber-200/70" />
-            )}
-          </button>
+            <span className="h-[2px] w-full shrink-0 bg-gradient-to-r from-amber-400 via-orange-400 to-cyan-400" />
 
-            {trainingPanelOpen && (
-              <div className="flex-1 min-h-0 dojo-scroll-y px-3 pb-4 pt-1.5 border-t border-amber-100/10 flex flex-col gap-2 text-[11px]">
-                <button
-                  type="button" onClick={toggleInfiniteHealth}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>Infinite Health</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      hud.training.infiniteHealth
-                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
-                    }`}
+            {/* Header */}
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-amber-100/12">
+              <div className="flex items-center gap-2 min-w-0">
+                <Pencil className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider text-amber-100 truncate">
+                  Dojo Lab
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-300/40 text-[9.5px] font-bold uppercase tracking-wide text-teal-200 truncate">
+                  {currentBehaviorLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setTrainingPanelOpen(false);
+                }}
+                className="min-h-[30px] px-2.5 py-1 rounded-md bg-amber-400/20 border border-amber-300/50 text-[11px] font-bold uppercase tracking-wider text-amber-100 hover:bg-amber-400/30 transition-colors cursor-pointer shrink-0"
+              >
+                Done
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto touch-pan-y dojo-scroll-y px-3.5 py-3 space-y-3.5 text-[11px]">
+              {/* Position & Meter Quick Actions */}
+              <div className="space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65">
+                  Position &amp; Meter
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleQuickResetSpot}
+                    className="min-h-[36px] px-2 py-1.5 rounded-lg bg-amber-500/18 border border-amber-300/45 text-[10.5px] font-bold uppercase tracking-wide text-amber-100 hover:bg-amber-500/30 transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                    title="Reset both fighters to center stage at full HP, Surge & ready cooldowns"
                   >
-                    {hud.training.infiniteHealth ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button" onClick={toggleInfiniteEnergy}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>Infinite Energy</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      hud.training.infiniteEnergy
-                        ? 'bg-amber-500/25 border-amber-400/50 text-amber-300'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
-                    }`}
+                    <RotateCcw className="w-3 h-3 text-amber-300 shrink-0" />
+                    <span>Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleQuickSaveSpot}
+                    className="min-h-[36px] px-2 py-1.5 rounded-lg bg-black/55 border border-amber-100/22 text-[10.5px] font-bold uppercase tracking-wide text-amber-100/90 hover:text-amber-50 hover:border-cyan-300/50 transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                    title="Save exact fighter positions, facing direction & meters"
                   >
-                    {hud.training.infiniteEnergy ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    const next = !comboTrialsOpen;
-                    comboTrialsOpenRef.current = next;
-                    setComboTrialsOpen(next);
-                    trialStepIdxRef.current = 0;
-                    trialCompletedRef.current = false;
-                    setTrialStepIdx(0);
-                    setTrialCompletedBanner(false);
-                    if (next) {
-                      resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
-                      gameRef.current.training.dummyBehavior = 'stand';
-                      setHud(extractHUDSnapshot(gameRef.current));
-                    }
-                  }}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>
-                    Combo Trials (★{countFighterTrialStars(trialProgress, p1Style as PlayableElementStyle)}/4)
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      comboTrialsOpen
-                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    <Save className="w-3 h-3 text-cyan-300 shrink-0" />
+                    <span>Save Spot</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasSavedSpot}
+                    onClick={handleQuickLoadSpot}
+                    className={`min-h-[36px] px-2 py-1.5 rounded-lg border text-[10.5px] font-bold uppercase tracking-wide transition-colors inline-flex items-center justify-center ${
+                      hasSavedSpot
+                        ? 'bg-cyan-500/20 border-cyan-300/50 text-cyan-100 hover:bg-cyan-500/30 cursor-pointer'
+                        : 'bg-black/35 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
                     }`}
+                    title="Restore saved training spot"
                   >
-                    {comboTrialsOpen ? 'ON' : 'OFF'}
-                  </span>
-                </button>
+                    Load Spot
+                  </button>
+                </div>
 
-                <div className="pt-1 border-t border-amber-100/10">
-                  <div className="text-[10px] uppercase tracking-wider text-amber-200/60 font-semibold mb-1">
-                    Dummy Behavior
-                  </div>
-                  <div className="flex items-center justify-between gap-1 bg-black/50 border border-amber-100/15 rounded-md p-0.5">
-                    <button
-                      type="button" onClick={(e) => cycleDummyBehavior(-1, e)}
-                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer" aria-label="Previous dummy behavior"
+                <div className="grid grid-cols-1 gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={toggleQuickAutoRefill}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
+                    title="Automatically refill HP, Surge, and SKILL 1/2/3 cooldowns 1s after a combo ends"
+                  >
+                    <span>Auto-Refill (HP / Surge / Skills)</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                        hud.training.autoRefill !== false
+                          ? 'bg-emerald-500/25 border-emerald-400/55 text-emerald-200'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
                     >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button" onClick={(e) => cycleDummyBehavior(1, e)}
-                      className="flex-1 text-center font-medium text-amber-100 truncate px-1 cursor-pointer" title="Click to cycle dummy behavior"
+                      {hud.training.autoRefill !== false ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleInfiniteHealth}
+                    className="min-h-[34px] px-2 py-1 rounded-lg bg-black/40 border border-amber-100/12 flex items-center justify-between gap-1 text-left text-[10.5px] text-amber-100/85 hover:border-amber-200/30 cursor-pointer"
+                  >
+                    <span className="truncate">Infinite HP</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono-tabular text-[9.5px] font-bold border shrink-0 ${
+                        hud.training.infiniteHealth
+                          ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
                     >
-                      {currentBehaviorLabel}
-                    </button>
-                    <button
-                      type="button" onClick={(e) => cycleDummyBehavior(1, e)}
-                      className="p-1 text-amber-200/75 hover:text-amber-50 hover:bg-white/10 rounded cursor-pointer" aria-label="Next dummy behavior"
+                      {hud.training.infiniteHealth ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleInfiniteEnergy}
+                    className="min-h-[34px] px-2 py-1 rounded-lg bg-black/40 border border-amber-100/12 flex items-center justify-between gap-1 text-left text-[10.5px] text-amber-100/85 hover:border-amber-200/30 cursor-pointer"
+                  >
+                    <span className="truncate">Infinite Surge</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono-tabular text-[9.5px] font-bold border shrink-0 ${
+                        hud.training.infiniteEnergy
+                          ? 'bg-amber-500/25 border-amber-400/50 text-amber-300'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
                     >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                      {hud.training.infiniteEnergy ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleInstantSkillCooldown}
+                    className="min-h-[34px] px-2 py-1 rounded-lg bg-black/40 border border-amber-100/12 flex items-center justify-between gap-1 text-left text-[10.5px] text-amber-100/85 hover:border-amber-200/30 cursor-pointer"
+                  >
+                    <span className="truncate">0s Skill CD</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono-tabular text-[9.5px] font-bold border shrink-0 ${
+                        hud.training.instantSkillCooldown
+                          ? 'bg-cyan-500/25 border-cyan-400/55 text-cyan-200'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
+                    >
+                      {hud.training.instantSkillCooldown ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleForceCritDisarm}
+                    className="min-h-[34px] px-2 py-1 rounded-lg bg-black/40 border border-amber-100/12 flex items-center justify-between gap-1 text-left text-[10.5px] text-amber-100/85 hover:border-amber-200/30 cursor-pointer"
+                  >
+                    <span className="truncate">Force Crit</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono-tabular text-[9.5px] font-bold border shrink-0 ${
+                        hud.training.forceCritDisarm
+                          ? 'bg-yellow-500/25 border-yellow-400/55 text-yellow-200'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
+                    >
+                      {hud.training.forceCritDisarm ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleDamageScaling}
+                    className="col-span-2 min-h-[34px] px-2.5 py-1 rounded-lg bg-black/40 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-[10.5px] text-amber-100/85 hover:border-amber-200/30 cursor-pointer"
+                  >
+                    <span>Combo Damage Scaling</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono-tabular text-[9.5px] font-bold border shrink-0 ${
+                        hud.training.damageScalingEnabled
+                          ? 'bg-amber-500/25 border-amber-400/55 text-amber-200'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
+                    >
+                      {hud.training.damageScalingEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Training Dummy Behavior */}
+              <div className="pt-2.5 border-t border-amber-100/12 space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65">
+                  Dummy Mode
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {DUMMY_BEHAVIOR_OPTIONS.map((opt) => {
+                    const active = hud.training.dummyBehavior === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={(e) => setDummyBehavior(opt.id, e)}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-teal-500/28 border-teal-300/70 text-teal-100'
+                            : 'bg-black/45 border-amber-100/15 text-amber-100/75 hover:text-amber-50 hover:border-amber-200/35'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Lab Overlays & Modes */}
+              <div className="pt-2.5 border-t border-amber-100/12 space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65 mb-1">
+                  Lab Overlays &amp; Modes
+                </div>
+
+                <div className="rounded-lg bg-black/45 border border-amber-100/12 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      const next = !comboTrialsOpen;
+                      comboTrialsOpenRef.current = next;
+                      setComboTrialsOpen(next);
+                      trialStepIdxRef.current = 0;
+                      trialCompletedRef.current = false;
+                      setTrialStepIdx(0);
+                      setTrialCompletedBanner(false);
+                      if (next) {
+                        resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
+                        gameRef.current.training.dummyBehavior = 'stand';
+                        setHud(extractHUDSnapshot(gameRef.current));
+                      }
+                    }}
+                    className="w-full min-h-[36px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:text-amber-50 cursor-pointer"
+                  >
+                    <span>
+                      Combo Trials (★{countFighterTrialStars(trialProgress, p1Style as PlayableElementStyle)}/4)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                        comboTrialsOpen
+                          ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
+                          : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                      }`}
+                    >
+                      {comboTrialsOpen ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  {comboTrialsOpen && (
+                    <div className="px-2.5 pb-2 pt-1.5 border-t border-amber-100/10 flex flex-wrap items-center gap-1.5">
+                      {fighterTrials.map((tr, i) => {
+                        const done = Boolean(trialProgress[tr.id]);
+                        const cur = i === activeTrialIdx;
+                        return (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              activeTrialIdxRef.current = i;
+                              trialStepIdxRef.current = 0;
+                              trialCompletedRef.current = false;
+                              setActiveTrialIdx(i);
+                              setTrialStepIdx(0);
+                              setTrialCompletedBanner(false);
+                              resetTrainingPositions(gameRef.current, tr.autoFillSurge);
+                              setHud(extractHUDSnapshot(gameRef.current));
+                            }}
+                            className={`min-w-[34px] min-h-[30px] px-2 rounded text-[10.5px] font-mono-tabular font-bold border cursor-pointer ${
+                              cur
+                                ? 'bg-emerald-400 text-[#07120e] border-emerald-300'
+                                : done
+                                  ? 'bg-amber-500/25 border-amber-300/55 text-amber-200'
+                                  : 'bg-black/55 border-white/15 text-amber-100/75'
+                            }`}
+                          >
+                            {done ? `★${tr.index}` : `T${tr.index}`}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          const nextIdx = (activeTrialIdx + 1) % fighterTrials.length;
+                          const nextTrial = fighterTrials[nextIdx];
+                          activeTrialIdxRef.current = nextIdx;
+                          trialStepIdxRef.current = 0;
+                          trialCompletedRef.current = false;
+                          setActiveTrialIdx(nextIdx);
+                          setTrialStepIdx(0);
+                          setTrialCompletedBanner(false);
+                          resetTrainingPositions(gameRef.current, nextTrial.autoFillSurge);
+                          setHud(extractHUDSnapshot(gameRef.current));
+                        }}
+                        className="min-h-[30px] px-2.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 border border-emerald-300/45 text-emerald-100 hover:bg-emerald-500/30 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          trialStepIdxRef.current = 0;
+                          trialCompletedRef.current = false;
+                          setTrialStepIdx(0);
+                          setTrialCompletedBanner(false);
+                          resetTrainingPositions(gameRef.current, activeTrial.autoFillSurge);
+                          setHud(extractHUDSnapshot(gameRef.current));
+                        }}
+                        className="min-h-[30px] px-2.5 rounded text-[10px] font-bold uppercase tracking-wider bg-white/8 border border-amber-100/20 text-amber-100/85 hover:bg-white/15 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <button
-                  type="button" onClick={toggleShowHitboxes}
-                  className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-100/10 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
+                  type="button"
+                  onClick={toggleShowHitboxes}
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
                 >
-                  <span>Show Hitboxes</span>
+                  <span>Live Hitboxes</span>
                   <span
                     className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
                       hud.training.showHitboxes
@@ -2635,13 +2747,57 @@ export function MatchArena({
                 </button>
 
                 <button
-                  type="button" onClick={(e) => {
+                  type="button"
+                  onClick={toggleHitAdvantage}
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
+                >
+                  <span>Hit Advantage (+ON HIT / BLOCK)</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                      hud.training.showHitAdvantage
+                        ? 'bg-amber-400/25 border-amber-300/55 text-amber-100'
+                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    }`}
+                  >
+                    {hud.training.showHitAdvantage ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setShowInputHistory((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        inputHistoryBufRef.current = createInputHistoryBuffer();
+                      }
+                      return next;
+                    });
+                  }}
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
+                >
+                  <span>Input History Tape</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                      showInputHistory
+                        ? 'bg-violet-500/25 border-violet-300/55 text-violet-100'
+                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    }`}
+                  >
+                    {showInputHistory ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
                     e.currentTarget.blur();
                     onChangeShowAiInputDisplay(!showAiInputDisplay);
                   }}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
                 >
-                  <span>Show AI Input Display</span>
+                  <span>AI Input Display</span>
                   <span
                     className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
                       showAiInputDisplay
@@ -2652,66 +2808,36 @@ export function MatchArena({
                     {showAiInputDisplay ? 'ON' : 'OFF'}
                   </span>
                 </button>
-
-                <button
-                  type="button" onClick={toggleForceCritDisarm}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>Force Crit / Disarm</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      hud.training.forceCritDisarm
-                        ? 'bg-yellow-500/25 border-yellow-400/55 text-yellow-200'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
-                    }`}
-                  >
-                    {hud.training.forceCritDisarm ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button" onClick={toggleInstantSkillCooldown}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>Instant Skill Cooldown</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      hud.training.instantSkillCooldown
-                        ? 'bg-cyan-500/25 border-cyan-400/55 text-cyan-200'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
-                    }`}
-                  >
-                    {hud.training.instantSkillCooldown ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button" onClick={toggleDamageScaling}
-                  className="flex items-center justify-between gap-2 py-1 text-left text-amber-100/85 hover:text-amber-50 cursor-pointer"
-                >
-                  <span>Damage Scaling</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
-                      hud.training.damageScalingEnabled
-                        ? 'bg-amber-500/25 border-amber-400/55 text-amber-200'
-                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
-                    }`}
-                  >
-                    {hud.training.damageScalingEnabled ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button" onClick={openMovelist}
-                  className="mt-1 w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-400/15 border border-amber-300/35 text-amber-200 font-semibold hover:bg-amber-400/25 hover:text-amber-50 transition-colors cursor-pointer"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Movelist &amp; Combos</span>
-                </button>
               </div>
-            )}
+            </div>
+
+            {/* Footer */}
+            <div className="shrink-0 px-3.5 py-2.5 border-t border-amber-100/12 flex items-center gap-2 bg-black/35">
+              <button
+                type="button"
+                onClick={(e) => {
+                  setTrainingPanelOpen(false);
+                  openMovelist(e);
+                }}
+                className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/15 border border-amber-300/35 text-[11px] text-amber-200 font-semibold hover:bg-amber-400/25 hover:text-amber-50 transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-300" />
+                <span>Movelist &amp; Combos</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setTrainingPanelOpen(false);
+                }}
+                className="min-h-[36px] px-4 py-1.5 rounded-lg bg-amber-500/25 border border-amber-300/55 text-[11px] font-bold uppercase tracking-wider text-amber-100 hover:bg-amber-500/35 transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
-        )}
+        </>
+      )}
 
       {/* Pause Overlay */}
       {paused && hud.phase !== 'MATCH_END' && (

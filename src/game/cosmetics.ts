@@ -380,13 +380,22 @@ export function getTrailPalette(
       isInk: true,
     };
   }
-  // prismatic
-  const idx = Math.floor(elapsed * 8) % PRISMATIC_RING.length;
-  const nextIdx = (idx + 2) % PRISMATIC_RING.length;
+  if (trailStyle === 'prismatic') {
+    const safeElapsed = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+    const len = PRISMATIC_RING.length;
+    const idx = ((Math.floor(safeElapsed * 8) % len) + len) % len;
+    const nextIdx = (idx + 2) % len;
+    return {
+      primary: PRISMATIC_RING[idx] ?? '#f472b6',
+      secondary: PRISMATIC_RING[nextIdx] ?? '#38bdf8',
+      core: '#ffffff',
+      isInk: false,
+    };
+  }
   return {
-    primary: PRISMATIC_RING[idx],
-    secondary: PRISMATIC_RING[nextIdx],
-    core: '#ffffff',
+    primary: base?.accentPrimary ?? '#fbbf24',
+    secondary: base?.accentSecondary ?? '#f59e0b',
+    core: '#fffbeb',
     isInk: false,
   };
 }

@@ -222,7 +222,7 @@ function SilhouettePortrait({
 
     const frame = (now: number) => {
       syncCanvasDpr(canvas, ctx, 180, 144, 1.5);
-      const elapsed = (now - start) / 1000;
+      const elapsed = Math.max(0, (now - start) / 1000);
       renderFighterPreview(ctx, style, elapsed, 180, 144, 'idle', {
         headgear,
         trailStyle,
