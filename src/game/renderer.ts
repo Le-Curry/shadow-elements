@@ -1,4 +1,5 @@
 import {solveWorldPose, Vec2, WorldPose} from './animations';
+import {getHighContrastOutlines} from './qolSettings';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -4697,6 +4698,49 @@ export function renderGameFrame(
         f.x,
         f.y,
       );
+    }
+    if (getHighContrastOutlines()) {
+      const build = FIGHTER_ANATOMY[f.style];
+      const outlineColor = f.id === 'p1' ? '#fef08a' : '#67e8f9';
+      ctx.save();
+      if (fScale !== 1) {
+        ctx.translate(f.x, f.y);
+        ctx.scale(fScale, fScale);
+        ctx.translate(-f.x, -f.y);
+      }
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = 1.5 / Math.max(0.5, fScale);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Crisp head contour
+      ctx.beginPath();
+      ctx.arc(pose.head.x, pose.head.y, build.headR + 1.1, 0, Math.PI * 2);
+      ctx.stroke();
+      // Crisp limb/torso outer edge lines (no shadowBlur)
+      const strokeCapsuleEdge = (a: Vec2, b: Vec2, rA: number, rB: number) => {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) return;
+        const nx = (-dy / len);
+        const ny = (dx / len);
+        ctx.beginPath();
+        ctx.moveTo(a.x + nx * rA, a.y + ny * rA);
+        ctx.lineTo(b.x + nx * rB, b.y + ny * rB);
+        ctx.moveTo(a.x - nx * rA, a.y - ny * rA);
+        ctx.lineTo(b.x - nx * rB, b.y - ny * rB);
+        ctx.stroke();
+      };
+      strokeCapsuleEdge(pose.chest, pose.pelvis, build.shoulderW * 0.62, build.hipW * 0.58);
+      strokeCapsuleEdge(pose.frontShoulder, pose.frontElbow, build.upperArmA, build.upperArmB);
+      strokeCapsuleEdge(pose.frontElbow, pose.frontHand, build.forearmA, build.forearmB);
+      strokeCapsuleEdge(pose.backShoulder, pose.backElbow, build.upperArmA * 0.92, build.upperArmB * 0.92);
+      strokeCapsuleEdge(pose.backElbow, pose.backHand, build.forearmA * 0.92, build.forearmB * 0.92);
+      strokeCapsuleEdge(pose.frontHip, pose.frontKnee, build.thighA, build.thighB);
+      strokeCapsuleEdge(pose.frontKnee, pose.frontFoot, build.shinA, build.shinB);
+      strokeCapsuleEdge(pose.backHip, pose.backKnee, build.thighA * 0.94, build.thighB * 0.94);
+      strokeCapsuleEdge(pose.backKnee, pose.backFoot, build.shinA * 0.94, build.shinB * 0.94);
+      ctx.restore();
     }
     if (isRaidTitan && state.raid && f.action !== 'ko') {
       if (gfx.rimLighting) {

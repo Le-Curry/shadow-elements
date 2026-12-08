@@ -454,6 +454,15 @@ export default function App() {
     setAutoOpenSettingsTab('replays');
   }, []);
 
+  const handleExitToTitle = useCallback(() => {
+    setActiveReplay(null);
+    setArcadeRun(null);
+    setCrewBattleActive(false);
+    setActiveTournamentMatchId(null);
+    setTournamentSetupActive(false);
+    setScreen('title');
+  }, []);
+
   const handleConsumeAutoOpenSettings = useCallback(() => {
     setAutoOpenSettingsTab(null);
   }, []);
@@ -1084,6 +1093,7 @@ export default function App() {
               setActiveTournamentMatchId(null);
               setScreen('tournament');
             }}
+            onExitToTitle={handleExitToTitle}
           />
         );
       }
@@ -1137,6 +1147,7 @@ export default function App() {
             setActiveTournamentMatchId(null);
             setScreen('tournament');
           }}
+          onExitToTitle={handleExitToTitle}
         />
       );
     }
@@ -1266,6 +1277,7 @@ export default function App() {
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
+        onExitToTitle={handleExitToTitle}
       />
     );
   }
@@ -1370,6 +1382,7 @@ export default function App() {
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onExitToSelect={handleExitToSelect}
+        onExitToTitle={handleExitToTitle}
       />
     );
   }

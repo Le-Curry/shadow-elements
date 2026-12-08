@@ -26,6 +26,16 @@ import {
 } from '../game/controllerTags';
 import {useDevUnlockAll} from '../game/devMode';
 import {
+  formatGamepadButton,
+  GAMEPAD_ACTION_LABELS,
+  GamepadActionId,
+  useGamepadMap,
+} from '../game/gamepad';
+import {
+  useHapticsEnabled,
+  useHighContrastOutlines,
+} from '../game/qolSettings';
+import {
   buildGraphicsPreset,
   type DprScaleOption,
   getActiveGraphicsSettings,
@@ -298,6 +308,13 @@ export function SettingsModal({
     getOverheadTagMode(),
   );
   const [devUnlockAll, setDevUnlockAll] = useDevUnlockAll();
+  const [hapticsEnabled, setHapticsEnabled] = useHapticsEnabled();
+  const [highContrastOutlines, setHighContrastOutlines] =
+    useHighContrastOutlines();
+  const [gamepadMap, setGamepadMap, resetGamepad] = useGamepadMap();
+  const [listeningGamepadAction, setListeningGamepadAction] =
+    useState<GamepadActionId | null>(null);
+  const [connectedPadCount, setConnectedPadCount] = useState(0);
   const [devToast, setDevToast] = useState<string | null>(null);
   const devTapCountRef = useRef(0);
   const devTapTimerRef = useRef<number | null>(null);
@@ -349,6 +366,61 @@ export function SettingsModal({
       }
     };
   }, []);
+
+  // Poll connected gamepad count & capture button press when remapping a gamepad action
+  useEffect(() => {
+    if (activeTab !== 'controls') {
+      setListeningGamepadAction(null);
+      return;
+    }
+    const checkCount = () => {
+      try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        let c = 0;
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i] && pads[i]?.connected) c++;
+        }
+        setConnectedPadCount(c);
+      } catch {
+        setConnectedPadCount(0);
+      }
+    };
+    checkCount();
+    const onPadChange = () => checkCount();
+    window.addEventListener('gamepadconnected', onPadChange);
+    window.addEventListener('gamepaddisconnected', onPadChange);
+
+    let rafId = 0;
+    if (listeningGamepadAction) {
+      const scan = () => {
+        try {
+          const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          for (let p = 0; p < pads.length; p++) {
+            const pad = pads[p];
+            if (!pad || !pad.connected) continue;
+            for (let b = 0; b < pad.buttons.length; b++) {
+              const btn = pad.buttons[b];
+              if (btn && (btn.pressed || btn.value > 0.65)) {
+                setGamepadMap({...gamepadMap, [listeningGamepadAction]: b});
+                setListeningGamepadAction(null);
+                return;
+              }
+            }
+          }
+        } catch {
+          // ignore
+        }
+        rafId = window.requestAnimationFrame(scan);
+      };
+      rafId = window.requestAnimationFrame(scan);
+    }
+
+    return () => {
+      window.removeEventListener('gamepadconnected', onPadChange);
+      window.removeEventListener('gamepaddisconnected', onPadChange);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeTab, gamepadMap, listeningGamepadAction, setGamepadMap]);
 
   const handleSelectOverheadTagMode = (next: OverheadTagMode) => {
     setOverheadTagModeState(next);
@@ -1117,6 +1189,105 @@ export function SettingsModal({
                 )}
               </section>
 
+              {/* Haptics & Accessibility Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3.5">
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Sparkles className="w-4 h-4 text-cyan-300 shrink-0" />
+                    <span>Haptics &amp; Accessibility</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    Mobile vibration feedback and high-contrast silhouette outlines for maximum readability.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {/* Mobile Haptic Feedback */}
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                        Haptics (Vibration)
+                      </div>
+                      <div className="text-[11px] text-amber-100/60 leading-snug">
+                        Short vibration pulses on heavy hits (12ms), clashes &amp; skills (20ms), and Surges/KOs (30ms).
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="Haptics Vibration"
+                    >
+                      {([false, true] as const).map((flag) => {
+                        const active = hapticsEnabled === flag;
+                        return (
+                          <button
+                            key={String(flag)}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              setHapticsEnabled(flag);
+                            }}
+                            className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              active
+                                ? flag
+                                  ? 'bg-emerald-400 text-[#0b0709]'
+                                  : 'bg-rose-400/85 text-[#0b0709]'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {flag ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* High-Contrast Silhouette Outlines */}
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                        High-Contrast Outlines
+                      </div>
+                      <div className="text-[11px] text-amber-100/60 leading-snug">
+                        Crisp 1.5px vector contour around both fighters plus geometric icons on controller pills.
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="High-Contrast Outlines"
+                    >
+                      {([false, true] as const).map((flag) => {
+                        const active = highContrastOutlines === flag;
+                        return (
+                          <button
+                            key={String(flag)}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              setHighContrastOutlines(flag);
+                            }}
+                            className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              active
+                                ? flag
+                                  ? 'bg-amber-300 text-[#0b0709]'
+                                  : 'bg-rose-400/85 text-[#0b0709]'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {flag ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               {/* Developer Options (Non-Destructive Unlock Everything) */}
               <section className="rounded-xl border border-amber-300/22 bg-black/45 p-4 sm:p-5 space-y-3">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -1577,6 +1748,82 @@ export function SettingsModal({
               </div>
                 </>
               )}
+
+              {/* Plug-and-Play Bluetooth / USB Gamepad Mapping */}
+              <section className="rounded-xl border border-cyan-300/20 bg-black/45 p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                      <Gamepad2 className="w-4 h-4 text-cyan-300 shrink-0" />
+                      <span>Gamepad / Controller</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                          connectedPadCount > 0
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                            : 'bg-white/5 border-amber-100/15 text-amber-100/60'
+                        }`}
+                      >
+                        {connectedPadCount > 0
+                          ? `${connectedPadCount} Connected`
+                          : 'No Pad Detected'}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-amber-100/60 mt-0.5">
+                      Xbox, PlayStation &amp; mobile clip-on controllers supported (Pad 1 → P1, Pad 2 → P2). D-Pad or Left Stick to move.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.unlock();
+                      setListeningGamepadAction(null);
+                      resetGamepad();
+                    }}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-amber-100/80 bg-white/5 border border-amber-100/15 hover:bg-white/10 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Pad</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {GAMEPAD_ACTION_LABELS.map((item) => {
+                    const listening = listeningGamepadAction === item.action;
+                    return (
+                      <div
+                        key={item.action}
+                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-black/50 border border-amber-100/10"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-amber-50 truncate">
+                            {item.label}
+                          </div>
+                          <div className="text-[10px] text-amber-100/55 truncate">
+                            {item.hint}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setListeningGamepadAction((prev) =>
+                              prev === item.action ? null : item.action,
+                            )
+                          }
+                          className={`min-w-[82px] min-h-[34px] px-2 py-1 rounded-md border font-mono-tabular text-[11px] font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            listening
+                              ? 'border-cyan-300 bg-cyan-500/25 text-cyan-100'
+                              : 'border-cyan-300/30 bg-black/70 text-cyan-200 hover:border-cyan-300/65'
+                          }`}
+                        >
+                          {listening
+                            ? 'Press...'
+                            : formatGamepadButton(gamepadMap[item.action])}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             </>
           )}
 

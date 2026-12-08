@@ -124,6 +124,27 @@ export function computeAIInput(
       return input;
     }
 
+    if (behavior === 'crouch') {
+      ai.dummyWasInHitstun = false;
+      ai.dummyBlockHoldTimer = 0;
+      input.down = true;
+      return input;
+    }
+
+    if (behavior === 'counter_on_hit') {
+      const stunned =
+        aiFighter.action === 'hitstun' ||
+        aiFighter.action === 'stunned' ||
+        aiFighter.action === 'block';
+      if (stunned) {
+        ai.dummyWasInHitstun = true;
+      } else if (ai.dummyWasInHitstun) {
+        ai.dummyWasInHitstun = false;
+        input.lightPressed = true;
+      }
+      return input;
+    }
+
     if (behavior === 'block_always') {
       if (awayFromPlayer === -1) input.left = true;
       else input.right = true;

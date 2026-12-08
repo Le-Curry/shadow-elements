@@ -10,11 +10,14 @@ import {
   Eye,
   EyeOff,
   Film,
+  Gamepad2,
+  Home,
   LogOut,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  Save,
   Shuffle,
   SlidersHorizontal,
   Trophy,
@@ -59,6 +62,13 @@ import {
   DEFAULT_P2_PERKS,
 } from '../game/constants';
 import {getCanvasTextScale, syncCanvasDpr} from '../game/canvas';
+import {
+  createGamepadPollTracker,
+  createInputHistoryBuffer,
+  drawInputHistoryTape,
+  mergeGamepadIntoInput,
+  pushInputHistoryFrame,
+} from '../game/gamepad';
 import {
   createEmptyInput,
   createSeededRng,
@@ -157,6 +167,7 @@ interface MatchArenaProps {
   keybinds: KeybindConfig;
   onUpdateKeybinds: (next: KeybindConfig) => void;
   onExitToSelect: () => void;
+  onExitToTitle?: () => void;
   replayData?: SavedReplay;
   onExitReplay?: () => void;
   onSaveReplay?: (replay: SavedReplay) => void;
@@ -269,6 +280,7 @@ export function MatchArena({
   keybinds,
   onUpdateKeybinds,
   onExitToSelect,
+  onExitToTitle,
   replayData,
   onExitReplay,
   onSaveReplay,
@@ -413,6 +425,61 @@ export function MatchArena({
   const keybindsRef = useRef(keybinds);
   keybindsRef.current = keybinds;
   const wasPausedBeforeModalRef = useRef(false);
+
+  // QoL: Gamepad polling trackers, connected toast, Canvas Input History tape, and Dojo Save/Load Spot
+  const gamepadP1Ref = useRef(createGamepadPollTracker());
+  const gamepadP2Ref = useRef(createGamepadPollTracker());
+  const [gamepadToast, setGamepadToast] = useState<string | null>(null);
+  const gamepadToastTimerRef = useRef<number | null>(null);
+  const [showInputHistory, setShowInputHistory] = useState(false);
+  const showInputHistoryRef = useRef(false);
+  showInputHistoryRef.current = showInputHistory;
+  const inputHistoryBufRef = useRef(createInputHistoryBuffer());
+  const [hasSavedSpot, setHasSavedSpot] = useState(false);
+  const savedSpotRef = useRef<{
+    p1X: number;
+    p1Y: number;
+    p1Facing: 1 | -1;
+    p1Hp: number;
+    p1Energy: number;
+    p1Cooldowns: [number, number, number];
+    p2X: number;
+    p2Y: number;
+    p2Facing: 1 | -1;
+    p2Hp: number;
+    p2Energy: number;
+    p2Cooldowns: [number, number, number];
+  } | null>(null);
+
+  useEffect(() => {
+    const showToast = (msg: string) => {
+      setGamepadToast(msg);
+      if (gamepadToastTimerRef.current !== null) {
+        window.clearTimeout(gamepadToastTimerRef.current);
+      }
+      gamepadToastTimerRef.current = window.setTimeout(() => {
+        setGamepadToast(null);
+        gamepadToastTimerRef.current = null;
+      }, 2500);
+    };
+    const onConnect = (e: GamepadEvent) => {
+      const slot = (e.gamepad?.index ?? 0) + 1;
+      showToast(`Controller Connected (P${Math.min(2, slot)})`);
+    };
+    const onDisconnect = (e: GamepadEvent) => {
+      const slot = (e.gamepad?.index ?? 0) + 1;
+      showToast(`Controller Disconnected (P${Math.min(2, slot)})`);
+    };
+    window.addEventListener('gamepadconnected', onConnect);
+    window.addEventListener('gamepaddisconnected', onDisconnect);
+    return () => {
+      window.removeEventListener('gamepadconnected', onConnect);
+      window.removeEventListener('gamepaddisconnected', onDisconnect);
+      if (gamepadToastTimerRef.current !== null) {
+        window.clearTimeout(gamepadToastTimerRef.current);
+      }
+    };
+  }, []);
   const lastTimeRef = useRef<number>(performance.now());
   const bossVictoryHandledRef = useRef(false);
   const bountyReportedRef = useRef(false);
@@ -858,6 +925,91 @@ export function MatchArena({
     state.ai.dummyBlockHoldTimer = 0;
     state.ai.dummyWasInHitstun = false;
     state.ai.dummyJumpCooldown = 0;
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const handleQuickResetSpot = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    resetTrainingPositions(state, true);
+    state.p1.hp = state.p1.maxHp;
+    state.p1.displayHp = state.p1.maxHp;
+    state.p2.hp = state.p2.maxHp;
+    state.p2.displayHp = state.p2.maxHp;
+    state.p1.energy = state.p1.maxEnergy;
+    state.p2.energy = state.p2.maxEnergy;
+    state.p1.skillCooldowns = [0, 0, 0];
+    state.p2.skillCooldowns = [0, 0, 0];
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const handleQuickSaveSpot = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    savedSpotRef.current = {
+      p1X: state.p1.x,
+      p1Y: state.p1.y,
+      p1Facing: state.p1.facing,
+      p1Hp: state.p1.hp,
+      p1Energy: state.p1.energy,
+      p1Cooldowns: [...state.p1.skillCooldowns] as [number, number, number],
+      p2X: state.p2.x,
+      p2Y: state.p2.y,
+      p2Facing: state.p2.facing,
+      p2Hp: state.p2.hp,
+      p2Energy: state.p2.energy,
+      p2Cooldowns: [...state.p2.skillCooldowns] as [number, number, number],
+    };
+    setHasSavedSpot(true);
+  };
+
+  const handleQuickLoadSpot = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const snap = savedSpotRef.current;
+    if (!snap) return;
+    const state = gameRef.current;
+    state.p1.x = snap.p1X;
+    state.p1.y = snap.p1Y;
+    state.p1.vx = 0;
+    state.p1.vy = 0;
+    state.p1.facing = snap.p1Facing;
+    state.p1.hp = snap.p1Hp;
+    state.p1.displayHp = snap.p1Hp;
+    state.p1.energy = snap.p1Energy;
+    state.p1.skillCooldowns = [...snap.p1Cooldowns] as [number, number, number];
+    state.p1.action = 'idle';
+    state.p1.actionTime = 0;
+    state.p1.attackPhase = 'none';
+    state.p2.x = snap.p2X;
+    state.p2.y = snap.p2Y;
+    state.p2.vx = 0;
+    state.p2.vy = 0;
+    state.p2.facing = snap.p2Facing;
+    state.p2.hp = snap.p2Hp;
+    state.p2.displayHp = snap.p2Hp;
+    state.p2.energy = snap.p2Energy;
+    state.p2.skillCooldowns = [...snap.p2Cooldowns] as [number, number, number];
+    state.p2.action = 'idle';
+    state.p2.actionTime = 0;
+    state.p2.attackPhase = 'none';
+    state.p1Combo.isActive = false;
+    state.p2Combo.isActive = false;
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const toggleQuickAutoRefill = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    const next = state.training.autoRefill === false;
+    state.training.autoRefill = next;
+    state.training.infiniteHealth = next;
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const toggleHitAdvantage = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    state.training.showHitAdvantage = !state.training.showHitAdvantage;
     setHud(extractHUDSnapshot(state));
   };
 
@@ -1404,6 +1556,9 @@ export function MatchArena({
                 skipRound1Intro(state);
               }
               const {p1, p2} = cursor.getInputsForFrame(frame);
+              if (showInputHistoryRef.current) {
+                pushInputHistoryFrame(inputHistoryBufRef.current, p1);
+              }
               stepGame(state, p1, FIXED_SIM_DT, p2, {isReplay: true});
             });
             replayFrameRef.current += 1;
@@ -1542,6 +1697,26 @@ export function MatchArena({
               touch.assistPressed = false;
               touch.dodgeDir = 0;
             }
+            if (firstSubstep) {
+              try {
+                const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+                const activePads: Gamepad[] = [];
+                for (let pi = 0; pi < pads.length; pi++) {
+                  const gp = pads[pi];
+                  if (gp && gp.connected) activePads.push(gp);
+                }
+                if (activePads[0]) {
+                  const r1 = mergeGamepadIntoInput(activePads[0], gamepadP1Ref.current, p1Raw, now);
+                  if (r1.pausePressed) setPaused((prev) => !prev);
+                }
+                if (activePads[1]) {
+                  const r2 = mergeGamepadIntoInput(activePads[1], gamepadP2Ref.current, p2Raw, now);
+                  if (r2.pausePressed) setPaused((prev) => !prev);
+                }
+              } catch {
+                // ignore
+              }
+            }
             const p1Use = firstSubstep ? p1Raw : stripEdges(p1Raw);
             const p2Use = firstSubstep ? p2Raw : stripEdges(p2Raw);
             withSeededRandom(rng, () => {
@@ -1631,6 +1806,24 @@ export function MatchArena({
               touch.assistPressed = false;
               touch.dodgeDir = 0;
             }
+            if (firstSubstep) {
+              try {
+                const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+                for (let pi = 0; pi < pads.length; pi++) {
+                  const gp = pads[pi];
+                  if (gp && gp.connected) {
+                    const r1 = mergeGamepadIntoInput(gp, gamepadP1Ref.current, rawInput, now);
+                    if (r1.pausePressed) setPaused((prev) => !prev);
+                    break;
+                  }
+                }
+              } catch {
+                // ignore
+              }
+              if (mode === 'training' && showInputHistoryRef.current) {
+                pushInputHistoryFrame(inputHistoryBufRef.current, rawInput);
+              }
+            }
             const useInput = firstSubstep ? rawInput : stripEdges(rawInput);
             withSeededRandom(rng, () => {
               stepGame(state, useInput, FIXED_SIM_DT, undefined, stepOpts);
@@ -1705,6 +1898,12 @@ export function MatchArena({
         getEffectiveCanvasDprCap(),
       );
       renderGameFrame(ctx, state, cachedTextScale);
+      if (
+        (mode === 'training' || isReplayMode) &&
+        showInputHistoryRef.current
+      ) {
+        drawInputHistoryTape(ctx, inputHistoryBufRef.current, ARENA_HEIGHT);
+      }
 
       // Direct 60 FPS GPU-composited DOM bar & combo fade updates (zero React re-renders)
       const refs = hudLiveRefs.current;
@@ -2186,6 +2385,121 @@ export function MatchArena({
           </button>
         )}
       </div>
+
+      {/* Brief Gamepad Connected / Disconnected Toast */}
+      {gamepadToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed sm:absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-cyan-300/60 bg-[#08121a]/95 text-cyan-100 text-[10.5px] font-bold uppercase tracking-wider shadow-lg whitespace-nowrap"
+        >
+          <Gamepad2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+          <span>{gamepadToast}</span>
+        </div>
+      )}
+
+      {/* Dojo Training "Quick-Lab" Strip (1-tap controls right below health bars) */}
+      {mode === 'training' && !isReplayMode && !paused && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-[54px] sm:top-[68px] left-1/2 -translate-x-1/2 z-[19] max-w-[96vw] sm:max-w-[780px] pointer-events-auto"
+        >
+          <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#09080e]/85 border border-amber-200/22 dojo-scroll-x">
+            <button
+              type="button"
+              onClick={handleQuickResetSpot}
+              className="min-h-[26px] px-2 py-0.5 rounded bg-amber-500/18 border border-amber-300/40 text-[10px] font-bold uppercase tracking-wider text-amber-100 hover:bg-amber-500/30 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
+              title="Snap both fighters back to center stage at full HP, Surge & reset cooldowns"
+            >
+              <RotateCcw className="w-2.5 h-2.5 text-amber-300" />
+              <span>Reset Spot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleQuickSaveSpot}
+              className="min-h-[26px] px-2 py-0.5 rounded bg-black/60 border border-amber-100/20 text-[10px] font-bold uppercase tracking-wider text-amber-100/85 hover:text-amber-50 hover:border-amber-200/45 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
+              title="Save both fighters' exact position, facing, HP & Surge"
+            >
+              <Save className="w-2.5 h-2.5 text-cyan-300" />
+              <span>Save Spot</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasSavedSpot}
+              onClick={handleQuickLoadSpot}
+              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
+                hasSavedSpot
+                  ? 'bg-cyan-500/18 border-cyan-300/45 text-cyan-100 hover:bg-cyan-500/30 cursor-pointer'
+                  : 'bg-black/35 border-amber-100/10 text-amber-100/35 cursor-not-allowed'
+              }`}
+              title="Restore saved training spot"
+            >
+              Load Spot
+            </button>
+
+            <span className="h-3.5 w-px bg-amber-100/15 shrink-0" />
+
+            <button
+              type="button"
+              onClick={toggleQuickAutoRefill}
+              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                hud.training.autoRefill !== false
+                  ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
+              }`}
+              title="Auto-refill HP, Surge & Skill Cooldowns 1s after combo ends"
+            >
+              Auto-Refill: {hud.training.autoRefill !== false ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => cycleDummyBehavior(1, e)}
+              className="min-h-[26px] px-2 py-0.5 rounded bg-teal-500/18 border border-teal-300/45 text-[10px] font-bold uppercase tracking-wider text-teal-100 hover:bg-teal-500/30 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Cycle Dummy Mode"
+            >
+              Dummy: {currentBehaviorLabel}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleHitAdvantage}
+              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                hud.training.showHitAdvantage
+                  ? 'bg-amber-400/22 border-amber-300/55 text-amber-100'
+                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
+              }`}
+              title="Toggle floating frame-advantage popups (+ON HIT / -ON BLOCK / PUNISH!)"
+            >
+              Hit Adv: {hud.training.showHitAdvantage ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setShowInputHistory((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    inputHistoryBufRef.current = createInputHistoryBuffer();
+                  }
+                  return next;
+                });
+              }}
+              className={`min-h-[26px] px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                showInputHistory
+                  ? 'bg-violet-500/25 border-violet-300/55 text-violet-100'
+                  : 'bg-black/55 border-amber-100/18 text-amber-100/60'
+              }`}
+              title="Toggle vertical scrolling input history tape along left edge"
+            >
+              Inputs: {showInputHistory ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Training Options Panel */}
       {mode === 'training' && (
@@ -3119,6 +3433,110 @@ export function MatchArena({
           </div>
         )}
 
+      {/* Instant Post-Match Action Bar (Zero-delay bottom thumb/click strip on Victory Pose / Match End) */}
+      {!isReplayMode &&
+        mode !== 'training' &&
+        !paused &&
+        hud.phase === 'MATCH_END' &&
+        !(mode === 'arcade' && hud.isBossMatch && hud.winnerId === 'p1') && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="fixed sm:absolute bottom-2.5 sm:bottom-3.5 inset-x-0 z-[34] flex justify-center px-2.5 pointer-events-none"
+          >
+            <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-2 rounded-xl bg-[#0d090e]/95 border border-amber-300/35 shadow-2xl max-w-[96vw]">
+              {tournamentMatchLabel && onTournamentMatchComplete ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTournamentMatchComplete(
+                      hud.winnerId === 'p2' ? 'p2' : 'p1',
+                      hud.p1.roundsWon,
+                      hud.p2.roundsWon,
+                      buildCurrentReplay(),
+                      replaySaved,
+                    )
+                  }
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Next Match</span>
+                </button>
+              ) : mode === 'arcade' ? (
+                hud.winnerId === 'p1' ? (
+                  <button
+                    type="button"
+                    onClick={onArcadeStageWin}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Next Opponent</span>
+                  </button>
+                ) : continuesRemaining > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onArcadeUseContinue?.();
+                      handleRestartMatch();
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry Match</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onArcadeRestartRun}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry Run</span>
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRestartMatch}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {mode === 'eclipse_raid'
+                      ? 'Retry Raid'
+                      : mode === 'survival'
+                        ? hud.winnerId === 'p1'
+                          ? 'Next Opponent'
+                          : 'Retry Match'
+                        : 'Instant Rematch'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onExitToSelect}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white/8 border border-amber-200/28 text-amber-100 hover:bg-white/15 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Shuffle className="w-3.5 h-3.5 text-amber-300" />
+                <span>
+                  {mode === 'arcade' || mode === 'survival'
+                    ? 'Change Loadout'
+                    : 'Change Fighter'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (onExitToTitle ?? onExitToSelect)()}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-black/60 border border-amber-100/18 text-amber-100/80 hover:text-amber-50 hover:bg-white/10 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5 text-amber-200/80" />
+                <span>Main Menu</span>
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Interactive Combo Trials Live Sequence HUD (Dojo Training) */}
       {mode === 'training' && comboTrialsOpen && !hud.isSuperFreeze && (
         <div
@@ -3448,6 +3866,21 @@ export function MatchArena({
                 <EyeOff className="w-3.5 h-3.5 text-amber-100/50" />
               )}
               <span>Taps: {replayShowTaps ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button" onClick={(e) => {
+                e.currentTarget.blur();
+                setShowInputHistory((prev) => !prev);
+              }}
+              className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold tracking-wider uppercase border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                showInputHistory
+                  ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'
+                  : 'bg-black/45 border-amber-100/15 text-amber-100/60 hover:text-amber-50'
+              }`}
+              title="Toggle scrolling input history tape"
+            >
+              <span>Tape: {showInputHistory ? 'ON' : 'OFF'}</span>
             </button>
 
             <div className="h-4 w-px bg-amber-100/15 shrink-0" />

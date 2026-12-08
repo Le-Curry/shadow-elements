@@ -568,11 +568,13 @@ export const AI_DIFFICULTY_OPTIONS = [
 ] as const;
 
 export const DUMMY_BEHAVIOR_OPTIONS = [
-  {id: 'stand', label: 'Stand Still'},
-  {id: 'block_always', label: 'Always Block'},
-  {id: 'block_after_first', label: 'Block After First Hit'},
+  {id: 'stand', label: 'Stand'},
+  {id: 'crouch', label: 'Crouch'},
+  {id: 'block_always', label: 'Guard All'},
+  {id: 'block_after_first', label: 'Guard After 1st Hit'},
+  {id: 'counter_on_hit', label: 'Counter on Hit'},
   {id: 'jump_loop', label: 'Jump Loop'},
-  {id: 'sparring', label: 'Active Sparring AI'},
+  {id: 'sparring', label: 'CPU Sparring'},
 ] as const;
 
 export interface EnchantmentSpec {

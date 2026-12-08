@@ -1,10 +1,26 @@
 import {useEffect, useState} from 'react';
-import {Award, Check, Crown, RefreshCw, RotateCcw, Star, Trophy, X} from 'lucide-react';
+import {
+  Award,
+  Check,
+  Copy,
+  Crown,
+  Download,
+  RefreshCw,
+  RotateCcw,
+  Star,
+  Trophy,
+  Upload,
+  X,
+} from 'lucide-react';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
   getMasteryRankInfo,
   MasteryAndBountiesState,
 } from '../game/mastery';
+import {
+  exportSaveBackupCode,
+  importSaveBackupCode,
+} from '../game/saveBackup';
 import {
   countFighterTrialStars,
   countTotalTrialStars,
@@ -34,6 +50,58 @@ export function BattleRecordsContent({
   showResetFooter = true,
   onDone,
 }: BattleRecordsContentProps) {
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [backupInput, setBackupInput] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const handleCopySaveCode = async () => {
+    try {
+      const code = exportSaveBackupCode();
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        setBackupInput(code);
+        setBackupOpen(true);
+      }
+      setCopiedCode(true);
+      setBackupStatus({
+        kind: 'ok',
+        text: 'Save backup code copied to clipboard!',
+      });
+      window.setTimeout(() => setCopiedCode(false), 2200);
+    } catch {
+      const code = exportSaveBackupCode();
+      setBackupInput(code);
+      setBackupOpen(true);
+      setBackupStatus({
+        kind: 'ok',
+        text: 'Generated save code below — copy it manually.',
+      });
+    }
+  };
+
+  const handleRestoreSaveCode = () => {
+    const res = importSaveBackupCode(backupInput);
+    if (!res.ok) {
+      setBackupStatus({kind: 'err', text: res.error});
+      return;
+    }
+    setBackupStatus({
+      kind: 'ok',
+      text: `${res.summary} Reloading saved state...`,
+    });
+    window.setTimeout(() => {
+      try {
+        window.location.reload();
+      } catch {
+        // ignore
+      }
+    }, 650);
+  };
   const totalTrialStars = countTotalTrialStars(trialProgress);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -525,6 +593,96 @@ export function BattleRecordsContent({
         </div>
       </div>
 
+      {/* Portable Save Backup (Export / Import Progress) */}
+      <div className="pt-4 border-t border-amber-100/12 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-cyan-200/90">
+              <Download className="w-3.5 h-3.5 text-cyan-300" />
+              <span>Portable Save Backup</span>
+            </div>
+            <p className="text-[11px] text-amber-100/60 mt-0.5">
+              Export or restore Mastery XP, Crowns, Trophies, Streaks, Trial Stars, Cosmetics, Presets &amp; Touch Layout.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopySaveCode}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-300/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-bold text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedCode ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Copy Save Code</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBackupOpen((prev) => !prev);
+                setBackupStatus(null);
+              }}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200/28 bg-black/50 hover:bg-white/10 text-xs font-bold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-300" />
+              <span>Restore Save</span>
+            </button>
+          </div>
+        </div>
+
+        {backupOpen && (
+          <div className="rounded-xl border border-amber-100/15 bg-black/55 p-3 space-y-2">
+            <textarea
+              value={backupInput}
+              onChange={(e) => setBackupInput(e.target.value)}
+              placeholder="Paste your SEBK1:... save backup code here"
+              rows={3}
+              className="w-full rounded-lg bg-black/75 border border-amber-100/20 px-2.5 py-2 font-mono text-[11px] text-amber-50 placeholder:text-amber-100/35 focus:outline-none focus:border-cyan-300/60"
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setBackupInput('');
+                  setBackupOpen(false);
+                  setBackupStatus(null);
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-100/15 bg-white/5 text-[11px] font-semibold text-amber-100/80 hover:bg-white/10 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRestoreSaveCode}
+                className="min-h-[34px] px-3.5 py-1 rounded-lg bg-gradient-to-r from-cyan-400 to-teal-500 text-[11px] font-bold text-[#041214] hover:brightness-110 cursor-pointer"
+              >
+                Apply &amp; Restore
+              </button>
+            </div>
+          </div>
+        )}
+
+        {backupStatus && (
+          <div
+            role="status"
+            className={`text-[11px] font-semibold px-3 py-1.5 rounded-lg border ${
+              backupStatus.kind === 'ok'
+                ? 'bg-emerald-950/50 border-emerald-400/40 text-emerald-200'
+                : 'bg-rose-950/50 border-rose-400/40 text-rose-200'
+            }`}
+          >
+            {backupStatus.text}
+          </div>
+        )}
+      </div>
+
       {/* Reset Stats Confirmation & Optional Done Action */}
       {showResetFooter && (
         <div className="pt-4 border-t border-amber-100/12 flex flex-wrap items-center justify-between gap-3">
@@ -544,7 +702,7 @@ export function BattleRecordsContent({
               </button>
               <button
                 type="button" onClick={() => setConfirmingReset(false)}
-                className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-amber-100/75 hover:text-amber-50 bg-white/5 border border-amber-100/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-amber-100/75 hover:text-amber-50 bg-white/5 border border-amber-100/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 Cancel
               </button>

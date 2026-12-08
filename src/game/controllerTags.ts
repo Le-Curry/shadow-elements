@@ -4,6 +4,7 @@
  * Strictly avoids React state in the 60fps loop and avoids ctx.shadowBlur.
  */
 import type {Vec2} from './animations';
+import {getHighContrastOutlines} from './qolSettings';
 import {ROUND_TIME_SECONDS} from './constants';
 import type {
   AIDifficultyLevel,
@@ -78,8 +79,10 @@ function formatDummyState(
   behavior: DummyBehavior,
   p2Action?: FighterAction,
 ): string {
-  if (p2Action === 'crouch') return 'CROUCH';
-  if (behavior === 'block_always' || behavior === 'block_after_first') return 'BLOCK';
+  if (behavior === 'crouch' || p2Action === 'crouch') return 'CROUCH';
+  if (behavior === 'counter_on_hit') return 'COUNTER';
+  if (behavior === 'block_always') return 'GUARD';
+  if (behavior === 'block_after_first') return 'GUARD 2ND';
   if (behavior === 'sparring') return 'CPU';
   if (behavior === 'jump_loop') return 'JUMP';
   return 'STAND';
@@ -241,26 +244,28 @@ export function resolveControllerBadges(input: {
 
   if (mode === 'training') {
     const dummyState = formatDummyState(dummyBehavior, p2Action);
+    const hc = getHighContrastOutlines();
     return {
       p1: {
-        hudLabel: 'P1 • YOU',
-        hudShortLabel: 'YOU',
-        canvasLabel: 'YOU (P1)',
+        hudLabel: hc ? '◆ P1 • YOU' : 'P1 • YOU',
+        hudShortLabel: hc ? '◆ YOU' : 'YOU',
+        canvasLabel: hc ? '◆ YOU (P1)' : 'YOU (P1)',
         ...GOLD_YOU_THEME,
       },
       p2: {
-        hudLabel: `DUMMY • ${dummyState}`,
-        hudShortLabel: `DUMMY`,
-        canvasLabel: 'DUMMY',
+        hudLabel: hc ? `● DUMMY • ${dummyState}` : `DUMMY • ${dummyState}`,
+        hudShortLabel: hc ? `● ${dummyState}` : `DUMMY`,
+        canvasLabel: hc ? '● DUMMY' : 'DUMMY',
         ...DUMMY_THEME,
       },
     };
   }
 
   // Versus AI, Arcade Gauntlet, Endless Survival, Eclipse Raid, Player Tournament Match, 3v3 Player vs AI
+  const hc = getHighContrastOutlines();
   return {
     p1: {
-      hudLabel: 'P1 • YOU',
+      hudLabel: hc ? '◆ P1 • YOU' : 'P1 • YOU',
       hudShortLabel: 'YOU',
       canvasLabel: 'YOU (P1)',
       ...GOLD_YOU_THEME,

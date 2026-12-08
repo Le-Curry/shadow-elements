@@ -607,8 +607,10 @@ export interface ArcadeRunState {
 
 export type DummyBehavior =
   | 'stand'
+  | 'crouch'
   | 'block_always'
   | 'block_after_first'
+  | 'counter_on_hit'
   | 'jump_loop'
   | 'sparring';
 
@@ -620,6 +622,8 @@ export interface TrainingOptions {
   forceCritDisarm: boolean;
   instantSkillCooldown: boolean;
   damageScalingEnabled: boolean;
+  showHitAdvantage?: boolean;
+  autoRefill?: boolean;
 }
 
 export type ComboHudMode = 'full' | 'compact' | 'off';

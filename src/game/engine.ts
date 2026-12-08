@@ -1,5 +1,6 @@
 import {computeAIInput, createInitialAIState} from './ai';
 import {solveWorldPose} from './animations';
+import {triggerHaptic} from './qolSettings';
 import {
   ARENA_WIDTH,
   AttackSpec,
@@ -1615,6 +1616,8 @@ export function createMatchState(
       forceCritDisarm: false,
       instantSkillCooldown: false,
       damageScalingEnabled: true,
+      showHitAdvantage: false,
+      autoRefill: true,
     },
     trainingRefillTimer: 0,
     comboRecordBaseline: Math.max(
@@ -2961,6 +2964,7 @@ function startSuperFreezeForActor(
   state.cameraFocusX = actor.x;
   state.cameraFocusY = actor.y - 96;
   sound.playSuperFreeze(actor.style);
+  triggerHaptic(30);
 }
 
 function bufferInputs(f: Fighter, input: InputState, elapsed: number) {
@@ -5201,6 +5205,7 @@ function triggerWeaponClash(
     'spark',
   );
   spawnFloatingText(state, clashX, clashY - 38, 'CLASH!', '#ffffff', 1.15);
+  triggerHaptic(20);
 }
 
 function spawnDroppedWeapon(
@@ -5495,6 +5500,24 @@ function applyDamageHit(
       '#fde68a',
       0.78,
     );
+    if (
+      state.mode === 'training' &&
+      state.training.showHitAdvantage &&
+      attacker.id === 'p1' &&
+      !isMultiHitTick
+    ) {
+      const remAtk = Math.max(0, attacker.actionDuration - attacker.actionTime);
+      const blockAdv = Math.round((0.18 - remAtk) * 60);
+      const label = `${blockAdv >= 0 ? `+${blockAdv}` : blockAdv} ON BLOCK`;
+      spawnFloatingText(
+        state,
+        defender.x,
+        defender.y - 216,
+        label,
+        blockAdv >= 0 ? '#34d399' : '#fda4af',
+        0.86,
+      );
+    }
   } else {
     const hasStoneArmor = defender.stoneArmorTimer > 0;
 
@@ -6030,6 +6053,43 @@ function applyDamageHit(
       }
 
       const remStun = getDefenderRemainingStun(defender);
+      if (defender.hp <= 0 || isSurge) {
+        triggerHaptic(30);
+      } else if (
+        isComboFinisher ||
+        (attacker.action === 'skill' && !isMultiHitTick)
+      ) {
+        triggerHaptic(20);
+      } else if (attacker.action === 'attack_heavy' || isCrit) {
+        triggerHaptic(12);
+      }
+      if (
+        state.mode === 'training' &&
+        state.training.showHitAdvantage &&
+        attacker.id === 'p1' &&
+        !isMultiHitTick
+      ) {
+        const remAtk = Math.max(
+          0,
+          attacker.actionDuration - attacker.actionTime,
+        );
+        const hitAdv = Math.round((remStun - remAtk) * 60);
+        const advLabel = isCounterHit
+          ? `PUNISH! +${Math.max(1, hitAdv)}`
+          : `${hitAdv >= 0 ? `+${hitAdv}` : hitAdv} ON HIT`;
+        spawnFloatingText(
+          state,
+          defender.x,
+          defender.y - 218,
+          advLabel,
+          isCounterHit
+            ? '#fde047'
+            : hitAdv >= 0
+              ? '#34d399'
+              : '#fda4af',
+          0.9,
+        );
+      }
       const moveTags: ComboMoveTag[] = [];
       if (isCrit) moveTags.push('CRIT');
       if (isHeadHit && !isSurge) moveTags.push('HEAD');
@@ -8012,14 +8072,25 @@ export function stepGame(
         state.p2.energy = state.p2.maxEnergy;
       }
 
-      if (state.p1.hp < state.p1.maxHp || state.p2.hp < state.p2.maxHp) {
+      const autoRefillOn = state.training.autoRefill !== false;
+      const needsSkillReset =
+        autoRefillOn &&
+        (state.p1.skillCooldowns[0] > 0 ||
+          state.p1.skillCooldowns[1] > 0 ||
+          state.p1.skillCooldowns[2] > 0 ||
+          state.p1.energy < state.p1.maxEnergy);
+      if (
+        state.p1.hp < state.p1.maxHp ||
+        state.p2.hp < state.p2.maxHp ||
+        needsSkillReset
+      ) {
         if (!state.p1Combo.isActive && !state.p2Combo.isActive) {
           state.trainingRefillTimer = Math.max(
             0,
             state.trainingRefillTimer - dt,
           );
           if (state.trainingRefillTimer === 0) {
-            if (state.training.infiniteHealth) {
+            if (state.training.infiniteHealth || autoRefillOn) {
               state.p1.hp = state.p1.maxHp;
               state.p1.displayHp = state.p1.maxHp;
               state.p2.hp = state.p2.maxHp;
@@ -8034,7 +8105,15 @@ export function stepGame(
                 state.p2.displayHp = state.p2.maxHp;
               }
             }
+            if (autoRefillOn) {
+              state.p1.energy = state.p1.maxEnergy;
+              state.p2.energy = state.p2.maxEnergy;
+              state.p1.skillCooldowns = [0, 0, 0];
+              state.p2.skillCooldowns = [0, 0, 0];
+            }
           }
+        } else if (autoRefillOn) {
+          state.trainingRefillTimer = 1.0;
         }
       }
     } else {

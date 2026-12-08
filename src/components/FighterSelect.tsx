@@ -39,6 +39,7 @@ import {
   renderFighterPreview,
 } from '../game/renderer';
 import {SavedReplay} from '../game/replay';
+import {sound} from '../game/sound';
 import {TournamentRoundFormat} from '../game/tournament';
 import {
   EquippedCosmeticsMap,
@@ -51,6 +52,13 @@ import {
   WEAPON_SILHOUETTE_SPECS,
 } from '../game/cosmetics';
 import {useDevUnlockAll} from '../game/devMode';
+import {
+  FighterLoadoutPreset,
+  FighterPresetStore,
+  loadFighterPresetStore,
+  LoadoutSlotIndex,
+  saveFighterPresetStore,
+} from '../game/qolSettings';
 import {
   getMasteryRankInfo,
   MasteryAndBountiesState,
@@ -555,6 +563,11 @@ export function FighterSelect({
   const isVersus = mode === 'versus';
   const [devUnlockAll] = useDevUnlockAll();
   const voidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
+  const [presetStore, setPresetStore] = useState<FighterPresetStore>(() =>
+    loadFighterPresetStore(),
+  );
+  const [randomFlashMsg, setRandomFlashMsg] = useState<string | null>(null);
+  const suppressPresetAutoSaveRef = useRef(false);
   const activeDifficultySpec =
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === aiDifficultyLevel) ??
     AI_DIFFICULTY_OPTIONS[1];
@@ -665,6 +678,179 @@ export function FighterSelect({
     return pool[Math.floor(Math.random() * pool.length)] ?? 'fire';
   };
 
+  const activePresetSlot: LoadoutSlotIndex =
+    presetStore.activeSlotByFighter[activeOwnerStyle] ?? 0;
+  const activeFighterSlots = presetStore.slotsByFighter[activeOwnerStyle] ?? [
+    null,
+    null,
+    null,
+  ];
+
+  // Auto-save active loadout changes into the selected fighter's active slot (Slot 1 / 2 / 3)
+  useEffect(() => {
+    if (suppressPresetAutoSaveRef.current) {
+      suppressPresetAutoSaveRef.current = false;
+      return;
+    }
+    const cos = getFighterCosmetics(
+      equippedCosmetics,
+      activeOwnerStyle,
+      stats,
+      totalTrialStars,
+      isTraining,
+      raidClears,
+      masteryState,
+    );
+    const nextPreset: FighterLoadoutPreset = {
+      enchantment: activeEnchantment,
+      perks: [activePerks[0], activePerks[1]],
+      cosmetics: {
+        headgear: cos.headgear,
+        trailStyle: cos.trailStyle,
+        weaponStyle: cos.weaponStyle,
+      },
+    };
+    setPresetStore((prev) => {
+      const slotIdx: LoadoutSlotIndex =
+        prev.activeSlotByFighter[activeOwnerStyle] ?? 0;
+      const curArr: [
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+      ] = [...(prev.slotsByFighter[activeOwnerStyle] ?? [null, null, null])] as [
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+      ];
+      const existing = curArr[slotIdx];
+      if (
+        existing &&
+        existing.enchantment === nextPreset.enchantment &&
+        existing.perks[0] === nextPreset.perks[0] &&
+        existing.perks[1] === nextPreset.perks[1] &&
+        existing.cosmetics.headgear === nextPreset.cosmetics.headgear &&
+        existing.cosmetics.trailStyle === nextPreset.cosmetics.trailStyle &&
+        existing.cosmetics.weaponStyle === nextPreset.cosmetics.weaponStyle
+      ) {
+        return prev;
+      }
+      curArr[slotIdx] = nextPreset;
+      const updated: FighterPresetStore = {
+        activeSlotByFighter: {
+          ...prev.activeSlotByFighter,
+          [activeOwnerStyle]: slotIdx,
+        },
+        slotsByFighter: {
+          ...prev.slotsByFighter,
+          [activeOwnerStyle]: curArr,
+        },
+      };
+      saveFighterPresetStore(updated);
+      return updated;
+    });
+  }, [
+    activeEnchantment,
+    activeOwnerStyle,
+    activePerks,
+    equippedCosmetics,
+    isTraining,
+    masteryState,
+    raidClears,
+    stats,
+    totalTrialStars,
+  ]);
+
+  const handleSelectPresetSlot = (slotIdx: LoadoutSlotIndex) => {
+    sound.unlock();
+    const curArr = presetStore.slotsByFighter[activeOwnerStyle] ?? [
+      null,
+      null,
+      null,
+    ];
+    const saved = curArr[slotIdx];
+    const nextStore: FighterPresetStore = {
+      activeSlotByFighter: {
+        ...presetStore.activeSlotByFighter,
+        [activeOwnerStyle]: slotIdx,
+      },
+      slotsByFighter: {...presetStore.slotsByFighter},
+    };
+    if (saved) {
+      suppressPresetAutoSaveRef.current = true;
+      onChangeActiveEnchantment(saved.enchantment);
+      onChangeActivePerks([saved.perks[0], saved.perks[1]]);
+      if (onChangeFighterCosmetics) {
+        onChangeFighterCosmetics(activeOwnerStyle, saved.cosmetics);
+      }
+    } else {
+      const cos = getFighterCosmetics(
+        equippedCosmetics,
+        activeOwnerStyle,
+        stats,
+        totalTrialStars,
+        isTraining,
+        raidClears,
+        masteryState,
+      );
+      const snapshot: [
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+      ] = [...curArr] as [
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+        FighterLoadoutPreset | null,
+      ];
+      snapshot[slotIdx] = {
+        enchantment: activeEnchantment,
+        perks: [activePerks[0], activePerks[1]],
+        cosmetics: cos,
+      };
+      nextStore.slotsByFighter[activeOwnerStyle] = snapshot;
+    }
+    setPresetStore(nextStore);
+    saveFighterPresetStore(nextStore);
+  };
+
+  const handleRandomizeFighter = (
+    onPick: (style: PlayableElementStyle) => void,
+    isPrimaryStrip: boolean,
+  ) => {
+    sound.unlock();
+    const picked = pickRandomUnlocked();
+    onPick(picked);
+    if (isPrimaryStrip) {
+      const savedSlots = (
+        presetStore.slotsByFighter[picked] ?? [null, null, null]
+      ).filter((s): s is FighterLoadoutPreset => s !== null);
+      if (savedSlots.length > 0) {
+        const chosen =
+          savedSlots[Math.floor(Math.random() * savedSlots.length)];
+        suppressPresetAutoSaveRef.current = true;
+        onSelectEnchantment(chosen.enchantment);
+        onChangeP1Perks([chosen.perks[0], chosen.perks[1]]);
+      } else {
+        const randEnch =
+          enchantments[Math.floor(Math.random() * enchantments.length)] ??
+          'lifesteal';
+        onSelectEnchantment(randEnch);
+      }
+    }
+    setRandomFlashMsg(`Rolled ${FIGHTER_SPECS[picked].name}!`);
+    window.setTimeout(() => setRandomFlashMsg(null), 1400);
+  };
+
+  const handleRandomizeStage = () => {
+    sound.unlock();
+    const pool: ArenaStageId[] = voidUnlocked
+      ? [...BASE_ARENA_IDS, 'void_eclipse']
+      : [...BASE_ARENA_IDS];
+    const picked = pool[Math.floor(Math.random() * pool.length)] ?? 'sunset';
+    onSelectArena(picked);
+    setRandomFlashMsg(`Stage: ${ARENA_SPECS[picked].name}`);
+    window.setTimeout(() => setRandomFlashMsg(null), 1400);
+  };
+
   const renderFighterStrip = (
     title: string,
     activeStyle: PlayableElementStyle,
@@ -685,14 +871,23 @@ export function FighterSelect({
           >
             {title}
           </span>
-          {aiOptions && (
-            <button
-              type="button" onClick={() => onPick(pickRandomUnlocked())}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border border-violet-300/35 text-[10px] font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65 transition-colors cursor-pointer" title={`Pick random unlocked fighter for ${title}`}
-            >
-              <Shuffle className="w-3 h-3" />
-              <span>Random</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => handleRandomizeFighter(onPick, tone === 'amber' && !aiOptions)}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+              aiOptions
+                ? 'border-violet-300/35 text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65'
+                : 'border-amber-300/40 text-amber-200 hover:bg-amber-950/50 hover:border-amber-300/75'
+            }`}
+            title={`Pick random unlocked fighter & loadout for ${title}`}
+          >
+            <Shuffle className="w-3 h-3" />
+            <span>Random Fighter</span>
+          </button>
+          {randomFlashMsg && tone === 'amber' && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 animate-pulse">
+              {randomFlashMsg}
+            </span>
           )}
         </div>
         <span className="text-xs text-amber-100/70 truncate">
@@ -1346,6 +1541,51 @@ export function FighterSelect({
           <div className="p-4 sm:p-5">
             {activeTab === 'loadout' && (
               <div className="flex flex-col gap-4">
+                {/* 3 Saved Loadout Preset Slots per Fighter (auto-saved in localStorage) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-amber-100/10">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-200/80">
+                    {FIGHTER_SPECS[activeOwnerStyle].name} Presets
+                    <span className="ml-1.5 font-normal normal-case text-amber-100/50">
+                      (auto-saved)
+                    </span>
+                  </span>
+                  <div
+                    className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-black/55 border border-amber-100/14"
+                    role="tablist"
+                    aria-label="Saved fighter loadout presets"
+                  >
+                    {([0, 1, 2] as LoadoutSlotIndex[]).map((slotIdx) => {
+                      const active = activePresetSlot === slotIdx;
+                      const hasSaved = Boolean(activeFighterSlots[slotIdx]);
+                      return (
+                        <button
+                          key={slotIdx}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => handleSelectPresetSlot(slotIdx)}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                            active
+                              ? 'bg-amber-400/25 border border-amber-300/65 text-amber-100'
+                              : 'border border-transparent text-amber-100/65 hover:text-amber-50 hover:bg-white/5'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              active
+                                ? 'bg-amber-300'
+                                : hasSaved
+                                  ? 'bg-emerald-400/80'
+                                  : 'bg-amber-100/25'
+                            }`}
+                          />
+                          <span>Slot {slotIdx + 1}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {(isDualRoster || isTraining) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-100/10">
                     <span className="text-xs font-semibold text-amber-100/75">
@@ -1891,10 +2131,21 @@ export function FighterSelect({
                   </div>
                 ) : (
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-amber-200/85">
-                        Elemental Stage
-                      </span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-amber-200/85">
+                          Elemental Stage
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRandomizeStage}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border border-amber-300/40 text-[10px] font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-950/50 hover:border-amber-300/75 transition-colors cursor-pointer"
+                          title="Pick a random unlocked stage immediately"
+                        >
+                          <Shuffle className="w-3 h-3" />
+                          <span>Random Stage</span>
+                        </button>
+                      </div>
                       <span className="text-xs text-amber-100/65">
                         {arenaSelection === 'random'
                           ? 'Random Unlocked Arena'

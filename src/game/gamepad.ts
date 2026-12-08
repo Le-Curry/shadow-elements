@@ -1,0 +1,425 @@
+import {useCallback, useSyncExternalStore} from 'react';
+import {InputState} from './types';
+
+export type GamepadActionId =
+  | 'light'
+  | 'heavy'
+  | 'kick'
+  | 'throw'
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
+  | 'surge'
+  | 'tag'
+  | 'pause';
+
+export type GamepadButtonMap = Record<GamepadActionId, number>;
+
+export const GAMEPAD_MAP_STORAGE_KEY = 'shadow_elements_gamepad_map_v1';
+
+/** Standard W3C Gamepad mapping (Xbox / PlayStation / Mobile clip-on pads) */
+export const DEFAULT_GAMEPAD_MAP: GamepadButtonMap = {
+  light: 2, // X / Square
+  heavy: 3, // Y / Triangle
+  kick: 0, // A / Cross
+  throw: 1, // B / Circle
+  skill1: 4, // LB / L1
+  skill2: 5, // RB / R1
+  skill3: 6, // LT / L2
+  surge: 7, // RT / R2
+  tag: 8, // Back / Select / Share
+  pause: 9, // Start / Options
+};
+
+export const GAMEPAD_ACTION_LABELS: Array<{
+  action: GamepadActionId;
+  label: string;
+  hint: string;
+}> = [
+  {action: 'light', label: 'Light Strike', hint: 'Quick slash / 3-hit combo'},
+  {action: 'heavy', label: 'Heavy Strike', hint: 'Power blow / Down+H sweep'},
+  {action: 'kick', label: 'Kick / Sweep', hint: 'Martial kick / Down+K low sweep'},
+  {action: 'throw', label: 'Close Throw', hint: 'Break guard at close range'},
+  {action: 'skill1', label: 'Skill 1 (S1)', hint: 'Signature Combo Skill 1 (5s CD)'},
+  {action: 'skill2', label: 'Skill 2 (S2)', hint: 'Signature Combo Skill 2 (7s CD)'},
+  {action: 'skill3', label: 'Skill 3 (S3)', hint: 'Signature Combo Skill 3 (9s CD)'},
+  {action: 'surge', label: 'Elemental Surge', hint: '100% Super Move'},
+  {action: 'tag', label: 'Tag Assist', hint: 'Swap / Assist in 3v3 Crew Battle'},
+  {action: 'pause', label: 'Pause Menu', hint: 'Pause or resume active match'},
+];
+
+export function formatGamepadButton(btnIndex: number): string {
+  switch (btnIndex) {
+    case 0:
+      return 'A / ✕';
+    case 1:
+      return 'B / ○';
+    case 2:
+      return 'X / □';
+    case 3:
+      return 'Y / △';
+    case 4:
+      return 'LB / L1';
+    case 5:
+      return 'RB / R1';
+    case 6:
+      return 'LT / L2';
+    case 7:
+      return 'RT / R2';
+    case 8:
+      return 'SELECT';
+    case 9:
+      return 'START';
+    case 10:
+      return 'L3';
+    case 11:
+      return 'R3';
+    case 12:
+      return 'D-UP';
+    case 13:
+      return 'D-DOWN';
+    case 14:
+      return 'D-LEFT';
+    case 15:
+      return 'D-RIGHT';
+    default:
+      return `BTN ${btnIndex}`;
+  }
+}
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export function loadGamepadMap(): GamepadButtonMap {
+  if (typeof window === 'undefined') return {...DEFAULT_GAMEPAD_MAP};
+  try {
+    const raw = window.localStorage.getItem(GAMEPAD_MAP_STORAGE_KEY);
+    if (!raw) return {...DEFAULT_GAMEPAD_MAP};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: GamepadButtonMap = {...DEFAULT_GAMEPAD_MAP};
+    for (const key of Object.keys(DEFAULT_GAMEPAD_MAP) as GamepadActionId[]) {
+      const val = parsed[key];
+      if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 24) {
+        out[key] = val;
+      }
+    }
+    return out;
+  } catch {
+    return {...DEFAULT_GAMEPAD_MAP};
+  }
+}
+
+let cachedMap: GamepadButtonMap = loadGamepadMap();
+
+export function getGamepadMap(): GamepadButtonMap {
+  return cachedMap;
+}
+
+export function saveGamepadMap(next: GamepadButtonMap): void {
+  cachedMap = {...next};
+  try {
+    window.localStorage.setItem(GAMEPAD_MAP_STORAGE_KEY, JSON.stringify(cachedMap));
+  } catch {
+    // ignore
+  }
+  listeners.forEach((fn) => fn());
+}
+
+export function resetGamepadMap(): GamepadButtonMap {
+  const next = {...DEFAULT_GAMEPAD_MAP};
+  saveGamepadMap(next);
+  return next;
+}
+
+export function useGamepadMap(): [
+  GamepadButtonMap,
+  (next: GamepadButtonMap) => void,
+  () => void,
+] {
+  const map = useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    getGamepadMap,
+    () => DEFAULT_GAMEPAD_MAP,
+  );
+  const update = useCallback((next: GamepadButtonMap) => {
+    saveGamepadMap(next);
+  }, []);
+  const reset = useCallback(() => {
+    resetGamepadMap();
+  }, []);
+  return [map, update, reset];
+}
+
+export interface GamepadPollTracker {
+  prevButtons: boolean[];
+  prevLeft: boolean;
+  prevRight: boolean;
+  prevUp: boolean;
+  lastLeftTapAt: number;
+  lastRightTapAt: number;
+}
+
+export function createGamepadPollTracker(): GamepadPollTracker {
+  return {
+    prevButtons: new Array(24).fill(false),
+    prevLeft: false,
+    prevRight: false,
+    prevUp: false,
+    lastLeftTapAt: -9999,
+    lastRightTapAt: -9999,
+  };
+}
+
+function isBtnPressed(pad: Gamepad, index: number): boolean {
+  const btn = pad.buttons[index];
+  if (!btn) return false;
+  return btn.pressed || btn.value > 0.45;
+}
+
+/**
+ * Merges connected gamepad state directly into a FighterInput object (zero allocations, zero React state).
+ * Returns true if Pause button was just pressed this frame.
+ */
+export function mergeGamepadIntoInput(
+  pad: Gamepad | null | undefined,
+  tracker: GamepadPollTracker,
+  input: InputState,
+  nowMs: number,
+  map: GamepadButtonMap = cachedMap,
+): {pausePressed: boolean; tagPressed: boolean} {
+  if (!pad || !pad.connected) {
+    return {pausePressed: false, tagPressed: false};
+  }
+
+  const axisX = pad.axes[0] ?? 0;
+  const axisY = pad.axes[1] ?? 0;
+  const dLeft = isBtnPressed(pad, 14);
+  const dRight = isBtnPressed(pad, 15);
+  const dUp = isBtnPressed(pad, 12);
+  const dDown = isBtnPressed(pad, 13);
+
+  const left = dLeft || axisX < -0.4;
+  const right = dRight || axisX > 0.4;
+  const up = dUp || axisY < -0.48;
+  const down = dDown || axisY > 0.42;
+
+  if (left) input.left = true;
+  if (right) input.right = true;
+  if (down) input.down = true;
+  if (up) input.up = true;
+
+  // Double-tap left/right for Shadow-Step dodge
+  if (left && !tracker.prevLeft) {
+    if (nowMs - tracker.lastLeftTapAt <= 260) {
+      input.dodgeDir = -1;
+      tracker.lastLeftTapAt = -9999;
+    } else {
+      tracker.lastLeftTapAt = nowMs;
+    }
+  }
+  if (right && !tracker.prevRight) {
+    if (nowMs - tracker.lastRightTapAt <= 260) {
+      input.dodgeDir = 1;
+      tracker.lastRightTapAt = -9999;
+    } else {
+      tracker.lastRightTapAt = nowMs;
+    }
+  }
+
+  tracker.prevLeft = left;
+  tracker.prevRight = right;
+  tracker.prevUp = up;
+
+  const justPressed = (idx: number): boolean => {
+    const downNow = isBtnPressed(pad, idx);
+    const wasDown = tracker.prevButtons[idx] ?? false;
+    return downNow && !wasDown;
+  };
+
+  if (justPressed(map.light)) input.lightPressed = true;
+  if (justPressed(map.heavy)) input.heavyPressed = true;
+  if (justPressed(map.kick)) input.kickPressed = true;
+  if (justPressed(map.throw)) input.grapplePressed = true;
+  if (justPressed(map.skill1)) input.skill1Pressed = true;
+  if (justPressed(map.skill2)) input.skill2Pressed = true;
+  if (justPressed(map.skill3)) input.skill3Pressed = true;
+  if (justPressed(map.surge)) input.surgePressed = true;
+
+  const tagPressed = justPressed(map.tag);
+  if (tagPressed) {
+    input.assistPressed = true;
+  }
+  const pausePressed = justPressed(map.pause);
+
+  // Snapshot current button states
+  const len = Math.min(24, pad.buttons.length);
+  for (let i = 0; i < len; i++) {
+    tracker.prevButtons[i] = isBtnPressed(pad, i);
+  }
+
+  return {pausePressed, tagPressed};
+}
+
+// --- Zero-re-render Canvas Scrolling Input History Tape ---
+export interface InputHistoryEntry {
+  dir: string; // '→' | '←' | '↑' | '↓' | '↘' | '↙' | '↗' | '↖' | '•'
+  buttons: string[]; // ['L', 'H', 'K', 'T', 'S1', 'S2', 'S3', 'SURGE', 'STEP', 'TAG']
+  gapFrames: number;
+}
+
+export interface InputHistoryBuffer {
+  entries: InputHistoryEntry[];
+  prevDir: string;
+  framesSinceLast: number;
+}
+
+export function createInputHistoryBuffer(): InputHistoryBuffer {
+  return {
+    entries: [],
+    prevDir: '•',
+    framesSinceLast: 0,
+  };
+}
+
+const MAX_HISTORY_ENTRIES = 13;
+
+export function pushInputHistoryFrame(
+  buf: InputHistoryBuffer,
+  input: InputState,
+): void {
+  buf.framesSinceLast = Math.min(999, buf.framesSinceLast + 1);
+
+  const dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const dy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+  let dir = '•';
+  if (dx === 1 && dy === 0) dir = '→';
+  else if (dx === -1 && dy === 0) dir = '←';
+  else if (dx === 0 && dy === -1) dir = '↑';
+  else if (dx === 0 && dy === 1) dir = '↓';
+  else if (dx === 1 && dy === 1) dir = '↘';
+  else if (dx === -1 && dy === 1) dir = '↙';
+  else if (dx === 1 && dy === -1) dir = '↗';
+  else if (dx === -1 && dy === -1) dir = '↖';
+
+  const buttons: string[] = [];
+  if (input.lightPressed) buttons.push('L');
+  if (input.heavyPressed) buttons.push('H');
+  if (input.kickPressed) buttons.push('K');
+  if (input.grapplePressed) buttons.push('T');
+  if (input.skill1Pressed) buttons.push('S1');
+  if (input.skill2Pressed) buttons.push('S2');
+  if (input.skill3Pressed) buttons.push('S3');
+  if (input.surgePressed) buttons.push('SURGE');
+  if (input.dodgeDir !== 0) buttons.push('STEP');
+  if (input.assistPressed) buttons.push('TAG');
+
+  const dirChanged = dir !== buf.prevDir && dir !== '•';
+  buf.prevDir = dir;
+
+  if (buttons.length === 0 && !dirChanged) return;
+
+  buf.entries.unshift({
+    dir,
+    buttons,
+    gapFrames: buf.framesSinceLast,
+  });
+  if (buf.entries.length > MAX_HISTORY_ENTRIES) {
+    buf.entries.length = MAX_HISTORY_ENTRIES;
+  }
+  buf.framesSinceLast = 0;
+}
+
+const BTN_COLORS: Record<string, {bg: string; fg: string}> = {
+  L: {bg: '#f59e0b', fg: '#0a0608'},
+  H: {bg: '#f97316', fg: '#0a0608'},
+  K: {bg: '#10b981', fg: '#04120c'},
+  T: {bg: '#fb7185', fg: '#160409'},
+  S1: {bg: '#38bdf8', fg: '#04101a'},
+  S2: {bg: '#a78bfa', fg: '#0c051a'},
+  S3: {bg: '#e879f9', fg: '#15041a'},
+  SURGE: {bg: '#fde047', fg: '#0a0608'},
+  STEP: {bg: '#94a3b8', fg: '#0a0d12'},
+  TAG: {bg: '#2dd4bf', fg: '#041412'},
+};
+
+/**
+ * Draws the vertical scrolling input history tape directly onto the arena canvas.
+ * Zero ctx.shadowBlur, crisp flat vector pills for locked 60 FPS Android performance.
+ */
+export function drawInputHistoryTape(
+  ctx: CanvasRenderingContext2D,
+  buf: InputHistoryBuffer,
+  arenaHeight: number,
+): void {
+  if (buf.entries.length === 0) return;
+
+  const x = 14;
+  const startY = Math.max(122, Math.round(arenaHeight * 0.21));
+  const rowH = 22;
+  const panelW = 132;
+  const rows = Math.min(buf.entries.length, MAX_HISTORY_ENTRIES);
+  const panelH = 18 + rows * rowH + 6;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 7, 12, 0.72)';
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, startY, panelW, panelH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = '700 9px monospace';
+  ctx.fillStyle = 'rgba(253, 230, 138, 0.72)';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('INPUT TAPE', x + 7, startY + 9);
+
+  for (let i = 0; i < rows; i++) {
+    const entry = buf.entries[i];
+    const ry = startY + 18 + i * rowH;
+    const alpha = Math.max(0.35, 1 - i * 0.055);
+    ctx.globalAlpha = alpha;
+
+    if (i === 0) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(x + 2, ry, panelW - 4, rowH - 2);
+    }
+
+    // Frame gap number
+    ctx.font = '700 9px monospace';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+    ctx.textAlign = 'right';
+    const gapLabel = entry.gapFrames >= 99 ? '99+' : String(entry.gapFrames);
+    ctx.fillText(gapLabel, x + 26, ry + rowH * 0.48);
+
+    // Direction arrow
+    ctx.font = '700 13px sans-serif';
+    ctx.fillStyle = entry.dir === '•' ? 'rgba(253, 230, 138, 0.32)' : '#fef3c7';
+    ctx.textAlign = 'center';
+    ctx.fillText(entry.dir, x + 38, ry + rowH * 0.48);
+
+    // Button pills
+    let bx = x + 49;
+    ctx.font = '800 8.5px monospace';
+    for (let b = 0; b < entry.buttons.length; b++) {
+      const tag = entry.buttons[b];
+      const pal = BTN_COLORS[tag] ?? {bg: '#e2e8f0', fg: '#0a0a0c'};
+      const bw = Math.max(15, tag.length * 6 + 6);
+      if (bx + bw > x + panelW - 4) break;
+      ctx.fillStyle = pal.bg;
+      ctx.beginPath();
+      ctx.roundRect(bx, ry + 3, bw, rowH - 8, 3);
+      ctx.fill();
+      ctx.fillStyle = pal.fg;
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, bx + bw * 0.5, ry + rowH * 0.48);
+      bx += bw + 3;
+    }
+  }
+
+  ctx.restore();
+}
