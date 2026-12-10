@@ -9,7 +9,11 @@ export type ElementalStatusId =
   | 'shocked'
   | 'chilled'
   | 'dazzled'
-  | 'siphon';
+  | 'siphon'
+  | 'entangle'
+  | 'bleed'
+  | 'meltdown'
+  | 'venom';
 
 export interface ElementalStyleEffectSpec {
   style: ElementStyle;
@@ -51,6 +55,22 @@ export const ELEMENTAL_STATUS_DURATIONS = {
   dazzleHealAmount: 3,
   siphon: 3.5,
   siphonRatePerSec: 4,
+  entangle: 3.0,
+  entangleDashSlow: 0.35,
+  entangleRecoilDamage: 2,
+  bleed: 3.5,
+  bleedTickInterval: 0.5,
+  bleedTickDamage: 2,
+  bleedCritBonus: 0.2,
+  meltdown: 3.5,
+  meltdownDamageVuln: 0.15,
+  meltdownPatchDuration: 2.2,
+  meltdownPatchTickInterval: 0.45,
+  meltdownPatchDamage: 2,
+  venom: 4.0,
+  venomTickInterval: 0.5,
+  venomTickDamage: 1.5,
+  venomCooldownSlow: 0.25,
 } as const;
 
 export const ELEMENTAL_STYLE_EFFECTS: Record<
@@ -171,6 +191,62 @@ export const ELEMENTAL_STYLE_EFFECTS: Record<
       'Corrupts the opponent with void tendrils that continuously drain their Elemental Surge meter directly into Kage’s gauge.',
     numbersLine: 'Drains 4% Surge/sec to Kage • 3.5s',
   },
+  wood: {
+    style: 'wood',
+    id: 'entangle',
+    title: 'Overgrowth • Entangle',
+    badgeLabel: 'ENTANGLED',
+    duration: ELEMENTAL_STATUS_DURATIONS.entangle,
+    color: '#4ade80',
+    bgColor: 'rgba(20, 83, 45, 0.76)',
+    borderColor: 'rgba(74, 222, 128, 0.8)',
+    triggerLabel: 'Signature Skills, Heavy Finishers & Surge',
+    summary:
+      'Traps the opponent’s ankles in shadowy thorn-vines that restrict dashes and deal thorny recoil whenever they dash or jump.',
+    numbersLine: '-35% dash distance • 2 HP thorn recoil on dash/jump • 3.0s',
+  },
+  metal: {
+    style: 'metal',
+    id: 'bleed',
+    title: 'Shatter-Edge • Bleed',
+    badgeLabel: 'BLEEDING',
+    duration: ELEMENTAL_STATUS_DURATIONS.bleed,
+    color: '#e2e8f0',
+    bgColor: 'rgba(51, 65, 85, 0.78)',
+    borderColor: 'rgba(226, 232, 240, 0.82)',
+    triggerLabel: 'Signature Skills, Heavy Finishers & Surge',
+    summary:
+      'Inflicts deep steel-rending lacerations that deal non-lethal bleed damage over time and expose targets to lethal critical strikes.',
+    numbersLine: '2 HP / 0.5s • +20% incoming Crit chance • 3.5s · Non-lethal',
+  },
+  magma: {
+    style: 'magma',
+    id: 'meltdown',
+    title: 'Magma • Meltdown',
+    badgeLabel: 'MELTDOWN',
+    duration: ELEMENTAL_STATUS_DURATIONS.meltdown,
+    color: '#fb923c',
+    bgColor: 'rgba(127, 29, 29, 0.78)',
+    borderColor: 'rgba(248, 113, 113, 0.82)',
+    triggerLabel: 'Signature Skills, Heavy Finishers & Surge',
+    summary:
+      'Coats the opponent in searing volcanic slag that weakens armor resistance and leaves a bubbling molten floor patch beneath them.',
+    numbersLine: '+15% incoming dmg • Molten patch burns 2 HP · 3.5s',
+  },
+  venom: {
+    style: 'venom',
+    id: 'venom',
+    title: 'Miasma • Neuro-Venom',
+    badgeLabel: 'ENVENOMED',
+    duration: ELEMENTAL_STATUS_DURATIONS.venom,
+    color: '#d946ef',
+    bgColor: 'rgba(74, 4, 78, 0.78)',
+    borderColor: 'rgba(192, 132, 252, 0.82)',
+    triggerLabel: 'Signature Skills, Heavy Finishers & Surge',
+    summary:
+      'Injects paralyzing serpent toxins that inflict non-lethal poison ticks while clouding nervous reflexes to slow cooldown recovery.',
+    numbersLine: '1.5 HP / 0.5s • -25% Dodge & Skill CD rate • 4.0s · Non-lethal',
+  },
 };
 
 export interface ActiveStatusPillItem {
@@ -193,6 +269,10 @@ export function getActiveElementalStatusPills(f: {
   chillTimer: number;
   dazzleTimer: number;
   voidSiphonTimer: number;
+  entangleTimer: number;
+  bleedTimer: number;
+  meltdownTimer: number;
+  venomTimer: number;
 }): ActiveStatusPillItem[] {
   const pills: ActiveStatusPillItem[] = [];
   if (f.tailwindTimer > 0) {
@@ -286,6 +366,54 @@ export function getActiveElementalStatusPills(f: {
       id: 'siphon',
       label: s.badgeLabel,
       remaining: f.voidSiphonTimer,
+      maxDuration: s.duration,
+      color: s.color,
+      bgColor: s.bgColor,
+      borderColor: s.borderColor,
+    });
+  }
+  if (f.entangleTimer > 0) {
+    const s = ELEMENTAL_STYLE_EFFECTS.wood;
+    pills.push({
+      id: 'entangle',
+      label: s.badgeLabel,
+      remaining: f.entangleTimer,
+      maxDuration: s.duration,
+      color: s.color,
+      bgColor: s.bgColor,
+      borderColor: s.borderColor,
+    });
+  }
+  if (f.bleedTimer > 0) {
+    const s = ELEMENTAL_STYLE_EFFECTS.metal;
+    pills.push({
+      id: 'bleed',
+      label: s.badgeLabel,
+      remaining: f.bleedTimer,
+      maxDuration: s.duration,
+      color: s.color,
+      bgColor: s.bgColor,
+      borderColor: s.borderColor,
+    });
+  }
+  if (f.meltdownTimer > 0) {
+    const s = ELEMENTAL_STYLE_EFFECTS.magma;
+    pills.push({
+      id: 'meltdown',
+      label: s.badgeLabel,
+      remaining: f.meltdownTimer,
+      maxDuration: s.duration,
+      color: s.color,
+      bgColor: s.bgColor,
+      borderColor: s.borderColor,
+    });
+  }
+  if (f.venomTimer > 0) {
+    const s = ELEMENTAL_STYLE_EFFECTS.venom;
+    pills.push({
+      id: 'venom',
+      label: s.badgeLabel,
+      remaining: f.venomTimer,
       maxDuration: s.duration,
       color: s.color,
       bgColor: s.bgColor,

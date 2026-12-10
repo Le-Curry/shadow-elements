@@ -58,11 +58,11 @@ export type MovePreviewId =
   | 'grapple_tech'
   | 'block'
   | 'crouch_block'
-  | 'parry'
   | 'wakeup'
   | 'wakeup_stand'
   | 'wakeup_roll'
   | 'wakeup_kick'
+  | 'dash'
   | 'dodge'
   | 'crouch'
   | 'clash'
@@ -224,6 +224,26 @@ export function getFighterMovesForKeybinds(
       `2. Reverse Shadow Cut (${spec.light2.damage} dmg)`,
       `3. Void Crescent Finisher (${spec.light3.damage} dmg · High knockback & Head Hit threat)`,
     ],
+    wood: [
+      `1. Extended Ironwood Whip (${spec.light.damage} dmg)`,
+      `2. Sweeping Mid-Section Snap (${spec.light2.damage} dmg)`,
+      `3. Triple-Link Whirl Finisher (${spec.light3.damage} dmg · Wide midrange launch)`,
+    ],
+    metal: [
+      `1. Lead Hook Sword Slice (${spec.light.damage} dmg)`,
+      `2. Off-Hand Crescent Rip (${spec.light2.damage} dmg)`,
+      `3. Twin-Hook Cross Finisher (${spec.light3.damage} dmg · High-crit laceration)`,
+    ],
+    magma: [
+      `1. Heavy Magma Axe Chop (${spec.light.damage} dmg)`,
+      `2. Reverse Cinder Cleave (${spec.light2.damage} dmg)`,
+      `3. Twin-Ono Volcanic Smash (${spec.light3.damage} dmg · Crushing knockback)`,
+    ],
+    venom: [
+      `1. Snapping War Fan Slice (${spec.light.damage} dmg)`,
+      `2. Dual-Fan Pirouette Cut (${spec.light2.damage} dmg)`,
+      `3. Venomous Fan Gale (${spec.light3.damage} dmg · Swift combo launcher)`,
+    ],
   };
 
   const surgeEffects: Record<PlayableElementStyle, string> = {
@@ -235,6 +255,10 @@ export function getFighterMovesForKeybinds(
     ice: `${spec.surgeSummary} Pierces standard guards and chills rivals for 2.5s.`,
     light: `${spec.surgeSummary} Wide solar beam that pierces standard guards.`,
     void: `${spec.surgeSummary} Dual-sided rift shockwaves pierce standard guards.`,
+    wood: `${spec.surgeSummary} Entangles foes and pierces standard guards.`,
+    metal: `${spec.surgeSummary} Multi-slash steel barrage that pierces standard guards.`,
+    magma: `${spec.surgeSummary} Erupting lava geyser that pierces standard guards.`,
+    venom: `${spec.surgeSummary} Four-angle toxic rush that pierces standard guards.`,
   };
 
   return [
@@ -250,7 +274,11 @@ export function getFighterMovesForKeybinds(
       damageLabel:
         style === 'wind'
           ? 'Up to 32 DMG (4×8 Hits)'
-          : `${spec.surge.damage} DMG · Block-Piercing`,
+          : style === 'metal'
+            ? '33 DMG (3×11 Hits)'
+            : style === 'venom'
+              ? '36 DMG (4×9 Hits)'
+              : `${spec.surge.damage} DMG · Block-Piercing`,
       timingLabel: `0.95s Super-Freeze · Guard Break`,
       description: surgeEffects[style],
       isSignature: true,
@@ -304,7 +332,7 @@ export function getFighterMovesForKeybinds(
       touchHint: 'Touch: ↓ + HEAVY',
       damageLabel: `${dirHeavies.down.damage} DMG · Hard Knockdown`,
       timingLabel: `Windup ${ms(dirHeavies.down.windup)} · Hits Low`,
-      description: `Clean low floor sweep that trips standing guards into a hard knockdown unless crouch-blocked (↓ + Away).`,
+      description: `Clean low floor sweep that trips standing guards into a hard knockdown unless crouch-blocked (Hold ${downKey}).`,
     },
     {
       id: 'kick_stand',
@@ -383,6 +411,26 @@ export const FIGHTER_MOVELIST: Record<
     stats: {speed: 4, reach: 4, power: 4},
     moves: getFighterMovesForKeybinds('void'),
   },
+  wood: {
+    style: 'wood',
+    stats: {speed: 4, reach: 5, power: 3},
+    moves: getFighterMovesForKeybinds('wood'),
+  },
+  metal: {
+    style: 'metal',
+    stats: {speed: 4, reach: 4, power: 4},
+    moves: getFighterMovesForKeybinds('metal'),
+  },
+  magma: {
+    style: 'magma',
+    stats: {speed: 2, reach: 4, power: 5},
+    moves: getFighterMovesForKeybinds('magma'),
+  },
+  venom: {
+    style: 'venom',
+    stats: {speed: 5, reach: 3, power: 3},
+    moves: getFighterMovesForKeybinds('venom'),
+  },
 };
 
 export function getUniversalKickMovesForKeybinds(
@@ -450,13 +498,13 @@ export function getUniversalKickMovesForKeybinds(
       keys: [`${lightKey} / ${kickKey} / ${heavyKey} → ${skill1Key} / ${skill2Key} / ${skill3Key}`],
       touchHint: 'LIGHT → SKILL 1 / 2 / 3',
       damageLabel: 'Seamless Multi-Hit Auto-Combos',
-      timingLabel: '5s / 7s / 9s Cooldowns',
+      timingLabel: '10s / 13s / 16s Cooldowns',
       description:
         'No complex directional holds or strict frame links needed. Cancel any Light, Kick, or Heavy hit directly into Skill 1, Skill 2, Skill 3, or Elemental Surge.',
       comboSteps: [
-        `Skill 1 (${skill1Key}) — Fast 5s cooldown combo opener / gap-closer`,
-        `Skill 2 (${skill2Key}) — Mid 7s cooldown signature combo / counter`,
-        `Skill 3 (${skill3Key}) — Heavy 9s cooldown finisher barrage`,
+        `Skill 1 (${skill1Key}) — Fast 10s cooldown combo opener / gap-closer`,
+        `Skill 2 (${skill2Key}) — Mid 13s cooldown signature combo / counter`,
+        `Skill 3 (${skill3Key}) — Heavy 16s cooldown finisher barrage`,
         `Surge (${surgeKey}) — 100% energy block-piercing cinematic ultimate`,
       ],
       isSignature: true,
@@ -474,6 +522,7 @@ export function getUniversalCombatMechanicsForKeybinds(
   const heavyKey = formatKeyCode(keybinds.heavy);
   const kickKey = formatKeyCode(keybinds.kick);
   const grappleKey = formatKeyCode(keybinds.grapple);
+  const dodgeKey = formatKeyCode(keybinds.dodge);
 
   return [
     {
@@ -511,36 +560,25 @@ export function getUniversalCombatMechanicsForKeybinds(
     },
     {
       id: 'block',
-      name: 'Standing Guard',
+      name: 'Standing Auto-Guard',
       category: 'High & Mid Defense',
-      keys: [`Hold Away (${leftKey} / ${rightKey})`],
-      touchHint: 'Touch: Hold Away',
+      keys: [`Idle / Walk Back (${leftKey} / ${rightKey})`],
+      touchHint: 'Auto-Guard (Idle / Back)',
       damageLabel: 'Blocks 80% DMG',
       timingLabel: 'Stops High, Mid & Aerial Hits',
       description:
-        'Hold Away while standing to guard high slashes, kicks, skills, and diving aerial attacks. Vulnerable to Low Sweeps and Throws.',
+        'Automatically guards high slashes, kicks, skills, and projectiles whenever grounded and Idle or Walking Back. Walking forward opens guard. Vulnerable to Low Sweeps and Throws.',
     },
     {
       id: 'crouch_block',
-      name: 'Crouch Guard',
+      name: 'Crouch Auto-Guard',
       category: 'Low & Sweep Defense',
-      keys: [`${downKey} + Away`],
-      touchHint: 'Touch: ↓ + Away',
+      keys: [`Hold ${downKey}`],
+      touchHint: 'Touch: Hold ↓',
       damageLabel: 'Blocks 80% DMG · Stops Sweeps',
-      timingLabel: 'Prevents Sweep Knockdowns',
+      timingLabel: 'Ducks Highs · Stops Lows',
       description:
-        'Hold Down + Away to crouch-block Low Kick Sweeps, Low Heavy Sweeps, and low skill hits without getting tripped.',
-    },
-    {
-      id: 'parry',
-      name: 'Perfect Parry',
-      category: 'Just-Frame Guard',
-      keys: [`Tap Away on Impact`],
-      touchHint: 'Touch: Timed Away',
-      damageLabel: '0 DMG · +Surge & Advantage',
-      timingLabel: 'Tight Impact Window',
-      description:
-        'Tap Away right as a strike connects to deflect the blow in a golden shockwave, negating chip damage and opening a rapid counter window.',
+        'Hold Down to duck under high strikes and automatically block Low Kick Sweeps and Low Heavy Sweeps. Vulnerable to Overhead/Heavy blows and Throws.',
     },
     {
       id: 'wakeup_stand',
@@ -576,15 +614,26 @@ export function getUniversalCombatMechanicsForKeybinds(
         'Press Kick while rising from a knockdown to launch a sweeping reversal kick that punishes overly aggressive opponents crowding your wakeup.',
     },
     {
-      id: 'dodge',
-      name: 'Shadow-Step Dodge',
-      category: 'Evasion',
+      id: 'dash',
+      name: 'Infinite Horizontal Dash',
+      category: 'Footwork & Spacing',
       keys: [`2× ${leftKey}`, `2× ${rightKey}`],
       touchHint: 'Touch: 2× Pad',
-      damageLabel: 'Invulnerable Dash',
-      timingLabel: '190ms i-Frames · 1.5s Cooldown',
+      damageLabel: 'Zero Cooldown · Solid Body',
+      timingLabel: '190ms Burst Step · 0 i-Frames',
       description:
-        'Double-tap Left or Right to phase through enemies and shockwaves with afterimage invulnerability frames.',
+        'Double-tap Left or Right anytime to close distance or retreat at will with zero cooldown. Pure footwork: maintains a solid hurtbox, has no invulnerability, and stops on contact.',
+    },
+    {
+      id: 'dodge',
+      name: 'Shadow-Step Dodge',
+      category: 'Invulnerable Evasion',
+      keys: [dodgeKey, `${leftKey}/${rightKey} + ${dodgeKey}`],
+      touchHint: 'Touch: DODGE',
+      damageLabel: 'Invulnerable Phase-Dash',
+      timingLabel: '260ms i-Frames · 2.5s Cooldown',
+      description:
+        'Press the dedicated Dodge button (with Left/Right to steer, or Neutral to evade back) to phase straight through strikes, shockwaves, and rivals with full invulnerability.',
     },
     {
       id: 'crouch',

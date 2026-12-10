@@ -99,7 +99,7 @@ export function withSeededRandom<T>(rng: SeededRng, fn: () => T): T {
   }
 }
 
-// 15-bit InputState bitmask layout
+// 16-bit InputState bitmask layout
 const BIT_LEFT = 1 << 0;
 const BIT_RIGHT = 1 << 1;
 const BIT_UP = 1 << 2;
@@ -113,8 +113,9 @@ const BIT_SKILL1 = 1 << 9;
 const BIT_SKILL2 = 1 << 10;
 const BIT_SKILL3 = 1 << 13;
 const BIT_ASSIST = 1 << 14;
-const BIT_DODGE_LEFT = 1 << 11;
-const BIT_DODGE_RIGHT = 1 << 12;
+const BIT_DASH_LEFT = 1 << 11;
+const BIT_DASH_RIGHT = 1 << 12;
+const BIT_DODGE = 1 << 15;
 
 export function encodeInputMask(input: InputState): number {
   let mask = 0;
@@ -131,8 +132,9 @@ export function encodeInputMask(input: InputState): number {
   if (input.skill2Pressed) mask |= BIT_SKILL2;
   if (input.skill3Pressed) mask |= BIT_SKILL3;
   if (input.assistPressed) mask |= BIT_ASSIST;
-  if (input.dodgeDir === -1) mask |= BIT_DODGE_LEFT;
-  else if (input.dodgeDir === 1) mask |= BIT_DODGE_RIGHT;
+  if (input.dodgePressed) mask |= BIT_DODGE;
+  if (input.dashDir === -1) mask |= BIT_DASH_LEFT;
+  else if (input.dashDir === 1) mask |= BIT_DASH_RIGHT;
   return mask;
 }
 
@@ -151,10 +153,11 @@ export function decodeInputMask(mask: number): InputState {
     skill2Pressed: (mask & BIT_SKILL2) !== 0,
     skill3Pressed: (mask & BIT_SKILL3) !== 0,
     assistPressed: (mask & BIT_ASSIST) !== 0,
-    dodgeDir:
-      (mask & BIT_DODGE_LEFT) !== 0
+    dodgePressed: (mask & BIT_DODGE) !== 0,
+    dashDir:
+      (mask & BIT_DASH_LEFT) !== 0
         ? -1
-        : (mask & BIT_DODGE_RIGHT) !== 0
+        : (mask & BIT_DASH_RIGHT) !== 0
           ? 1
           : 0,
   };
@@ -175,7 +178,8 @@ export function createEmptyInput(): InputState {
     skill2Pressed: false,
     skill3Pressed: false,
     assistPressed: false,
-    dodgeDir: 0,
+    dodgePressed: false,
+    dashDir: 0,
   };
 }
 
@@ -346,6 +350,10 @@ const VALID_STYLES = new Set<ElementStyle>([
   'lightning',
   'ice',
   'light',
+  'wood',
+  'metal',
+  'magma',
+  'venom',
   'void',
 ]);
 const VALID_ENCHANTS = new Set<WeaponEnchantment>([

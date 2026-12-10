@@ -5,6 +5,7 @@ export type KeybindAction =
   | 'right'
   | 'up'
   | 'down'
+  | 'dodge'
   | 'light'
   | 'heavy'
   | 'kick'
@@ -31,17 +32,18 @@ export interface KeybindActionMeta {
 }
 
 export const KEYBIND_ACTION_LIST: KeybindActionMeta[] = [
-  {action: 'left', label: 'Move Left', hint: 'Hold away to Block · 2× Shadow-Step'},
-  {action: 'right', label: 'Move Right', hint: 'Hold away to Block · 2× Shadow-Step'},
+  {action: 'left', label: 'Move Left', hint: 'Auto-Guard when Idle/Away · 2× Dash'},
+  {action: 'right', label: 'Move Right', hint: 'Auto-Guard when Idle/Away · 2× Dash'},
   {action: 'up', label: 'Jump', hint: 'Leap over lows and shockwaves'},
-  {action: 'down', label: 'Crouch', hint: 'Lowers hurtbox · Down+Heavy/Kick Low Sweep'},
+  {action: 'down', label: 'Crouch', hint: 'Crouch Auto-Guard · Down+Heavy/Kick Low Sweep'},
+  {action: 'dodge', label: 'Shadow-Step Dodge', hint: 'Invulnerable evade & phase-through (2.5s CD)'},
   {action: 'light', label: 'Light Attack', hint: 'Simple 3-tap auto-combo (tap ×3)'},
   {action: 'heavy', label: 'Heavy Attack', hint: 'Power strike · Down+Heavy Low Sweep'},
   {action: 'kick', label: 'Kick Attack', hint: 'Fast kick · Down+Kick Low Sweep'},
   {action: 'grapple', label: 'Throw / Grapple', hint: 'Close-range Guard Break'},
-  {action: 'skill1', label: 'Skill 1 (5s CD)', hint: 'One-tap Signature Combo Skill 1'},
-  {action: 'skill2', label: 'Skill 2 (7s CD)', hint: 'One-tap Signature Combo Skill 2'},
-  {action: 'skill3', label: 'Skill 3 (9s CD)', hint: 'One-tap Signature Combo Skill 3'},
+  {action: 'skill1', label: 'Skill 1 (10s CD)', hint: 'One-tap Signature Combo Skill 1'},
+  {action: 'skill2', label: 'Skill 2 (13s CD)', hint: 'One-tap Signature Combo Skill 2'},
+  {action: 'skill3', label: 'Skill 3 (16s CD)', hint: 'One-tap Signature Combo Skill 3'},
   {action: 'surge', label: 'Elemental Surge', hint: 'Unleash at 100% Surge energy'},
 ];
 
@@ -51,6 +53,7 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     right: 'KeyD',
     up: 'KeyW',
     down: 'KeyS',
+    dodge: 'ShiftLeft',
     light: 'KeyJ',
     heavy: 'KeyK',
     kick: 'KeyH',
@@ -65,6 +68,7 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     right: 'KeyD',
     up: 'KeyW',
     down: 'KeyS',
+    dodge: 'ShiftLeft',
     light: 'KeyF',
     heavy: 'KeyG',
     kick: 'KeyV',
@@ -79,6 +83,7 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     right: 'ArrowRight',
     up: 'ArrowUp',
     down: 'ArrowDown',
+    dodge: 'ControlRight',
     light: 'Numpad1',
     heavy: 'Numpad2',
     kick: 'Numpad0',
@@ -97,6 +102,7 @@ export const SINGLE_LEGACY_FALLBACKS: Partial<Record<KeybindAction, string>> = {
   right: 'ArrowRight',
   up: 'ArrowUp',
   down: 'ArrowDown',
+  dodge: 'Space',
   light: 'KeyZ',
   heavy: 'KeyX',
   kick: 'KeyV',

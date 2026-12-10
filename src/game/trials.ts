@@ -165,10 +165,14 @@ export const COMBO_TRIALS_BY_FIGHTER: Record<
   lightning: buildFighterTrials('lightning', 'Thunderclap Surge Finale'),
   ice: buildFighterTrials('ice', 'Absolute Zero Finale'),
   light: buildFighterTrials('light', 'Supernova Surge Finale'),
+  wood: buildFighterTrials('wood', 'Ancient Grove Finale'),
+  metal: buildFighterTrials('metal', 'Blade Storm Finale'),
+  magma: buildFighterTrials('magma', 'Magma Fissure Finale'),
+  venom: buildFighterTrials('venom', 'Viper Dance Finale'),
   void: buildFighterTrials('void', 'Event Horizon Finale'),
 };
 
-export const TOTAL_COMBO_TRIALS = 32;
+export const TOTAL_COMBO_TRIALS = 48;
 
 export function loadTrialProgress(): TrialProgressMap {
   try {

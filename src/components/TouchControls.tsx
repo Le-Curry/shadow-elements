@@ -5,7 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
 } from 'lucide-react';
-import {FIGHTER_SPECS} from '../game/constants';
+import {DODGE_COOLDOWN, FIGHTER_SPECS} from '../game/constants';
 import {ASSIST_COOLDOWN} from '../game/resonance';
 import {getFighterComboSkill, SKILL_SLOT_COOLDOWNS} from '../game/skills';
 import {sound} from '../game/sound';
@@ -107,7 +107,8 @@ export interface TouchInputState {
   skill3Pressed: boolean;
   surgePressed: boolean;
   assistPressed?: boolean;
-  dodgeDir: -1 | 0 | 1;
+  dashDir: -1 | 0 | 1;
+  dodgePressed?: boolean;
 }
 
 type ActionButtonId =
@@ -115,6 +116,7 @@ type ActionButtonId =
   | 'heavy'
   | 'kick'
   | 'grapple'
+  | 'dodge'
   | 'skill1'
   | 'skill2'
   | 'skill3'
@@ -127,6 +129,7 @@ interface TouchControlsProps {
   surgeReady: boolean;
   energyPct: number;
   skillCooldowns: [number, number, number];
+  dodgeCooldown?: number;
   assistAvailable?: boolean;
   assistCooldown?: number;
   assistStyle?: PlayableElementStyle | null;
@@ -190,6 +193,26 @@ const SURGE_ACCENTS: Record<
       'border-fuchsia-300 bg-fuchsia-500/35 text-fuchsia-50 shadow-[0_0_22px_rgba(192,38,211,0.8)]',
     labelClass: 'text-fuchsia-100',
   },
+  wood: {
+    readyClass:
+      'border-green-300 bg-green-500/35 text-green-50 shadow-[0_0_22px_rgba(34,197,94,0.8)]',
+    labelClass: 'text-green-100',
+  },
+  metal: {
+    readyClass:
+      'border-slate-200 bg-slate-400/35 text-slate-50 shadow-[0_0_22px_rgba(203,213,225,0.78)]',
+    labelClass: 'text-slate-100',
+  },
+  magma: {
+    readyClass:
+      'border-red-300 bg-red-500/35 text-red-50 shadow-[0_0_22px_rgba(239,68,68,0.82)]',
+    labelClass: 'text-orange-100',
+  },
+  venom: {
+    readyClass:
+      'border-purple-300 bg-purple-500/35 text-purple-50 shadow-[0_0_22px_rgba(168,85,247,0.82)]',
+    labelClass: 'text-lime-100',
+  },
 };
 
 const DOUBLE_TAP_MS = 280;
@@ -250,6 +273,7 @@ export function TouchControls({
   surgeReady,
   energyPct,
   skillCooldowns,
+  dodgeCooldown = 0,
   assistAvailable = false,
   assistCooldown = 0,
   assistStyle = null,
@@ -290,6 +314,7 @@ export function TouchControls({
   const heavyBtnRef = useRef<HTMLButtonElement | null>(null);
   const kickBtnRef = useRef<HTMLButtonElement | null>(null);
   const grabBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dodgeBtnRef = useRef<HTMLButtonElement | null>(null);
   const skill1BtnRef = useRef<HTMLButtonElement | null>(null);
   const skill2BtnRef = useRef<HTMLButtonElement | null>(null);
   const skill3BtnRef = useRef<HTMLButtonElement | null>(null);
@@ -321,6 +346,7 @@ export function TouchControls({
     heavy: false,
     kick: false,
     grapple: false,
+    dodge: false,
     skill1: false,
     skill2: false,
     skill3: false,
@@ -334,6 +360,7 @@ export function TouchControls({
       heavy: false,
       kick: false,
       grapple: false,
+      dodge: false,
       skill1: false,
       skill2: false,
       skill3: false,
@@ -352,6 +379,7 @@ export function TouchControls({
         prev.heavy === active.heavy &&
         prev.kick === active.kick &&
         prev.grapple === active.grapple &&
+        prev.dodge === active.dodge &&
         prev.skill1 === active.skill1 &&
         prev.skill2 === active.skill2 &&
         prev.skill3 === active.skill3 &&
@@ -389,14 +417,14 @@ export function TouchControls({
     const now = performance.now();
     if (vec.left && !vec.right) {
       if (now - lastDpadTapRef.current.left <= DOUBLE_TAP_MS) {
-        inputRef.current.dodgeDir = -1;
+        inputRef.current.dashDir = -1;
         lastDpadTapRef.current.left = 0;
       } else {
         lastDpadTapRef.current.left = now;
       }
     } else if (vec.right && !vec.left) {
       if (now - lastDpadTapRef.current.right <= DOUBLE_TAP_MS) {
-        inputRef.current.dodgeDir = 1;
+        inputRef.current.dashDir = 1;
         lastDpadTapRef.current.right = 0;
       } else {
         lastDpadTapRef.current.right = now;
@@ -409,6 +437,7 @@ export function TouchControls({
     else if (btnId === 'heavy') inputRef.current.heavyPressed = true;
     else if (btnId === 'kick') inputRef.current.kickPressed = true;
     else if (btnId === 'grapple') inputRef.current.grapplePressed = true;
+    else if (btnId === 'dodge') inputRef.current.dodgePressed = true;
     else if (btnId === 'skill1') inputRef.current.skill1Pressed = true;
     else if (btnId === 'skill2') inputRef.current.skill2Pressed = true;
     else if (btnId === 'skill3') inputRef.current.skill3Pressed = true;
@@ -433,6 +462,7 @@ export function TouchControls({
       [heavyBtnRef.current, 'heavy'],
       [kickBtnRef.current, 'kick'],
       [grabBtnRef.current, 'grapple'],
+      [dodgeBtnRef.current, 'dodge'],
       [skill1BtnRef.current, 'skill1'],
       [skill2BtnRef.current, 'skill2'],
       [skill3BtnRef.current, 'skill3'],
@@ -743,7 +773,7 @@ export function TouchControls({
           </div>
         </div>
         <span className="text-touch-sub font-medium tracking-wide text-amber-100/70 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] whitespace-nowrap">
-          Away Block · 2× Dodge
+          Auto-Guard · 2× Dash
         </span>
       </div>
 
@@ -752,6 +782,66 @@ export function TouchControls({
         className="pointer-events-auto touch-none select-none flex items-end"
         style={{gap: metrics.gap}}
       >
+        {assistAvailable && (
+          <div className="flex flex-col items-center">
+            <button
+              ref={assistBtnRef}
+              type="button"
+              onMouseDown={handleButtonMouseDown('assist')}
+              style={{width: metrics.util, height: metrics.util}}
+              aria-label={
+                assistStyle
+                  ? `Call ${FIGHTER_SPECS[assistStyle].name} tag assist`
+                  : 'Call crew tag assist'
+              }
+              className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
+                assistCooldown <= 0
+                  ? pressedBtns.assist
+                    ? 'scale-[0.91] border-teal-200 bg-teal-500/45 text-teal-50 shadow-[0_0_20px_rgba(45,212,191,0.75)]'
+                    : 'border-[#05080a]/85 bg-teal-950/65 text-teal-100 hover:border-teal-200'
+                  : 'border-[#05080a]/75 bg-[#0b151a]/50 text-teal-100/50'
+              }`}
+            >
+              <svg
+                className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+                viewBox="0 0 44 44"
+              >
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="2.6"
+                />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="none"
+                  stroke={assistStyle ? FIGHTER_SPECS[assistStyle].accentPrimary : '#2dd4bf'}
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 19}
+                  strokeDashoffset={
+                    2 *
+                    Math.PI *
+                    19 *
+                    Math.max(0, Math.min(1, assistCooldown / ASSIST_COOLDOWN))
+                  }
+                />
+              </svg>
+              <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
+                TAG
+              </span>
+              {assistCooldown > 0 && (
+                <span className="relative font-mono-tabular text-touch-sub font-semibold text-teal-100/85 leading-none mt-0.5 whitespace-nowrap">
+                  {assistCooldown.toFixed(1)}s
+                </span>
+              )}
+            </button>
+          </div>
+        )}
         {/* Column 1: 3 Stacked One-Tap Signature Combo Skills (SKILL 3 Top, SKILL 2 Mid, SKILL 1 Bottom) */}
         <div
           className="flex flex-col items-center"
@@ -927,69 +1017,90 @@ export function TouchControls({
           </button>
         </div>
 
-        {/* Column 3: Optional ASSIST (Top, Crew Battle), SURGE (Mid), HEAVY (Bottom) */}
+        {/* Column 3: DODGE (Top), SURGE (Mid), HEAVY (Bottom) */}
         <div
           className="flex flex-col items-center"
           style={{gap: metrics.gap}}
         >
-          {assistAvailable && (
-            <button
-              ref={assistBtnRef}
-              type="button"
-              onMouseDown={handleButtonMouseDown('assist')}
-              style={{width: metrics.util, height: metrics.util}}
-              aria-label={
-                assistStyle
-                  ? `Call ${FIGHTER_SPECS[assistStyle].name} tag assist`
-                  : 'Call crew tag assist'
-              }
-              className={`relative rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
-                assistCooldown <= 0
-                  ? pressedBtns.assist
-                    ? 'scale-[0.91] border-teal-200 bg-teal-500/45 text-teal-50 shadow-[0_0_20px_rgba(45,212,191,0.75)]'
-                    : 'border-[#05080a]/85 bg-teal-950/65 text-teal-100 hover:border-teal-200'
-                  : 'border-[#05080a]/75 bg-[#0b151a]/50 text-teal-100/50'
-              }`}
-            >
-              <svg
-                className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
-                viewBox="0 0 44 44"
+          {(() => {
+            const dodgeReady = dodgeCooldown <= 0;
+            const dodgeRadius = 21;
+            const dodgeCircumference = 2 * Math.PI * dodgeRadius;
+            const dodgeProgress = dodgeReady
+              ? 1
+              : Math.max(0, Math.min(1, (DODGE_COOLDOWN - dodgeCooldown) / DODGE_COOLDOWN));
+            const dodgeDashOffset = dodgeCircumference * (1 - dodgeProgress);
+            return (
+              <button
+                ref={dodgeBtnRef}
+                type="button"
+                onMouseDown={handleButtonMouseDown('dodge')}
+                style={{width: metrics.util, height: metrics.util}}
+                aria-label="Shadow-Step Dodge"
+                className={`relative overflow-hidden rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
+                  dodgeReady
+                    ? pressedBtns.dodge
+                      ? 'scale-[0.91] border-emerald-200 bg-emerald-500/45 text-emerald-50 shadow-[0_0_18px_rgba(52,211,153,0.78)]'
+                      : 'border-[#05080a]/85 bg-[#0e2422]/65 text-emerald-100 hover:border-emerald-200/80'
+                    : 'border-[#05080a]/75 bg-[#0b151a]/48 text-emerald-100/50'
+                }`}
               >
-                <circle
-                  cx="22"
-                  cy="22"
-                  r="19"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="2.6"
-                />
-                <circle
-                  cx="22"
-                  cy="22"
-                  r="19"
-                  fill="none"
-                  stroke={assistStyle ? FIGHTER_SPECS[assistStyle].accentPrimary : '#2dd4bf'}
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 19}
-                  strokeDashoffset={
-                    2 *
-                    Math.PI *
-                    19 *
-                    Math.max(0, Math.min(1, assistCooldown / ASSIST_COOLDOWN))
-                  }
-                />
-              </svg>
-              <span className="relative font-display text-touch-secondary font-extrabold tracking-tight leading-none whitespace-nowrap text-center">
-                TAG
-              </span>
-              {assistCooldown > 0 && (
-                <span className="relative font-mono-tabular text-touch-sub font-semibold text-teal-100/85 leading-none mt-0.5 whitespace-nowrap">
-                  {assistCooldown.toFixed(1)}s
-                </span>
-              )}
-            </button>
-          )}
+                <svg
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+                >
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r={dodgeRadius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.12)"
+                    strokeWidth="2.8"
+                  />
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r={dodgeRadius}
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                    strokeDasharray={dodgeCircumference}
+                    strokeDashoffset={dodgeDashOffset}
+                    strokeOpacity={dodgeReady ? 0.94 : 0.7}
+                  />
+                </svg>
+                {dodgeReady ? (
+                  <>
+                    <svg
+                      viewBox="0 0 32 32"
+                      aria-hidden="true"
+                      className="relative w-[42%] h-[42%] fill-none stroke-current"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M7 10 H16 M5 16 H14 M7 22 H16" opacity="0.65" />
+                      <path d="M19 8 L26 16 L19 24" />
+                    </svg>
+                    <span className="relative text-[7.5px] font-display font-extrabold tracking-wider uppercase text-emerald-100 leading-none mt-0.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
+                      DODGE
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="relative text-[7.5px] font-display font-extrabold tracking-wider uppercase text-emerald-100/80 leading-none">
+                      DODGE
+                    </span>
+                    <span className="relative font-mono-tabular text-touch-sub font-semibold text-emerald-100/90 leading-none mt-0.5 whitespace-nowrap">
+                      {dodgeCooldown.toFixed(1)}s
+                    </span>
+                  </>
+                )}
+              </button>
+            );
+          })()}
 
           {/* SURGE (Elemental Magic Crest Icon + Radial Charge Ring) */}
           <button

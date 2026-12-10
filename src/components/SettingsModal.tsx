@@ -151,7 +151,7 @@ const SETTINGS_TABS: Array<{
   {
     id: 'movelist',
     label: 'Movelist & Guide',
-    subtitle: 'All 8 fighters, directional strikes, throws, skills & live previews',
+    subtitle: 'All 12 fighters, directional strikes, throws, skills & live previews',
     icon: BookOpen,
   },
   {
@@ -1620,6 +1620,13 @@ export function SettingsModal({
                               }}
                             >
                               <span
+                                className="rounded-full border bg-emerald-400/35 border-emerald-300/75"
+                                style={{
+                                  width: Math.round(16 * touchLayout.scale),
+                                  height: Math.round(16 * touchLayout.scale),
+                                }}
+                              />
+                              <span
                                 className="rounded-full border bg-violet-400/35 border-violet-300/75"
                                 style={{
                                   width: Math.round(20 * touchLayout.scale),
@@ -1742,9 +1749,11 @@ export function SettingsModal({
               </div>
 
               <div className="text-[11px] text-amber-100/60 leading-relaxed">
-                Block activates automatically by holding away from your rival, and
-                Shadow-Step Dodge uses double-tap Left or Right based on your bound
-                movement keys.
+                Auto-Guard blocks high and mid attacks whenever Idle or Walking
+                Away, and holding Down crouch-guards low sweeps. Double-tap Left
+                or Right performs an Infinite Dash (footwork, zero i-frames),
+                while your dedicated Dodge key triggers Shadow-Step Dodge
+                (260ms i-frames, 2.5s cooldown).
               </div>
                 </>
               )}

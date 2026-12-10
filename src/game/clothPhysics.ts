@@ -296,6 +296,7 @@ export function smoothJointAngles(
     action.startsWith('kick_') ||
     action === 'skill' ||
     action === 'surge' ||
+    action === 'dash' ||
     action === 'dodge' ||
     action === 'hitstun' ||
     action === 'ko';

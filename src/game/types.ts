@@ -5,7 +5,11 @@ export type ElementalMasterStyle =
   | 'wind'
   | 'lightning'
   | 'ice'
-  | 'light';
+  | 'light'
+  | 'wood'
+  | 'metal'
+  | 'magma'
+  | 'venom';
 
 export type PlayableElementStyle = ElementalMasterStyle | 'void';
 
@@ -227,6 +231,7 @@ export type FighterAction =
   | 'jump'
   | 'crouch'
   | 'block'
+  | 'dash'
   | 'dodge'
   | 'skill'
   | 'attack_light'
@@ -271,6 +276,7 @@ export type BufferedCommand =
   | 'skill1'
   | 'skill2'
   | 'skill3'
+  | 'dodge'
   | 'jump';
 
 export interface InputState {
@@ -287,7 +293,8 @@ export interface InputState {
   skill2Pressed: boolean;
   skill3Pressed: boolean;
   assistPressed?: boolean;
-  dodgeDir: -1 | 0 | 1;
+  dodgePressed?: boolean;
+  dashDir: -1 | 0 | 1;
 }
 
 export interface BufferedInput {
@@ -447,16 +454,19 @@ export interface Fighter {
   shockHitCount: number;
   dazzleTimer: number;
   voidSiphonTimer: number;
+  entangleTimer: number;
+  bleedTimer: number;
+  bleedTickTimer: number;
+  meltdownTimer: number;
+  venomTimer: number;
+  venomTickTimer: number;
   statusFxTimer: number;
   voltDashDone: boolean;
   solarFlareFlashTimer: number;
   canExtraAirJump: boolean;
   wasUpHeld: boolean;
-  wasHoldingAway: boolean;
-  awayHoldDuration: number;
   secondWindUsed: boolean;
   secondWindFlashTimer: number;
-  parryFlashTimer: number;
   critEyeFlashTimer: number;
 
   // Input buffer
@@ -479,6 +489,12 @@ export type ShockwaveKind =
   | 'ice_wave'
   | 'solar_beam'
   | 'void_rift'
+  | 'thorn_leaf'
+  | 'thorn_root'
+  | 'blade_slash'
+  | 'cinder_axe'
+  | 'magma_geyser'
+  | 'venom_wave'
   | 'throw_projectile';
 
 export interface Shockwave {
@@ -501,6 +517,9 @@ export interface Shockwave {
   hasHit: boolean;
   hitsRemaining: number;
   hitCooldown: number;
+  boomerang?: boolean;
+  boomerangReturned?: boolean;
+  maxRange?: number;
 }
 
 export interface Particle {
@@ -552,6 +571,10 @@ export interface MistZone {
   radius: number;
   life: number;
   maxLife: number;
+  kind?: 'water_mist' | 'venom_blossom' | 'molten_patch';
+  style?: ElementStyle;
+  damagePerTick?: number;
+  tickTimer?: number;
 }
 
 export type MatchMode =
@@ -728,6 +751,7 @@ export type AIInputCommandKind =
   | 'skill2'
   | 'skill3'
   | 'surge'
+  | 'dash'
   | 'dodge';
 
 export interface AIInputHistoryEntry {
@@ -743,6 +767,7 @@ export interface AIInputSnapshot {
   up: boolean;
   down: boolean;
   guard: boolean;
+  dashDir: -1 | 0 | 1;
   dodgeDir: -1 | 0 | 1;
   lightTimer: number;
   heavyTimer: number;
@@ -752,6 +777,7 @@ export interface AIInputSnapshot {
   skill2Timer: number;
   skill3Timer: number;
   surgeTimer: number;
+  dashTimer: number;
   dodgeTimer: number;
   pulseSeq: number;
   history: AIInputHistoryEntry[];
@@ -855,6 +881,10 @@ export interface HUDStateSnapshot {
     shockTimer: number;
     dazzleTimer: number;
     voidSiphonTimer: number;
+    entangleTimer: number;
+    bleedTimer: number;
+    meltdownTimer: number;
+    venomTimer: number;
     secondWindUsed: boolean;
   };
   p2: {
@@ -890,6 +920,10 @@ export interface HUDStateSnapshot {
     shockTimer: number;
     dazzleTimer: number;
     voidSiphonTimer: number;
+    entangleTimer: number;
+    bleedTimer: number;
+    meltdownTimer: number;
+    venomTimer: number;
     secondWindUsed: boolean;
   };
 }

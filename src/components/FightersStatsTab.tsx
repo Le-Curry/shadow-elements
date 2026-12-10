@@ -48,6 +48,10 @@ const PLAYABLE_FIGHTERS: PlayableElementStyle[] = [
   'ice',
   'light',
   'void',
+  'wood',
+  'metal',
+  'magma',
+  'venom',
 ];
 
 const POSE_OPTIONS: Array<{id: FighterPreviewAction; label: string}> = [

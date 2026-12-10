@@ -53,9 +53,11 @@ function getHistoryKindAccent(kind: AIInputCommandKind, fallback: string): strin
     case 'grapple':
       return '#e879f9';
     case 'dodge':
-      return '#6ee7b7';
-    case 'kick':
+      return '#34d399';
+    case 'dash':
       return '#cbd5e1';
+    case 'kick':
+      return '#e2e8f0';
     default:
       return '#fef3c7';
   }
@@ -76,10 +78,12 @@ export function AIInputVisualizer({
 
   const isDodgeLeft = input.dodgeTimer > 0 && input.dodgeDir === -1;
   const isDodgeRight = input.dodgeTimer > 0 && input.dodgeDir === 1;
+  const isDashLeft = input.dashTimer > 0 && input.dashDir === -1;
+  const isDashRight = input.dashTimer > 0 && input.dashDir === 1;
   const upActive = input.up;
   const downActive = input.down;
-  const leftActive = input.left || isDodgeLeft;
-  const rightActive = input.right || isDodgeRight;
+  const leftActive = input.left || isDodgeLeft || isDashLeft;
+  const rightActive = input.right || isDodgeRight || isDashRight;
   const upLeft = upActive && leftActive;
   const upRight = upActive && rightActive;
   const downLeft = downActive && leftActive;
@@ -217,7 +221,7 @@ export function AIInputVisualizer({
               ? 'scale-[0.94]'
               : 'bg-black/55 border-amber-100/16 text-amber-100/35'
           }`}
-          style={dirCellStyle(leftActive, isDodgeLeft)}
+          style={dirCellStyle(leftActive, isDodgeLeft || isDashLeft)}
         >
           <ChevronLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" strokeWidth={2.8} />
         </div>
@@ -241,7 +245,7 @@ export function AIInputVisualizer({
               ? 'scale-[0.94]'
               : 'bg-black/55 border-amber-100/16 text-amber-100/35'
           }`}
-          style={dirCellStyle(rightActive, isDodgeRight)}
+          style={dirCellStyle(rightActive, isDodgeRight || isDashRight)}
         >
           <ChevronRight
             className="w-3 h-3 sm:w-3.5 sm:h-3.5" strokeWidth={2.8}
@@ -392,16 +396,27 @@ export function AIInputVisualizer({
           )}
         </div>
 
-        {/* Live GUARD Indicator */}
-        <div
-          className={`inline-flex items-center gap-1 px-1.5 py-[2px] rounded border font-mono text-[8px] sm:text-[9px] font-bold tracking-wider uppercase leading-none whitespace-nowrap transition-all duration-75 shrink-0 ${
-            input.guard
-              ? 'bg-sky-400/25 border-sky-200 text-sky-100 shadow-[0_0_10px_rgba(56,189,248,0.65)]'
-              : 'bg-black/45 border-amber-100/12 text-amber-100/30'
-          }`}
-        >
-          <Shield className="w-2.5 h-2.5 shrink-0" />
-          <span>GUARD</span>
+        {/* Live DODGE & GUARD Indicators */}
+        <div className="inline-flex items-center gap-1 shrink-0">
+          <div
+            className={`inline-flex items-center px-1.5 py-[2px] rounded border font-mono text-[8px] sm:text-[9px] font-bold tracking-wider uppercase leading-none whitespace-nowrap transition-all duration-75 ${
+              input.dodgeTimer > 0
+                ? 'bg-emerald-400/30 border-emerald-200 text-emerald-50 shadow-[0_0_10px_rgba(52,211,153,0.7)]'
+                : 'bg-black/45 border-amber-100/12 text-amber-100/28'
+            }`}
+          >
+            <span>DODGE</span>
+          </div>
+          <div
+            className={`inline-flex items-center gap-1 px-1.5 py-[2px] rounded border font-mono text-[8px] sm:text-[9px] font-bold tracking-wider uppercase leading-none whitespace-nowrap transition-all duration-75 ${
+              input.guard
+                ? 'bg-sky-400/25 border-sky-200 text-sky-100 shadow-[0_0_10px_rgba(56,189,248,0.65)]'
+                : 'bg-black/45 border-amber-100/12 text-amber-100/30'
+            }`}
+          >
+            <Shield className="w-2.5 h-2.5 shrink-0" />
+            <span>GUARD</span>
+          </div>
         </div>
       </div>
 

@@ -11,6 +11,8 @@ import {
   CRIT_CHANCE_LIGHT,
   CRIT_DAMAGE_MULTIPLIER,
   CRIT_WINDUP_BONUS,
+  DASH_DURATION,
+  DASH_SPEED,
   DEFAULT_P1_PERKS,
   DEFAULT_P2_PERKS,
   DIR_HEAVY_SPECS,
@@ -39,7 +41,6 @@ import {
   KickVariant,
   MARTIAL_PERK_LIST,
   MIST_ZONE_DURATION,
-  PERFECT_PARRY_WINDOW,
   ROUND_TIME_SECONDS,
   ROUNDS_TO_WIN,
   SKILL_COOLDOWN,
@@ -138,6 +139,12 @@ function clearElementalStatuses(f: Fighter) {
   f.shockHitCount = 0;
   f.dazzleTimer = 0;
   f.voidSiphonTimer = 0;
+  f.entangleTimer = 0;
+  f.bleedTimer = 0;
+  f.bleedTickTimer = 0;
+  f.meltdownTimer = 0;
+  f.venomTimer = 0;
+  f.venomTickTimer = 0;
   f.statusFxTimer = 0;
 }
 
@@ -255,6 +262,61 @@ function applyElementalStyleEffect(
       spawnFloatingText(state, defender.x, defender.y - 208, 'SIPHON!', spec.color, 0.86);
     }
     spawnSparks(state, impactX, impactY, '#c084fc', 6, 200, 'ember');
+  } else if (style === 'wood') {
+    const isFresh = defender.entangleTimer <= 0;
+    defender.entangleTimer = ELEMENTAL_STATUS_DURATIONS.entangle;
+    if (isFresh) {
+      spawnFloatingText(state, defender.x, defender.y - 208, 'ENTANGLED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#4ade80', 6, 185, 'ember');
+  } else if (style === 'metal') {
+    const isFresh = defender.bleedTimer <= 0;
+    defender.bleedTimer = ELEMENTAL_STATUS_DURATIONS.bleed;
+    if (isFresh) {
+      defender.bleedTickTimer = ELEMENTAL_STATUS_DURATIONS.bleedTickInterval;
+      spawnFloatingText(state, defender.x, defender.y - 208, 'BLEED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#f43f5e', 6, 250, 'spark');
+  } else if (style === 'magma') {
+    const isFresh = defender.meltdownTimer <= 0;
+    defender.meltdownTimer = ELEMENTAL_STATUS_DURATIONS.meltdown;
+    if (isFresh) {
+      spawnFloatingText(state, defender.x, defender.y - 208, 'MELTDOWN!', spec.color, 0.86);
+    }
+    const existingPatch = state.mistZones.find(
+      (mz) =>
+        mz.ownerId === attacker.id &&
+        mz.kind === 'molten_patch' &&
+        Math.abs(mz.x - defender.x) < 42,
+    );
+    if (existingPatch) {
+      existingPatch.x = defender.x;
+      existingPatch.life = 2.2;
+      existingPatch.maxLife = 2.2;
+    } else {
+      state.mistZones.push({
+        id: state.nextEntityId++,
+        ownerId: attacker.id,
+        x: defender.x,
+        y: FLOOR_Y,
+        radius: 56,
+        life: 2.2,
+        maxLife: 2.2,
+        kind: 'molten_patch',
+        style: 'magma',
+        damagePerTick: 2,
+        tickTimer: 0.45,
+      });
+    }
+    spawnSparks(state, impactX, impactY, '#fb923c', 6, 220, 'ember');
+  } else if (style === 'venom') {
+    const isFresh = defender.venomTimer <= 0;
+    defender.venomTimer = ELEMENTAL_STATUS_DURATIONS.venom;
+    if (isFresh) {
+      defender.venomTickTimer = ELEMENTAL_STATUS_DURATIONS.venomTickInterval;
+      spawnFloatingText(state, defender.x, defender.y - 208, 'ENVENOMED!', spec.color, 0.86);
+    }
+    spawnSparks(state, impactX, impactY, '#a855f7', 6, 200, 'ember');
   }
 }
 
@@ -605,6 +667,7 @@ export function resetTrainingPositions(state: GameState, fillSurge = false) {
     f.stoneArmorTimer = 0;
     f.throwCooldown = 0;
     f.dodgeCooldown = 0;
+    clearElementalStatuses(f);
     f.buffer = null;
     f.weaponTrail = [];
     f.offhandTrail = [];
@@ -830,6 +893,7 @@ function createEmptyAIInputSnapshot(): AIInputSnapshot {
     up: false,
     down: false,
     guard: false,
+    dashDir: 0,
     dodgeDir: 0,
     lightTimer: 0,
     heavyTimer: 0,
@@ -839,6 +903,7 @@ function createEmptyAIInputSnapshot(): AIInputSnapshot {
     skill2Timer: 0,
     skill3Timer: 0,
     surgeTimer: 0,
+    dashTimer: 0,
     dodgeTimer: 0,
     pulseSeq: 0,
     history: [],
@@ -880,6 +945,10 @@ function recordAIInputFrame(
   log.skill2Timer = Math.max(0, log.skill2Timer - dt);
   log.skill3Timer = Math.max(0, log.skill3Timer - dt);
   log.surgeTimer = Math.max(0, log.surgeTimer - dt);
+  log.dashTimer = Math.max(0, log.dashTimer - dt);
+  if (log.dashTimer === 0) {
+    log.dashDir = 0;
+  }
   log.dodgeTimer = Math.max(0, log.dodgeTimer - dt);
   if (log.dodgeTimer === 0) {
     log.dodgeDir = 0;
@@ -961,10 +1030,21 @@ function recordAIInputFrame(
     log.lightTimer = AI_INPUT_FLASH_DURATION;
     pushCmd(withDir('LIGHT'), 'light');
   }
-  if (input.dodgeDir !== 0) {
-    log.dodgeDir = input.dodgeDir;
+  if (input.dodgePressed) {
+    const dir: -1 | 1 =
+      input.left && !input.right
+        ? -1
+        : input.right && !input.left
+          ? 1
+          : (-fighter.facing as -1 | 1);
+    log.dodgeDir = dir;
     log.dodgeTimer = AI_INPUT_FLASH_DURATION;
-    pushCmd(input.dodgeDir === 1 ? 'DODGE →' : 'DODGE ←', 'dodge');
+    pushCmd(dir === 1 ? 'DODGE →' : 'DODGE ←', 'dodge');
+  }
+  if (input.dashDir !== 0) {
+    log.dashDir = input.dashDir;
+    log.dashTimer = AI_INPUT_FLASH_DURATION;
+    pushCmd(input.dashDir === 1 ? 'DASH →' : 'DASH ←', 'dash');
   }
 }
 
@@ -1144,6 +1224,62 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
       gravity: -10,
       kind: 'ember',
     });
+  } else if (f.style === 'wood' && p < 0.76) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 88,
+      y: FLOOR_Y - 12 - Math.random() * 140,
+      vx: (Math.random() - 0.5) * 44,
+      vy: -42 - Math.random() * 38,
+      size: 2.6 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      alpha: 0.9,
+      life: 0.54 + Math.random() * 0.28,
+      maxLife: 0.82,
+      gravity: 16,
+      kind: 'ember',
+    });
+  } else if (f.style === 'metal' && p < 0.74) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 76,
+      y: FLOOR_Y - 30 - Math.random() * 120,
+      vx: (Math.random() - 0.5) * 110,
+      vy: -60 - Math.random() * 75,
+      size: 2 + Math.random() * 2,
+      color: Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      alpha: 0.94,
+      life: 0.28 + Math.random() * 0.2,
+      maxLife: 0.48,
+      gravity: 180,
+      kind: 'spark',
+    });
+  } else if (f.style === 'magma' && p < 0.78) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 86,
+      y: FLOOR_Y - 6 - Math.random() * 90,
+      vx: (Math.random() - 0.5) * 52,
+      vy: -78 - Math.random() * 70,
+      size: 2.6 + Math.random() * 2.6,
+      color: Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      alpha: 0.92,
+      life: 0.48 + Math.random() * 0.3,
+      maxLife: 0.78,
+      gravity: -22,
+      kind: 'ember',
+    });
+  } else if (f.style === 'venom' && p < 0.76) {
+    state.particles.push({
+      x: bx + (Math.random() - 0.5) * 82,
+      y: FLOOR_Y - 18 - Math.random() * 135,
+      vx: (Math.random() - 0.5) * 38,
+      vy: -34 - Math.random() * 44,
+      size: 2.4 + Math.random() * 2.1,
+      color: Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      alpha: 0.9,
+      life: 0.52 + Math.random() * 0.28,
+      maxLife: 0.8,
+      gravity: -14,
+      kind: 'ember',
+    });
   }
 }
 
@@ -1276,6 +1412,66 @@ function spawnVictoryParticles(
       life: 0.8 + Math.random() * 0.35,
       maxLife: 1.15,
       gravity: -20,
+      kind: 'ember',
+    });
+  } else if (winner.style === 'wood') {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 80,
+      y: FLOOR_Y - 18 - Math.random() * 135,
+      vx: (Math.random() - 0.5) * 32,
+      vy: -36 - Math.random() * 36,
+      size: 2.6 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      alpha: 0.9,
+      life: 0.75 + Math.random() * 0.35,
+      maxLife: 1.1,
+      gravity: 14,
+      kind: 'ember',
+    });
+  } else if (winner.style === 'metal') {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 76,
+      y: FLOOR_Y - 40 - Math.random() * 110,
+      vx: (Math.random() - 0.5) * 78,
+      vy: -55 - Math.random() * 55,
+      size: 2.1 + Math.random() * 1.8,
+      color: Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      alpha: 0.94,
+      life: 0.34 + Math.random() * 0.2,
+      maxLife: 0.54,
+      gravity: 120,
+      kind: 'spark',
+    });
+  } else if (winner.style === 'magma') {
+    state.victoryParticleTimer = 0.09;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 76,
+      y: FLOOR_Y - 12 - Math.random() * 110,
+      vx: (Math.random() - 0.5) * 36,
+      vy: -72 - Math.random() * 60,
+      size: 2.6 + Math.random() * 2.4,
+      color: Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      alpha: 0.92,
+      life: 0.7 + Math.random() * 0.35,
+      maxLife: 1.05,
+      gravity: -26,
+      kind: 'ember',
+    });
+  } else if (winner.style === 'venom') {
+    state.victoryParticleTimer = 0.085;
+    state.particles.push({
+      x: winner.x + (Math.random() - 0.5) * 76,
+      y: FLOOR_Y - 18 - Math.random() * 130,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -40 - Math.random() * 38,
+      size: 2.5 + Math.random() * 2.1,
+      color: Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      alpha: 0.9,
+      life: 0.72 + Math.random() * 0.32,
+      maxLife: 1.04,
+      gravity: -16,
       kind: 'ember',
     });
   } else {
@@ -1432,16 +1628,19 @@ function createFighter(
     shockHitCount: 0,
     dazzleTimer: 0,
     voidSiphonTimer: 0,
+    entangleTimer: 0,
+    bleedTimer: 0,
+    bleedTickTimer: 0,
+    meltdownTimer: 0,
+    venomTimer: 0,
+    venomTickTimer: 0,
     statusFxTimer: 0,
     voltDashDone: false,
     solarFlareFlashTimer: 0,
     canExtraAirJump: false,
     wasUpHeld: false,
-    wasHoldingAway: false,
-    awayHoldDuration: 99,
     secondWindUsed,
     secondWindFlashTimer: 0,
-    parryFlashTimer: 0,
     critEyeFlashTimer: 0,
     buffer: null,
     weaponTrail: [],
@@ -2254,6 +2453,15 @@ export function getActiveHitbox(f: Fighter): Rect | null {
     };
   }
 
+  if (f.action === 'surge' && (f.style === 'metal' || f.style === 'venom')) {
+    return {
+      x: f.x - 68,
+      y: f.y - 140,
+      w: 136,
+      h: 128,
+    };
+  }
+
   return null;
 }
 
@@ -2269,7 +2477,12 @@ export function getShockwaveRect(sw: Shockwave): Rect {
       h: sw.height,
     };
   }
-  return sw.kind === 'tidal_whip' || sw.kind === 'throw_projectile'
+  return sw.kind === 'tidal_whip' ||
+    sw.kind === 'throw_projectile' ||
+    sw.kind === 'thorn_leaf' ||
+    sw.kind === 'blade_slash' ||
+    sw.kind === 'cinder_axe' ||
+    sw.kind === 'venom_wave'
     ? {
         x: sw.x - sw.width * 0.5,
         y: sw.y - sw.height * 0.5,
@@ -2367,6 +2580,66 @@ function isActionable(f: Fighter): boolean {
   );
 }
 
+function resolveDodgeDirection(f: Fighter, input: InputState): -1 | 1 {
+  if (input.left && !input.right) return -1;
+  if (input.right && !input.left) return 1;
+  return (-f.facing as -1 | 1);
+}
+
+function triggerEntangleThornRecoil(state: GameState, f: Fighter) {
+  if (f.entangleTimer <= 0 || state.phase !== 'FIGHTING' || f.action === 'ko') {
+    return;
+  }
+  if (f.hp > 1) {
+    f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.entangleRecoilDamage);
+  }
+  spawnSparks(state, f.x, FLOOR_Y - 22, '#4ade80', 7, 210, 'ember');
+  spawnFloatingText(
+    state,
+    f.x,
+    f.y - 160,
+    `THORN -${ELEMENTAL_STATUS_DURATIONS.entangleRecoilDamage}`,
+    '#4ade80',
+    0.78,
+  );
+}
+
+function startDash(
+  state: GameState,
+  f: Fighter,
+  dir: -1 | 1,
+  speedMult = 1,
+) {
+  f.action = 'dash';
+  f.actionTime = 0;
+  f.actionDuration = DASH_DURATION;
+  f.attackPhase = 'none';
+  f.dodgeDir = dir;
+  const tailwindDashMult =
+    f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
+  const chillDashMult =
+    f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
+  const entangleDashMult =
+    f.entangleTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.entangleDashSlow : 1;
+  f.vx =
+    dir *
+    DASH_SPEED *
+    speedMult *
+    tailwindDashMult *
+    chillDashMult *
+    entangleDashMult;
+  f.invulnTimer = 0;
+  f.dodgeAfterimagesLeft = 0;
+  f.dodgeAfterimageTimer = 0;
+  f.comboStep = 1;
+  f.comboLinkTimer = 0;
+  f.comboQueued = false;
+  f.buffer = null;
+  triggerEntangleThornRecoil(state, f);
+  sound.playDash();
+  spawnSparks(state, f.x, FLOOR_Y - 6, '#d6cfc4', 5, 165, 'dust');
+}
+
 function startDodge(f: Fighter, dir: -1 | 1, speedMult = 1) {
   f.action = 'dodge';
   f.actionTime = 0;
@@ -2380,7 +2653,7 @@ function startDodge(f: Fighter, dir: -1 | 1, speedMult = 1) {
   f.dodgeCooldown = f.perks.includes('acrobat')
     ? DODGE_COOLDOWN * 0.65
     : DODGE_COOLDOWN;
-  f.dodgeAfterimagesLeft = 4;
+  f.dodgeAfterimagesLeft = 5;
   f.dodgeAfterimageTimer = 0;
   f.comboStep = 1;
   f.comboLinkTimer = 0;
@@ -2497,8 +2770,6 @@ function enterSignatureSkillStep(
     sound.playSwing(f.style, false, step.comboStep);
   } else if (step.sfx === 'heavy' || step.sfx === 'burst') {
     sound.playSwing(f.style, true, step.comboStep);
-  } else if (step.sfx === 'parry') {
-    sound.playSwing(f.style, true, 1);
   } else {
     sound.playSwing(f.style, false, step.comboStep);
   }
@@ -2611,6 +2882,93 @@ function spawnSkillShockwave(
       stunDuration: 0.26,
       life: 0.52,
       maxLife: 0.52,
+      hasHit: false,
+      hitsRemaining: 1,
+      hitCooldown: 0,
+    });
+  } else if (kind === 'thorn_leaf') {
+    state.shockwaves.push({
+      id: state.nextEntityId++,
+      kind: 'thorn_leaf',
+      ownerId: f.id,
+      style: f.style,
+      originX: f.x + dir * 56,
+      x: f.x + dir * 56,
+      y: FLOOR_Y - 96,
+      vx: dir * 680,
+      width: 72,
+      height: 60,
+      damage: 5,
+      knockback: 185,
+      stunDuration: 0.18,
+      life: 0.48,
+      maxLife: 0.48,
+      hasHit: false,
+      hitsRemaining: 1,
+      hitCooldown: 0,
+    });
+  } else if (kind === 'blade_slash') {
+    state.shockwaves.push({
+      id: state.nextEntityId++,
+      kind: 'blade_slash',
+      ownerId: f.id,
+      style: f.style,
+      originX: f.x + dir * 62,
+      x: f.x + dir * 62,
+      y: FLOOR_Y - 90,
+      vx: dir * 740,
+      width: 98,
+      height: 82,
+      damage: 6,
+      knockback: 220,
+      stunDuration: 0.22,
+      life: 0.44,
+      maxLife: 0.44,
+      hasHit: false,
+      hitsRemaining: 1,
+      hitCooldown: 0,
+    });
+  } else if (kind === 'cinder_axe') {
+    state.shockwaves.push({
+      id: state.nextEntityId++,
+      kind: 'cinder_axe',
+      ownerId: f.id,
+      style: f.style,
+      originX: f.x + dir * 56,
+      x: f.x + dir * 56,
+      y: FLOOR_Y - 94,
+      vx: dir * 680,
+      width: 68,
+      height: 68,
+      damage: 7,
+      knockback: 210,
+      stunDuration: 0.24,
+      life: 1.25,
+      maxLife: 1.25,
+      hasHit: false,
+      hitsRemaining: 1,
+      hitCooldown: 0,
+      boomerang: true,
+      boomerangReturned: false,
+      maxRange: 390,
+    });
+  } else if (kind === 'venom_wave') {
+    state.shockwaves.push({
+      id: state.nextEntityId++,
+      kind: 'venom_wave',
+      ownerId: f.id,
+      style: f.style,
+      originX: f.x + dir * 58,
+      x: f.x + dir * 58,
+      y: FLOOR_Y - 94,
+      vx: dir * 660,
+      width: 84,
+      height: 76,
+      damage: 5,
+      knockback: 195,
+      stunDuration: 0.2,
+      life: 0.5,
+      maxLife: 0.5,
       hasHit: false,
       hitsRemaining: 1,
       hitCooldown: 0,
@@ -2939,6 +3297,7 @@ function startAttack(
   } else {
     f.attackVariant = 'neutral';
     f.comboStep = 1;
+    f.activeSkillStepIndex = 0;
     f.energy = 0;
     f.action = 'surge';
     f.actionDuration = spec.surge.windup + spec.surge.active + spec.surge.recovery;
@@ -2953,6 +3312,9 @@ function startAttack(
       );
     } else if (f.style === 'void') {
       f.invulnTimer = 0.68;
+      f.surgeDashStartX = f.x;
+    } else if (f.style === 'metal' || f.style === 'venom') {
+      f.invulnTimer = Math.max(f.invulnTimer, spec.surge.windup + spec.surge.active);
       f.surgeDashStartX = f.x;
     } else {
       f.invulnTimer = Math.max(f.invulnTimer, spec.surge.windup);
@@ -3108,6 +3470,7 @@ function bufferInputs(f: Fighter, input: InputState, elapsed: number) {
   let cmd: BufferedCommand | null = null;
   const grappleIntent = input.grapplePressed;
   if (input.surgePressed && f.energy >= f.maxEnergy) cmd = 'surge';
+  else if (input.dodgePressed && f.dodgeCooldown <= 0 && f.grounded) cmd = 'dodge';
   else if (input.skill1Pressed && f.skillCooldowns[0] <= 0) cmd = 'skill1';
   else if (input.skill2Pressed && f.skillCooldowns[1] <= 0) cmd = 'skill2';
   else if (input.skill3Pressed && f.skillCooldowns[2] <= 0) cmd = 'skill3';
@@ -3185,15 +3548,18 @@ function updateFighter(
   f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
   const dodgeCooldownRate =
     f.isBoss && f.voidStance === 'wind' ? 1.5 : 1;
-  f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt * dodgeCooldownRate);
+  const venomCdMult =
+    f.venomTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.venomCooldownSlow : 1;
+  f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt * dodgeCooldownRate * venomCdMult);
   f.throwCooldown = 0;
   const instantCd =
     state.mode === 'training' && state.training.instantSkillCooldown;
   const soakedCdMult =
     f.soakedTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.soakedCooldownSlow : 1;
-  f.skillCooldowns[0] = instantCd ? 0 : Math.max(0, f.skillCooldowns[0] - dt * soakedCdMult);
-  f.skillCooldowns[1] = instantCd ? 0 : Math.max(0, f.skillCooldowns[1] - dt * soakedCdMult);
-  f.skillCooldowns[2] = instantCd ? 0 : Math.max(0, f.skillCooldowns[2] - dt * soakedCdMult);
+  const skillCdRate = soakedCdMult * venomCdMult;
+  f.skillCooldowns[0] = instantCd ? 0 : Math.max(0, f.skillCooldowns[0] - dt * skillCdRate);
+  f.skillCooldowns[1] = instantCd ? 0 : Math.max(0, f.skillCooldowns[1] - dt * skillCdRate);
+  f.skillCooldowns[2] = instantCd ? 0 : Math.max(0, f.skillCooldowns[2] - dt * skillCdRate);
   f.assistCooldown = Math.max(0, f.assistCooldown - dt);
   if (
     state.phase === 'FIGHTING' &&
@@ -3272,30 +3638,55 @@ function updateFighter(
       opponent.energy = Math.min(opponent.maxEnergy, opponent.energy + drained);
     }
   }
+  f.entangleTimer = Math.max(0, f.entangleTimer - dt);
+  f.meltdownTimer = Math.max(0, f.meltdownTimer - dt);
+  if (f.bleedTimer > 0) {
+    f.bleedTimer = Math.max(0, f.bleedTimer - dt);
+    if (state.phase === 'FIGHTING' && f.action !== 'ko') {
+      f.bleedTickTimer -= dt;
+      if (f.bleedTickTimer <= 0) {
+        f.bleedTickTimer += ELEMENTAL_STATUS_DURATIONS.bleedTickInterval;
+        if (f.hp > 1) {
+          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.bleedTickDamage);
+          spawnFloatingText(
+            state,
+            f.x + (Math.random() - 0.5) * 18,
+            f.y - 166,
+            `-${ELEMENTAL_STATUS_DURATIONS.bleedTickDamage}`,
+            '#f43f5e',
+            0.72,
+          );
+        }
+      }
+    }
+    if (f.bleedTimer === 0) f.bleedTickTimer = 0;
+  }
+  if (f.venomTimer > 0) {
+    f.venomTimer = Math.max(0, f.venomTimer - dt);
+    if (state.phase === 'FIGHTING' && f.action !== 'ko') {
+      f.venomTickTimer -= dt;
+      if (f.venomTickTimer <= 0) {
+        f.venomTickTimer += ELEMENTAL_STATUS_DURATIONS.venomTickInterval;
+        if (f.hp > 1) {
+          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.venomTickDamage);
+          spawnFloatingText(
+            state,
+            f.x + (Math.random() - 0.5) * 18,
+            f.y - 166,
+            `-${ELEMENTAL_STATUS_DURATIONS.venomTickDamage}`,
+            '#c084fc',
+            0.72,
+          );
+        }
+      }
+    }
+    if (f.venomTimer === 0) f.venomTickTimer = 0;
+  }
   f.solarFlareFlashTimer = Math.max(0, f.solarFlareFlashTimer - dt);
   f.secondWindFlashTimer = Math.max(0, f.secondWindFlashTimer - dt);
-  f.parryFlashTimer = Math.max(0, f.parryFlashTimer - dt);
   f.critEyeFlashTimer = Math.max(0, f.critEyeFlashTimer - dt);
   f.dynamicCancelSmearTimer = Math.max(0, f.dynamicCancelSmearTimer - dt);
   f.wallJumpCooldown = Math.max(0, f.wallJumpCooldown - dt);
-
-  if (state.phase === 'FIGHTING') {
-    const awayNow = isHoldingAway(f, input);
-    if (awayNow) {
-      if (!f.wasHoldingAway) {
-        f.awayHoldDuration = 0;
-      } else {
-        f.awayHoldDuration += dt;
-      }
-      f.wasHoldingAway = true;
-    } else {
-      f.wasHoldingAway = false;
-      f.awayHoldDuration = 99;
-    }
-  } else {
-    f.wasHoldingAway = false;
-    f.awayHoldDuration = 99;
-  }
 
   const upFreshPress = input.up && !f.wasUpHeld;
   f.wasUpHeld = input.up;
@@ -3925,6 +4316,101 @@ function updateFighter(
     return;
   }
 
+  // Infinite Horizontal Dash (pure footwork, zero invulnerability, zero cooldown)
+  if (f.action === 'dash') {
+    f.actionTime += dt;
+    if (
+      state.phase === 'FIGHTING' &&
+      (input.dodgePressed || f.buffer?.command === 'dodge') &&
+      f.dodgeCooldown <= 0 &&
+      f.grounded
+    ) {
+      f.buffer = null;
+      startDodge(f, resolveDodgeDirection(f, input), resMods.moveSpeedMult);
+      return;
+    }
+    if (state.phase === 'FIGHTING' && f.actionTime >= 0.06) {
+      const cmd = f.buffer?.command;
+      if ((cmd === 'surge' || input.surgePressed) && f.energy >= f.maxEnergy && f.grounded) {
+        f.buffer = null;
+        if (queuedSurges) {
+          f.energy = 0;
+          f.vx = 0;
+          f.facing = opponent.x >= f.x ? 1 : -1;
+          f.comboStep = 1;
+          f.comboLinkTimer = 0;
+          f.comboQueued = false;
+          queuedSurges.push(f.id);
+        } else {
+          startAttack(f, opponent, 'surge');
+        }
+        return;
+      }
+      if ((cmd === 'skill1' || input.skill1Pressed) && f.skillCooldowns[0] <= 0) {
+        f.buffer = null;
+        startSignatureComboSkill(state, f, opponent, 1);
+        return;
+      }
+      if ((cmd === 'skill2' || input.skill2Pressed) && f.skillCooldowns[1] <= 0) {
+        f.buffer = null;
+        startSignatureComboSkill(state, f, opponent, 2);
+        return;
+      }
+      if ((cmd === 'skill3' || input.skill3Pressed) && f.skillCooldowns[2] <= 0) {
+        f.buffer = null;
+        startSignatureComboSkill(state, f, opponent, 3);
+        return;
+      }
+      if ((cmd === 'grapple' || input.grapplePressed) && f.grounded) {
+        f.buffer = null;
+        startGrapple(state, f, opponent, input);
+        return;
+      }
+      if (cmd === 'heavy' || input.heavyPressed) {
+        const bufInput = getEffectiveBufferedInput(f, input);
+        f.buffer = null;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        startAttack(f, opponent, 'heavy', 1, bufInput, state);
+        return;
+      }
+      if (cmd === 'kick' || input.kickPressed) {
+        const bufInput = getEffectiveBufferedInput(f, input);
+        f.buffer = null;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        startAttack(f, opponent, 'kick', 1, bufInput, state);
+        return;
+      }
+      if (cmd === 'light' || input.lightPressed) {
+        const bufInput = getEffectiveBufferedInput(f, input);
+        f.buffer = null;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        startAttack(f, opponent, 'light', 1, bufInput, state);
+        return;
+      }
+      if ((cmd === 'jump' || input.up) && f.grounded) {
+        f.buffer = null;
+        f.vy = jumpVel;
+        f.grounded = false;
+        f.action = 'jump';
+        f.actionTime = 0;
+        return;
+      }
+    }
+    if (f.actionTime > DASH_DURATION * 0.72) {
+      f.vx *= Math.pow(0.03, dt);
+    }
+    applyPhysics(state, f, dt);
+    if (f.actionTime >= f.actionDuration) {
+      f.action = f.grounded ? 'idle' : 'jump';
+      f.actionTime = 0;
+      f.vx = 0;
+      if (f.grounded) {
+        f.facing = opponent.x >= f.x ? 1 : -1;
+      }
+    }
+    return;
+  }
+
   // Shadow-step dodge
   if (f.action === 'dodge') {
     f.actionTime += dt;
@@ -4051,12 +4537,29 @@ function updateFighter(
       f.attackPhase = 'recovery';
     }
 
-    // Fire step hitbox & optional elemental shockwave
+    // Fire step hitbox & optional elemental shockwave / zone
     if (!f.activeSkillStepHit && step.hitAt >= 0 && f.activeSkillStepTime >= step.hitAt) {
       f.activeSkillStepHit = true;
 
       if (step.spawnShockwave) {
         spawnSkillShockwave(state, f, step.spawnShockwave);
+      }
+
+      if (step.spawnMistKind === 'venom_blossom') {
+        state.mistZones.push({
+          id: state.nextEntityId++,
+          ownerId: f.id,
+          x: Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, f.x + f.facing * 24)),
+          y: FLOOR_Y,
+          radius: 92,
+          life: 2.8,
+          maxLife: 2.8,
+          kind: 'venom_blossom',
+          style: 'venom',
+          damagePerTick: 1.5,
+          tickTimer: 0.45,
+        });
+        spawnSparks(state, f.x, FLOOR_Y - 14, '#c084fc', 14, 240, 'ember');
       }
 
       // Camera micro-punch & interactive stage props on final / burst step
@@ -4171,8 +4674,11 @@ function updateFighter(
 
     applyPhysics(state, f, dt);
 
-    // Advance to next choreographed combo step
-    if (f.activeSkillStepTime >= step.duration) {
+    // Advance to next choreographed combo step (plus slight whiff recovery on final missed step)
+    const isFinalSkillStep = f.activeSkillStepIndex === steps.length - 1;
+    const skillWhiffPause =
+      isFinalSkillStep && !f.lastMoveHitConnected ? 0.06 : 0;
+    if (f.activeSkillStepTime >= step.duration + skillWhiffPause) {
       const nextIdx = f.activeSkillStepIndex + 1;
       if (nextIdx < steps.length) {
         f.activeSkillStepIndex = nextIdx;
@@ -4373,7 +4879,13 @@ function updateFighter(
           y2: pose.weaponTip.y,
           alpha: 1,
         });
-        if (f.style === 'wind' || f.style === 'ice') {
+        if (
+          f.style === 'wind' ||
+          f.style === 'ice' ||
+          f.style === 'metal' ||
+          f.style === 'magma' ||
+          f.style === 'venom'
+        ) {
           f.offhandTrail.push({
             x1: pose.backWeaponBase.x,
             y1: pose.backWeaponBase.y,
@@ -4445,17 +4957,21 @@ function updateFighter(
       }
     }
 
-    // Allow shadow-step dodge cancel out of light attack recovery
+    // Allow shadow-step dodge or dash cancel out of light attack recovery
     if (
       state.phase === 'FIGHTING' &&
-      input.dodgeDir !== 0 &&
-      f.dodgeCooldown <= 0 &&
       f.grounded &&
       f.action === 'attack_light' &&
       f.attackPhase === 'recovery'
     ) {
-      startDodge(f, input.dodgeDir, resMods.moveSpeedMult);
-      return;
+      if (input.dodgePressed && f.dodgeCooldown <= 0) {
+        startDodge(f, resolveDodgeDirection(f, input), resMods.moveSpeedMult);
+        return;
+      }
+      if (input.dashDir !== 0) {
+        startDash(state, f, input.dashDir, resMods.moveSpeedMult);
+        return;
+      }
     }
 
     // Wind Heavy forward lunge sustain during active frames
@@ -4847,6 +5363,234 @@ function updateFighter(
       }
     }
 
+    // Wood Surge: Wrath of the Ancient Grove — traveling erupting thorn root wave
+    if (
+      f.action === 'surge' &&
+      f.style === 'wood' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.shakeTimer = 0.26;
+      state.shakeIntensity = 10;
+      const spawnX = f.x + f.facing * 48;
+      state.shockwaves.push({
+        id: state.nextEntityId++,
+        kind: 'thorn_root',
+        ownerId: f.id,
+        style: 'wood',
+        originX: spawnX,
+        x: spawnX,
+        y: FLOOR_Y,
+        vx: f.facing * 560,
+        width: 120,
+        height: 185,
+        damage: spec.surge.damage,
+        knockback: spec.surge.knockback,
+        stunDuration: 0.45,
+        life: 0.85,
+        maxLife: 0.85,
+        hasHit: false,
+        hitsRemaining: 1,
+        hitCooldown: 0,
+      });
+      state.particles.push({
+        x: spawnX,
+        y: FLOOR_Y - 8,
+        vx: 0,
+        vy: 0,
+        size: 36,
+        color: '#4ade80',
+        alpha: 0.94,
+        life: 0.3,
+        maxLife: 0.3,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, spawnX, FLOOR_Y - 26, '#22c55e', 22, 420, 'ember');
+    }
+
+    // Metal Surge: Thousand-Fold Blade Storm — 3 rapid cross-slashes + traveling blade wave
+    if (f.action === 'surge' && f.style === 'metal' && f.attackPhase === 'active') {
+      const activeT = Math.max(0, Math.min(1, (f.actionTime - windup) / active));
+      const beat = activeT >= 0.68 ? 2 : activeT >= 0.34 ? 1 : 0;
+      if (beat > f.activeSkillStepIndex) {
+        f.activeSkillStepIndex = beat;
+        f.hasHitCurrentAttack = false;
+        state.afterimages.push({
+          x: f.x,
+          y: f.y,
+          facing: f.facing,
+          style: 'metal',
+          action: 'surge',
+          actionTime: f.actionTime,
+          comboStep: 1,
+          alpha: 0.88,
+        });
+        const side: 1 | -1 =
+          beat === 1 ? (f.facing === 1 ? -1 : 1) : f.facing;
+        f.x = Math.max(
+          STAGE_LEFT + 38,
+          Math.min(STAGE_RIGHT - 38, opponent.x - side * 56),
+        );
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        sound.playSwing('metal', true, 3);
+        spawnSparks(state, f.x, f.y - 84, '#e2e8f0', 10, 320, 'spark');
+      } else if (beat === 0 && !f.surgeTriggeredSpawn) {
+        f.x += f.facing * Math.min(260, Math.abs(opponent.x - f.x) * 0.45) * dt * 6;
+      }
+      if (beat === 2 && !f.surgeTriggeredSpawn) {
+        f.surgeTriggeredSpawn = true;
+        state.shakeTimer = 0.24;
+        state.shakeIntensity = 9;
+        const originX = f.x + f.facing * 52;
+        state.shockwaves.push({
+          id: state.nextEntityId++,
+          kind: 'blade_slash',
+          ownerId: f.id,
+          style: 'metal',
+          originX,
+          x: originX,
+          y: FLOOR_Y - 90,
+          vx: f.facing * 780,
+          width: 112,
+          height: 98,
+          damage: 7,
+          knockback: spec.surge.knockback,
+          stunDuration: 0.26,
+          life: 0.5,
+          maxLife: 0.5,
+          hasHit: false,
+          hitsRemaining: 1,
+          hitCooldown: 0,
+        });
+      }
+    }
+
+    // Magma Surge: Cataclysmic Magma Fissure — towering magma geyser + molten patch
+    if (
+      f.action === 'surge' &&
+      f.style === 'magma' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.shakeTimer = 0.32;
+      state.shakeIntensity = 13;
+      const geyserX = Math.max(
+        STAGE_LEFT + 68,
+        Math.min(
+          STAGE_RIGHT - 68,
+          Math.abs(opponent.x - f.x) < 420 ? opponent.x : f.x + f.facing * 185,
+        ),
+      );
+      state.shockwaves.push({
+        id: state.nextEntityId++,
+        kind: 'magma_geyser',
+        ownerId: f.id,
+        style: 'magma',
+        originX: geyserX,
+        x: geyserX,
+        y: FLOOR_Y,
+        vx: 0,
+        width: 132,
+        height: 340,
+        damage: spec.surge.damage,
+        knockback: spec.surge.knockback,
+        stunDuration: 0.45,
+        life: 0.65,
+        maxLife: 0.65,
+        hasHit: false,
+        hitsRemaining: 1,
+        hitCooldown: 0,
+      });
+      state.mistZones.push({
+        id: state.nextEntityId++,
+        ownerId: f.id,
+        x: geyserX,
+        y: FLOOR_Y,
+        radius: 82,
+        life: 3.0,
+        maxLife: 3.0,
+        kind: 'molten_patch',
+        style: 'magma',
+        damagePerTick: 2,
+        tickTimer: 0.45,
+      });
+      state.particles.push({
+        x: geyserX,
+        y: FLOOR_Y - 12,
+        vx: 0,
+        vy: 0,
+        size: 46,
+        color: '#fb923c',
+        alpha: 0.96,
+        life: 0.34,
+        maxLife: 0.34,
+        gravity: 0,
+        kind: 'ring',
+      });
+      spawnSparks(state, geyserX, FLOOR_Y - 40, '#ef4444', 24, 520, 'ember');
+      spawnSparks(state, geyserX, FLOOR_Y - 24, '#f97316', 14, 420, 'rock');
+    }
+
+    // Venom Surge: Eclipse Viper Dance — 4 rapid alternating cross-up slashes + venom wave
+    if (f.action === 'surge' && f.style === 'venom' && f.attackPhase === 'active') {
+      const activeT = Math.max(0, Math.min(1, (f.actionTime - windup) / active));
+      const beat =
+        activeT >= 0.75 ? 3 : activeT >= 0.5 ? 2 : activeT >= 0.25 ? 1 : 0;
+      if (beat > f.activeSkillStepIndex) {
+        f.activeSkillStepIndex = beat;
+        f.hasHitCurrentAttack = false;
+        state.afterimages.push({
+          x: f.x,
+          y: f.y,
+          facing: f.facing,
+          style: 'venom',
+          action: 'surge',
+          actionTime: f.actionTime,
+          comboStep: 1,
+          alpha: 0.88,
+        });
+        const side: 1 | -1 = beat % 2 === 1 ? 1 : -1;
+        f.x = Math.max(
+          STAGE_LEFT + 36,
+          Math.min(STAGE_RIGHT - 36, opponent.x + side * 64),
+        );
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        sound.playSwing('venom', beat === 3, 3);
+        spawnSparks(state, f.x, f.y - 88, '#a855f7', 9, 290, 'ember');
+      } else if (beat === 0 && !f.surgeTriggeredSpawn) {
+        f.x += f.facing * Math.min(280, Math.abs(opponent.x - f.x) * 0.5) * dt * 6;
+      }
+      if (beat === 3 && !f.surgeTriggeredSpawn) {
+        f.surgeTriggeredSpawn = true;
+        state.shakeTimer = 0.22;
+        state.shakeIntensity = 8;
+        const originX = f.x + f.facing * 48;
+        state.shockwaves.push({
+          id: state.nextEntityId++,
+          kind: 'venom_wave',
+          ownerId: f.id,
+          style: 'venom',
+          originX,
+          x: originX,
+          y: FLOOR_Y - 94,
+          vx: f.facing * 700,
+          width: 96,
+          height: 82,
+          damage: 6,
+          knockback: spec.surge.knockback,
+          stunDuration: 0.24,
+          life: 0.52,
+          maxLife: 0.52,
+          hasHit: false,
+          hitsRemaining: 1,
+          hitCooldown: 0,
+        });
+      }
+    }
+
     if (
       f.grounded &&
       f.action !== 'surge' &&
@@ -4867,7 +5611,12 @@ function updateFighter(
       applyPhysics(state, f, dt);
     }
 
-    if (f.actionTime >= f.actionDuration) {
+    const whiffExtra =
+      !f.lastMoveHitConnected &&
+      (f.action === 'attack_heavy' || isKickAction(f.action))
+        ? 0.06
+        : 0;
+    if (f.actionTime >= f.actionDuration + whiffExtra) {
       const wasChainable =
         f.action === 'attack_light' && f.attackVariant === 'neutral';
       const finishedStep = f.comboStep;
@@ -4892,21 +5641,38 @@ function updateFighter(
     f.facing = opponent.x >= f.x ? 1 : -1;
   }
 
-  // Check Shadow-Step Dodge trigger
+  // Check standalone Shadow-Step Dodge trigger (with 2.5s cooldown & i-frames)
   if (
     state.phase === 'FIGHTING' &&
-    input.dodgeDir !== 0 &&
+    (input.dodgePressed || f.buffer?.command === 'dodge') &&
     f.dodgeCooldown <= 0 &&
     f.grounded &&
     isActionable(f)
   ) {
-    startDodge(f, input.dodgeDir, resMods.moveSpeedMult);
+    f.buffer = null;
+    startDodge(f, resolveDodgeDirection(f, input), resMods.moveSpeedMult);
+    return;
+  }
+
+  // Check Infinite Horizontal Dash trigger (double-tap Left/Right, zero cooldown, zero i-frames)
+  if (
+    state.phase === 'FIGHTING' &&
+    input.dashDir !== 0 &&
+    f.grounded &&
+    isActionable(f)
+  ) {
+    startDash(state, f, input.dashDir, resMods.moveSpeedMult);
     return;
   }
 
   // Check buffered commands during FIGHTING
   if (state.phase === 'FIGHTING' && f.buffer && isActionable(f)) {
     const cmd = f.buffer.command;
+    if (cmd === 'dodge' && f.dodgeCooldown <= 0 && f.grounded) {
+      f.buffer = null;
+      startDodge(f, resolveDodgeDirection(f, input), resMods.moveSpeedMult);
+      return;
+    }
     if (cmd === 'surge' && f.energy >= f.maxEnergy && f.grounded) {
       f.buffer = null;
       if (queuedSurges) {
@@ -4972,17 +5738,35 @@ function updateFighter(
       f.grounded = false;
       f.action = 'jump';
       f.actionTime = 0;
+      triggerEntangleThornRecoil(state, f);
     }
   }
 
-  // Standard locomotion & stance during FIGHTING
+  // Standard locomotion & Auto-Guard stance during FIGHTING
   if (state.phase === 'FIGHTING') {
     const away = isHoldingAway(f, input);
+    const holdingForward =
+      (f.facing === 1 && input.right && !input.left) ||
+      (f.facing === -1 && input.left && !input.right);
     const opponentThreatening =
       (opponent.action === 'attack_light' ||
         opponent.action === 'attack_heavy' ||
-        opponent.action === 'surge') &&
-      Math.abs(opponent.x - f.x) < 260;
+        opponent.action === 'attack_throw' ||
+        opponent.action === 'surge' ||
+        opponent.action === 'skill' ||
+        isKickAction(opponent.action)) &&
+      Math.abs(opponent.x - f.x) < 275;
+    const incomingProjThreat = state.shockwaves.some(
+      (sw) =>
+        sw.ownerId !== f.id &&
+        Math.abs(sw.x - f.x) < 240 &&
+        (sw.vx === 0 || Math.sign(sw.vx) === Math.sign(f.x - sw.x)),
+    );
+
+    const isNonSparringDummy =
+      state.mode === 'training' &&
+      f.isAI &&
+      state.training.dummyBehavior !== 'sparring';
 
     const dummyHoldingGuard =
       state.mode === 'training' &&
@@ -4990,6 +5774,8 @@ function updateFighter(
       (state.training.dummyBehavior === 'block_always' ||
         (state.training.dummyBehavior === 'block_after_first' &&
           state.ai.dummyBlockHoldTimer > 0));
+
+    const autoGuardReady = !isNonSparringDummy && !holdingForward;
 
     if (f.grounded) {
       if (input.up) {
@@ -4999,10 +5785,14 @@ function updateFighter(
         f.grounded = false;
         f.action = 'jump';
         f.actionTime = 0;
+        triggerEntangleThornRecoil(state, f);
       } else if (input.down) {
         f.vx = 0;
         f.action = 'crouch';
-      } else if (away && (opponentThreatening || dummyHoldingGuard)) {
+      } else if (
+        dummyHoldingGuard ||
+        (autoGuardReady && (opponentThreatening || incomingProjThreat))
+      ) {
         f.vx = 0;
         f.action = 'block';
       } else if (input.left && !input.right) {
@@ -5021,6 +5811,7 @@ function updateFighter(
         f.vy = jumpVel * 0.88;
         f.action = 'jump';
         f.actionTime = 0;
+        triggerEntangleThornRecoil(state, f);
         spawnSparks(state, f.x, f.y - 30, '#e2e8f0', 6, 220, 'dust');
       }
       const airSpeedRatio = f.perks.includes('acrobat') ? 0.96 : 0.85;
@@ -5194,8 +5985,8 @@ function resolvePushboxes(p1: Fighter, p2: Fighter) {
     p2.action === 'knockdown' ||
     p1.action === 'wakeup_roll' ||
     p2.action === 'wakeup_roll' ||
-    (p1.action === 'surge' && p1.style === 'fire' && p1.attackPhase === 'active') ||
-    (p2.action === 'surge' && p2.style === 'fire' && p2.attackPhase === 'active') ||
+    (p1.action === 'surge' && (p1.style === 'fire' || p1.style === 'metal' || p1.style === 'venom') && p1.attackPhase === 'active') ||
+    (p2.action === 'surge' && (p2.style === 'fire' || p2.style === 'metal' || p2.style === 'venom') && p2.attackPhase === 'active') ||
     p1.action === 'attack_grapple' ||
     p2.action === 'attack_grapple' ||
     p1.action === 'thrown' ||
@@ -5287,7 +6078,9 @@ function addEnergyWithEnchantment(
   extraMult = 1,
 ) {
   const mult = (f.enchantment === 'overcharge' ? 1.3 : 1) * extraMult;
-  const gain = Math.round(baseAmount * mult);
+  const scaled = baseAmount * 0.6 * mult;
+  const gain =
+    baseAmount > 0 ? Math.max(1, Math.round(scaled)) : Math.round(scaled);
   f.energy = Math.min(f.maxEnergy, f.energy + gain);
 }
 
@@ -5558,9 +6351,49 @@ function applyDamageHit(
   }
 
   const holdingAway = isHoldingAway(defender, defenderInput);
-  const guardingHighOrLow = isLowSweep
-    ? holdingAway && defenderInput.down
-    : defender.action === 'block' || holdingAway;
+  const holdingForward =
+    (defender.facing === 1 && defenderInput.right && !defenderInput.left) ||
+    (defender.facing === -1 && defenderInput.left && !defenderInput.right);
+  const activeSkillSteps = attacker.action === 'skill' ? getActiveSkillSteps(attacker) : null;
+  const currentSkillStep = activeSkillSteps?.[attacker.activeSkillStepIndex];
+  const isOverheadOrHeavy =
+    !isProjectile &&
+    !isCounterSlash &&
+    !isLowSweep &&
+    ((attacker.action === 'attack_heavy' && attacker.attackVariant !== 'down') ||
+      attacker.action === 'kick_jump' ||
+      attacker.action === 'kick_wall_jump' ||
+      (attacker.action === 'attack_light' && attacker.attackVariant === 'air') ||
+      Boolean(currentSkillStep?.isOverhead));
+
+  const isNonSparringDummy =
+    state.mode === 'training' &&
+    defender.isAI &&
+    state.training.dummyBehavior !== 'sparring';
+  const defenderIsCrouching =
+    defender.action === 'crouch' || defenderInput.down;
+  const defenderStandingAutoGuard =
+    defender.action === 'block' ||
+    defender.action === 'idle' ||
+    (defender.action === 'walk' && holdingAway && !holdingForward);
+
+  let guardingHighOrLow = false;
+  if (isNonSparringDummy) {
+    const behavior = state.training.dummyBehavior;
+    if (behavior === 'block_always') {
+      guardingHighOrLow = true;
+    } else if (behavior === 'block_after_first') {
+      guardingHighOrLow = state.ai.dummyBlockHoldTimer > 0;
+    } else if (behavior === 'crouch') {
+      guardingHighOrLow = isLowSweep;
+    } else {
+      guardingHighOrLow = false;
+    }
+  } else if (defenderIsCrouching) {
+    guardingHighOrLow = !isOverheadOrHeavy;
+  } else if (defenderStandingAutoGuard) {
+    guardingHighOrLow = !isLowSweep;
+  }
 
   const canBlock =
     !isSurge &&
@@ -5610,64 +6443,22 @@ function applyDamageHit(
       }
     }
 
-    const isPerfectParry =
-      defender.perks.includes('shockwave_guard') &&
-      defender.awayHoldDuration <= PERFECT_PARRY_WINDOW;
-
-    if (isPerfectParry) {
-      defender.action = 'block';
-      defender.blockFlashTimer = 0.24;
-      defender.parryFlashTimer = 0.28;
-      defender.vx = 0;
-      defender.comboStep = 1;
-      defender.comboLinkTimer = 0;
-      addEnergyWithEnchantment(defender, 6);
-
-      if (!isProjectile) {
-        attacker.clashPushTimer = 0.16;
-        attacker.clashPushVx = -knockDir * 330;
-        attacker.vx = -knockDir * 330;
-      }
-
-      state.hitStopTimer = 0.065;
-      sound.playPerfectParry();
-      state.particles.push({
-        x: impactX,
-        y: impactY,
-        vx: 0,
-        vy: 0,
-        size: 38,
-        color: '#ffffff',
-        alpha: 1,
-        life: 0.26,
-        maxLife: 0.26,
-        gravity: 0,
-        kind: 'ring',
-      });
-      spawnSparks(state, impactX, impactY, '#ffffff', 18, 480, 'spark');
-      spawnFloatingText(
-        state,
-        defender.x,
-        defender.y - 182,
-        'PARRY!',
-        '#ffffff',
-        1.15,
-      );
-      return;
-    }
-
     const attackerRes = getFighterResonanceMods(state, attacker.id);
     const defenderRes = getFighterResonanceMods(state, defender.id);
     const crackedPoiseMult =
       defender.crackedGuardTimer > 0
         ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedPoiseReduction
         : 1;
-    const chip = isProjectile
+    const rawChip = isProjectile
       ? 0
       : Math.max(
           1,
           Math.round(damage * 0.2 * defenderRes.chipDamageMult * crackedPoiseMult),
         );
+    const hasShockwaveGuard = defender.perks.includes('shockwave_guard');
+    const chip = hasShockwaveGuard
+      ? Math.max(0, Math.round(rawChip * 0.5))
+      : rawChip;
     defender.hp = Math.max(0, defender.hp - chip);
     if (defender.id === 'p1' && chip > 0) {
       state.bountyTracker.p1TookGuardChipThisRound = true;
@@ -5684,7 +6475,7 @@ function applyDamageHit(
       defender.stunTimer = Math.max(defender.stunTimer, 0.55);
       defender.attackPhase = 'none';
       defender.vx = knockDir * knockback * 0.62;
-      state.hitStopTimer = 0.06;
+      state.hitStopTimer = 0.068;
       sound.playGlacialShatter();
       state.particles.push({
         x: impactX,
@@ -5709,18 +6500,22 @@ function applyDamageHit(
         1.08,
       );
     } else {
-      defender.action = 'block';
+      defender.action = defenderIsCrouching ? 'crouch' : 'block';
       defender.blockFlashTimer = 0.16;
       defender.vx =
         knockDir * knockback * (isProjectile ? 0.26 : 0.38 * crackedPoiseMult);
-      state.hitStopTimer = 0.032;
+      if (hasShockwaveGuard && !isProjectile) {
+        attacker.clashPushTimer = 0.12;
+        attacker.clashPushVx = -knockDir * 170;
+      }
+      state.hitStopTimer = 0.044;
       sound.playBlock();
       spawnSparks(state, impactX, impactY, '#fde68a', 10, 290, 'spark');
       spawnFloatingText(
         state,
         defender.x,
         defender.y - 168,
-        isProjectile ? 'BLOCKED' : `-${chip} GUARD`,
+        isProjectile ? 'BLOCKED' : chip > 0 ? `-${chip} GUARD` : 'GUARDED',
         '#fde68a',
         0.78,
       );
@@ -5816,10 +6611,12 @@ function applyDamageHit(
           ? CRIT_CHANCE_HEAVY
           : CRIT_CHANCE_LIGHT;
       const windupBonus = wasInWindup ? CRIT_WINDUP_BONUS : 0;
+      const bleedCritBonus =
+        defender.bleedTimer > 0 ? ELEMENTAL_STATUS_DURATIONS.bleedCritBonus : 0;
       const critChance =
         state.mode === 'training' && state.training.forceCritDisarm
           ? 1
-          : Math.min(1, baseCrit + windupBonus);
+          : Math.min(1, baseCrit + windupBonus + bleedCritBonus);
       isCrit = Math.random() < critChance;
     }
 
@@ -5888,6 +6685,10 @@ function applyDamageHit(
       attacker.dazzleTimer > 0
         ? 1 - ELEMENTAL_STATUS_DURATIONS.dazzleDamagePenalty
         : 1;
+    const meltdownVulnMult =
+      defender.meltdownTimer > 0
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.meltdownDamageVuln
+        : 1;
 
     const finalDamage = Math.max(
       1,
@@ -5901,6 +6702,7 @@ function applyDamageHit(
           stoneArmorMult *
           crackedDmgMult *
           dazzleOutMult *
+          meltdownVulnMult *
           comboScale *
           attackerRes.damageMult *
           raidOutMult *
@@ -6599,20 +7401,20 @@ function applyDamageHit(
       isComboFinisher ||
       (isSurge && !isMultiHitTick);
     const baseHitStop = triggeredDisarm
-      ? 0.125
+      ? 0.135
       : isCrit
         ? isHeavy || isComboFinisher
-          ? 0.11
-          : 0.085
+          ? 0.12
+          : 0.095
         : isMultiHitTick
-          ? 0.02
+          ? 0.022
           : isSurge
-            ? 0.085
+            ? 0.095
             : isHeavy || triggersSweepKnockdown || (isComboFinisher && attacker.action === 'skill')
-              ? 0.068
-              : 0.036;
+              ? 0.08
+              : 0.045;
     state.hitStopTimer = isCounterHit
-      ? Math.min(0.15, baseHitStop + 0.026)
+      ? Math.min(0.16, baseHitStop + 0.026)
       : baseHitStop;
     if (isHeavy || isCrit || triggeredDisarm || isCounterHit || triggersSweepKnockdown) {
       state.shakeTimer = Math.max(
@@ -6965,6 +7767,42 @@ function checkCombatHits(
         0,
         true,
       );
+    } else if (attacker.action === 'surge' && attacker.style === 'metal') {
+      const isFinalSlash = attacker.activeSkillStepIndex >= 2;
+      applyDamageHit(
+        state,
+        attacker,
+        defender,
+        defInput,
+        9,
+        isFinalSlash ? spec.surge.knockback : 45,
+        isFinalSlash ? spec.surge.hitstun : 0.24,
+        0,
+        0,
+        true,
+        0,
+        undefined,
+        undefined,
+        !isFinalSlash,
+      );
+    } else if (attacker.action === 'surge' && attacker.style === 'venom') {
+      const isFinalSlash = attacker.activeSkillStepIndex >= 3;
+      applyDamageHit(
+        state,
+        attacker,
+        defender,
+        defInput,
+        7,
+        isFinalSlash ? spec.surge.knockback : 35,
+        isFinalSlash ? spec.surge.hitstun : 0.22,
+        0,
+        0,
+        true,
+        0,
+        undefined,
+        undefined,
+        !isFinalSlash,
+      );
     }
   }
 
@@ -7227,6 +8065,144 @@ function checkCombatHits(
         target.y - 90,
         !isFinalHit,
       );
+    } else if (sw.kind === 'thorn_leaf') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.1);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        sw.stunDuration,
+        3,
+        1,
+        false,
+        0,
+        sw.x,
+        sw.y,
+        false,
+        false,
+        false,
+        true,
+      );
+    } else if (sw.kind === 'thorn_root') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.16);
+      target.grounded = false;
+      target.y = Math.min(target.y, FLOOR_Y - 12);
+      target.vy = -520;
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        0.54,
+        0,
+        0,
+        true,
+        0,
+        sw.x,
+        FLOOR_Y - 76,
+      );
+    } else if (sw.kind === 'blade_slash') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.12);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        sw.stunDuration,
+        2,
+        1,
+        sw.damage >= 7,
+        0,
+        sw.x,
+        sw.y,
+        false,
+        false,
+        false,
+        true,
+      );
+    } else if (sw.kind === 'cinder_axe') {
+      sw.hasHit = true;
+      if (!sw.boomerangReturned) {
+        sw.boomerangReturned = true;
+        sw.vx = -sw.vx;
+        sw.hasHit = false;
+        sw.hitsRemaining = 1;
+        sw.hitCooldown = 0.22;
+      } else {
+        sw.life = Math.min(sw.life, 0.08);
+      }
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        sw.stunDuration,
+        3,
+        1,
+        false,
+        0,
+        sw.x,
+        sw.y,
+        false,
+        false,
+        false,
+        true,
+      );
+    } else if (sw.kind === 'magma_geyser') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.22);
+      target.grounded = false;
+      target.y = Math.min(target.y, FLOOR_Y - 14);
+      target.vy = -440;
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        0.56,
+        0,
+        0,
+        true,
+        0,
+        sw.x,
+        FLOOR_Y - 120,
+      );
+    } else if (sw.kind === 'venom_wave') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.12);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        sw.stunDuration,
+        2,
+        1,
+        sw.damage >= 6,
+        0,
+        sw.x,
+        sw.y,
+        false,
+        false,
+        false,
+        true,
+      );
     }
   }
 }
@@ -7371,7 +8347,8 @@ export function stepGame(
       skill1Pressed: false,
       skill2Pressed: false,
       skill3Pressed: false,
-      dodgeDir: 0,
+      dashDir: 0,
+      dodgePressed: false,
     };
     const isReplayClash = replayOptions?.isReplay === true;
     const p1ClashIn = isReplayClash
@@ -7771,6 +8748,18 @@ export function stepGame(
     sw.life -= dt;
     sw.hitCooldown = Math.max(0, sw.hitCooldown - dt);
     sw.x += sw.vx * dt;
+    if (
+      sw.boomerang &&
+      !sw.boomerangReturned &&
+      Math.abs(sw.x - sw.originX) >= (sw.maxRange ?? 380)
+    ) {
+      sw.boomerangReturned = true;
+      sw.vx = -sw.vx;
+      sw.hasHit = false;
+      sw.hitsRemaining = 1;
+      sw.hitCooldown = 0;
+      spawnSparks(state, sw.x, sw.y, '#fb923c', 6, 200, 'ember');
+    }
     if (sw.kind === 'seismic' && Math.random() < 0.65) {
       spawnSparks(state, sw.x, FLOOR_Y - 6, '#f59e0b', 1, 200, 'rock');
     } else if (sw.kind === 'tidal_whip' && Math.random() < 0.75) {
@@ -7817,6 +8806,18 @@ export function stepGame(
         260,
         'ember',
       );
+    } else if (sw.kind === 'thorn_leaf' && Math.random() < 0.7) {
+      spawnSparks(state, sw.x, sw.y, '#4ade80', 1, 140, 'ember');
+    } else if (sw.kind === 'thorn_root' && Math.random() < 0.82) {
+      spawnSparks(state, sw.x + (Math.random() - 0.5) * 48, FLOOR_Y - 16 - Math.random() * 110, '#22c55e', 1, 210, 'ember');
+    } else if (sw.kind === 'blade_slash' && Math.random() < 0.75) {
+      spawnSparks(state, sw.x, sw.y, '#e2e8f0', 1, 180, 'spark');
+    } else if (sw.kind === 'cinder_axe' && Math.random() < 0.75) {
+      spawnSparks(state, sw.x, sw.y, '#fb923c', 1, 160, 'ember');
+    } else if (sw.kind === 'magma_geyser' && Math.random() < 0.9) {
+      spawnSparks(state, sw.x + (Math.random() - 0.5) * 58, FLOOR_Y - Math.random() * 240, '#ef4444', 2, 300, 'ember');
+    } else if (sw.kind === 'venom_wave' && Math.random() < 0.75) {
+      spawnSparks(state, sw.x, sw.y, '#a855f7', 1, 150, 'ember');
     } else if (sw.kind === 'throw_projectile' && Math.random() < 0.55) {
       const pStyle = sw.projectileStyle ?? sw.style;
       const tSpec = THROW_SPECS[pStyle];
@@ -7841,10 +8842,10 @@ export function stepGame(
     (sw) =>
       sw.life > 0 &&
       (sw.kind === 'solar_beam' ||
-        (sw.x > STAGE_LEFT - 100 && sw.x < STAGE_RIGHT + 100)),
+        (sw.x > STAGE_LEFT - 140 && sw.x < STAGE_RIGHT + 140)),
   );
 
-  // Update Kaito Tidal Blink lingering mist clouds
+  // Update Tidal Blink mist, Venom Blossom spores, and Magma Meltdown patches
   state.mistZones.forEach((mz) => {
     mz.life -= dt;
     if (state.phase === 'FIGHTING') {
@@ -7854,7 +8855,26 @@ export function stepGame(
         Math.abs(target.x - mz.x) <= mz.radius &&
         target.y >= FLOOR_Y - 120
       ) {
-        target.mistSlowTimer = Math.max(target.mistSlowTimer, 0.35);
+        if (mz.kind !== 'molten_patch') {
+          target.mistSlowTimer = Math.max(target.mistSlowTimer, 0.35);
+        }
+        if (mz.damagePerTick && mz.tickTimer !== undefined) {
+          mz.tickTimer -= dt;
+          if (mz.tickTimer <= 0) {
+            mz.tickTimer += 0.45;
+            if (target.hp > 1) {
+              target.hp = Math.max(1, target.hp - mz.damagePerTick);
+              spawnFloatingText(
+                state,
+                target.x + (Math.random() - 0.5) * 18,
+                target.y - 164,
+                `-${mz.damagePerTick}`,
+                mz.kind === 'molten_patch' ? '#fb923c' : '#c084fc',
+                0.72,
+              );
+            }
+          }
+        }
       }
     }
   });
@@ -8209,7 +9229,8 @@ export function stepGame(
     skill1Pressed: false,
     skill2Pressed: false,
     skill3Pressed: false,
-    dodgeDir: 0,
+    dashDir: 0,
+    dodgePressed: false,
   };
 
   const isReplay = replayOptions?.isReplay === true;
@@ -8400,6 +9421,7 @@ export function stepGame(
         (state.p1.skillCooldowns[0] > 0 ||
           state.p1.skillCooldowns[1] > 0 ||
           state.p1.skillCooldowns[2] > 0 ||
+          state.p1.dodgeCooldown > 0 ||
           state.p1.energy < state.p1.maxEnergy);
       if (
         state.p1.hp < state.p1.maxHp ||
@@ -8432,6 +9454,8 @@ export function stepGame(
               state.p2.energy = state.p2.maxEnergy;
               state.p1.skillCooldowns = [0, 0, 0];
               state.p2.skillCooldowns = [0, 0, 0];
+              state.p1.dodgeCooldown = 0;
+              state.p2.dodgeCooldown = 0;
             }
           }
         } else if (autoRefillOn) {
@@ -8595,6 +9619,10 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       shockTimer: state.p1.shockTimer,
       dazzleTimer: state.p1.dazzleTimer,
       voidSiphonTimer: state.p1.voidSiphonTimer,
+      entangleTimer: state.p1.entangleTimer,
+      bleedTimer: state.p1.bleedTimer,
+      meltdownTimer: state.p1.meltdownTimer,
+      venomTimer: state.p1.venomTimer,
       secondWindUsed: state.p1.secondWindUsed,
     },
     p2: {
@@ -8634,6 +9662,10 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       shockTimer: state.p2.shockTimer,
       dazzleTimer: state.p2.dazzleTimer,
       voidSiphonTimer: state.p2.voidSiphonTimer,
+      entangleTimer: state.p2.entangleTimer,
+      bleedTimer: state.p2.bleedTimer,
+      meltdownTimer: state.p2.meltdownTimer,
+      venomTimer: state.p2.venomTimer,
       secondWindUsed: state.p2.secondWindUsed,
     },
   };

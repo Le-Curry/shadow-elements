@@ -166,6 +166,34 @@ const ELEMENT_COMBO_THEMES: Record<
     chipClass: 'border-fuchsia-400/40 bg-purple-950/55 text-fuchsia-100',
     fighterTint: 'text-fuchsia-200/80',
   },
+  wood: {
+    border: 'border-green-400/60',
+    glow: '0 8px 28px rgba(34, 197, 94, 0.28)',
+    barClass: 'bg-gradient-to-r from-emerald-600 via-green-400 to-lime-200',
+    chipClass: 'border-green-400/40 bg-green-950/55 text-green-100',
+    fighterTint: 'text-green-200/80',
+  },
+  metal: {
+    border: 'border-slate-300/60',
+    glow: '0 8px 28px rgba(203, 213, 225, 0.28)',
+    barClass: 'bg-gradient-to-r from-slate-500 via-slate-200 to-rose-400',
+    chipClass: 'border-slate-300/40 bg-slate-900/65 text-slate-100',
+    fighterTint: 'text-slate-200/80',
+  },
+  magma: {
+    border: 'border-red-400/60',
+    glow: '0 8px 28px rgba(239, 68, 68, 0.32)',
+    barClass: 'bg-gradient-to-r from-red-600 via-orange-400 to-yellow-200',
+    chipClass: 'border-red-400/40 bg-red-950/55 text-red-100',
+    fighterTint: 'text-orange-200/80',
+  },
+  venom: {
+    border: 'border-purple-400/60',
+    glow: '0 8px 28px rgba(168, 85, 247, 0.32)',
+    barClass: 'bg-gradient-to-r from-purple-600 via-fuchsia-400 to-lime-300',
+    chipClass: 'border-purple-400/40 bg-purple-950/55 text-purple-100',
+    fighterTint: 'text-purple-200/80',
+  },
 };
 
 const COMBO_RANK_STYLES: Record<
@@ -534,6 +562,14 @@ function getHpGradient(style: ElementStyle, dir: 'left' | 'right'): string {
       return `${d} from-amber-600 via-yellow-400 to-yellow-100`;
     case 'void':
       return `${d} from-purple-900 via-fuchsia-600 to-fuchsia-300`;
+    case 'wood':
+      return `${d} from-emerald-800 via-green-500 to-lime-300`;
+    case 'metal':
+      return `${d} from-slate-700 via-slate-300 to-rose-400`;
+    case 'magma':
+      return `${d} from-red-800 via-orange-500 to-yellow-300`;
+    case 'venom':
+      return `${d} from-purple-900 via-purple-500 to-lime-300`;
   }
 }
 
@@ -561,6 +597,14 @@ function getEnergyGradient(
         return `${d} from-yellow-200 via-white to-amber-300`;
       case 'void':
         return `${d} from-fuchsia-300 via-white to-purple-300`;
+      case 'wood':
+        return `${d} from-green-300 via-lime-100 to-green-400`;
+      case 'metal':
+        return `${d} from-slate-200 via-white to-rose-300`;
+      case 'magma':
+        return `${d} from-orange-300 via-yellow-100 to-red-400`;
+      case 'venom':
+        return `${d} from-purple-300 via-lime-100 to-purple-400`;
     }
   }
   switch (style) {
@@ -580,6 +624,14 @@ function getEnergyGradient(
       return `${d} from-amber-600 to-yellow-300`;
     case 'void':
       return `${d} from-purple-800 to-fuchsia-400`;
+    case 'wood':
+      return `${d} from-green-700 to-lime-300`;
+    case 'metal':
+      return `${d} from-slate-600 to-rose-300`;
+    case 'magma':
+      return `${d} from-red-700 to-orange-400`;
+    case 'venom':
+      return `${d} from-purple-800 to-lime-300`;
   }
 }
 

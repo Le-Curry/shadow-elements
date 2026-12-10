@@ -10,6 +10,7 @@ export type GamepadActionId =
   | 'skill2'
   | 'skill3'
   | 'surge'
+  | 'dodge'
   | 'tag'
   | 'pause';
 
@@ -27,6 +28,7 @@ export const DEFAULT_GAMEPAD_MAP: GamepadButtonMap = {
   skill2: 5, // RB / R1
   skill3: 6, // LT / L2
   surge: 7, // RT / R2
+  dodge: 11, // R3 (or rebindable to RB / R1)
   tag: 8, // Back / Select / Share
   pause: 9, // Start / Options
 };
@@ -40,9 +42,10 @@ export const GAMEPAD_ACTION_LABELS: Array<{
   {action: 'heavy', label: 'Heavy Strike', hint: 'Power blow / Down+H sweep'},
   {action: 'kick', label: 'Kick / Sweep', hint: 'Martial kick / Down+K low sweep'},
   {action: 'throw', label: 'Close Throw', hint: 'Break guard at close range'},
-  {action: 'skill1', label: 'Skill 1 (S1)', hint: 'Signature Combo Skill 1 (5s CD)'},
-  {action: 'skill2', label: 'Skill 2 (S2)', hint: 'Signature Combo Skill 2 (7s CD)'},
-  {action: 'skill3', label: 'Skill 3 (S3)', hint: 'Signature Combo Skill 3 (9s CD)'},
+  {action: 'dodge', label: 'Shadow-Step Dodge', hint: 'Invulnerable evade & phase-through (2.5s CD)'},
+  {action: 'skill1', label: 'Skill 1 (S1)', hint: 'Signature Combo Skill 1 (10s CD)'},
+  {action: 'skill2', label: 'Skill 2 (S2)', hint: 'Signature Combo Skill 2 (13s CD)'},
+  {action: 'skill3', label: 'Skill 3 (S3)', hint: 'Signature Combo Skill 3 (16s CD)'},
   {action: 'surge', label: 'Elemental Surge', hint: '100% Super Move'},
   {action: 'tag', label: 'Tag Assist', hint: 'Swap / Assist in 3v3 Crew Battle'},
   {action: 'pause', label: 'Pause Menu', hint: 'Pause or resume active match'},
@@ -211,10 +214,10 @@ export function mergeGamepadIntoInput(
   if (down) input.down = true;
   if (up) input.up = true;
 
-  // Double-tap left/right for Shadow-Step dodge
+  // Double-tap left/right for Infinite Horizontal Dash (footwork)
   if (left && !tracker.prevLeft) {
     if (nowMs - tracker.lastLeftTapAt <= 260) {
-      input.dodgeDir = -1;
+      input.dashDir = -1;
       tracker.lastLeftTapAt = -9999;
     } else {
       tracker.lastLeftTapAt = nowMs;
@@ -222,7 +225,7 @@ export function mergeGamepadIntoInput(
   }
   if (right && !tracker.prevRight) {
     if (nowMs - tracker.lastRightTapAt <= 260) {
-      input.dodgeDir = 1;
+      input.dashDir = 1;
       tracker.lastRightTapAt = -9999;
     } else {
       tracker.lastRightTapAt = nowMs;
@@ -243,6 +246,7 @@ export function mergeGamepadIntoInput(
   if (justPressed(map.heavy)) input.heavyPressed = true;
   if (justPressed(map.kick)) input.kickPressed = true;
   if (justPressed(map.throw)) input.grapplePressed = true;
+  if (justPressed(map.dodge)) input.dodgePressed = true;
   if (justPressed(map.skill1)) input.skill1Pressed = true;
   if (justPressed(map.skill2)) input.skill2Pressed = true;
   if (justPressed(map.skill3)) input.skill3Pressed = true;
@@ -313,7 +317,8 @@ export function pushInputHistoryFrame(
   if (input.skill2Pressed) buttons.push('S2');
   if (input.skill3Pressed) buttons.push('S3');
   if (input.surgePressed) buttons.push('SURGE');
-  if (input.dodgeDir !== 0) buttons.push('STEP');
+  if (input.dodgePressed) buttons.push('DODGE');
+  if (input.dashDir !== 0) buttons.push('DASH');
   if (input.assistPressed) buttons.push('TAG');
 
   const dirChanged = dir !== buf.prevDir && dir !== '•';
@@ -341,7 +346,8 @@ const BTN_COLORS: Record<string, {bg: string; fg: string}> = {
   S2: {bg: '#a78bfa', fg: '#0c051a'},
   S3: {bg: '#e879f9', fg: '#15041a'},
   SURGE: {bg: '#fde047', fg: '#0a0608'},
-  STEP: {bg: '#94a3b8', fg: '#0a0d12'},
+  DODGE: {bg: '#34d399', fg: '#04140e'},
+  DASH: {bg: '#94a3b8', fg: '#0a0d12'},
   TAG: {bg: '#2dd4bf', fg: '#041412'},
 };
 

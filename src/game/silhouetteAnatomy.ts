@@ -252,6 +252,110 @@ export const FIGHTER_ANATOMY: Record<ElementStyle, FighterBuildSpec> = {
     fistR: 5.1,
     garment: 'void_cloak',
   },
+  wood: {
+    // Ren: tall, lean forest guardian with agile striker proportions
+    shoulderW: 13.4,
+    chestW: 11.8,
+    waistW: 7.4,
+    hipW: 9.6,
+    neckW: 4.1,
+    headR: 11.8,
+    jawScale: 0.96,
+    thighA: 9.0,
+    thighB: 6.5,
+    thighBulge: 1.08,
+    shinA: 6.3,
+    shinB: 3.9,
+    shinBulge: 1.02,
+    upperArmA: 6.3,
+    upperArmB: 4.9,
+    armBulge: 0.88,
+    forearmA: 5.0,
+    forearmB: 3.8,
+    bracerFlare: 0.72,
+    bootLen: 18.2,
+    bootHeight: 5.8,
+    fistR: 4.7,
+    garment: 'striker',
+  },
+  metal: {
+    // Jin: crisp disciplined samurai bladesmith silhouette
+    shoulderW: 14.0,
+    chestW: 12.4,
+    waistW: 7.7,
+    hipW: 9.9,
+    neckW: 4.4,
+    headR: 11.9,
+    jawScale: 1.0,
+    thighA: 9.4,
+    thighB: 6.8,
+    thighBulge: 1.18,
+    shinA: 6.6,
+    shinB: 4.1,
+    shinBulge: 1.12,
+    upperArmA: 6.6,
+    upperArmB: 5.1,
+    armBulge: 0.96,
+    forearmA: 5.3,
+    forearmB: 4.1,
+    bracerFlare: 1.05,
+    bootLen: 18.4,
+    bootHeight: 6.0,
+    fistR: 4.9,
+    garment: 'ronin',
+  },
+  magma: {
+    // Goro: tall lean-athletic volcanic powerhouse
+    shoulderW: 16.0,
+    chestW: 14.2,
+    waistW: 9.2,
+    hipW: 11.2,
+    neckW: 4.9,
+    headR: 12.2,
+    jawScale: 1.04,
+    thighA: 10.4,
+    thighB: 7.5,
+    thighBulge: 1.4,
+    shinA: 7.3,
+    shinB: 4.6,
+    shinBulge: 1.28,
+    upperArmA: 7.5,
+    upperArmB: 5.9,
+    armBulge: 1.18,
+    forearmA: 6.0,
+    forearmB: 4.8,
+    bracerFlare: 1.35,
+    bootLen: 19.8,
+    bootHeight: 6.6,
+    fistR: 5.5,
+    garment: 'bruiser',
+  },
+  venom: {
+    // Mei: ultra-sleek nimble viper kunoichi silhouette
+    shoulderW: 11.4,
+    chestW: 9.9,
+    waistW: 6.1,
+    hipW: 8.8,
+    neckW: 3.7,
+    headR: 11.3,
+    jawScale: 0.9,
+    thighA: 7.8,
+    thighB: 5.5,
+    thighBulge: 0.85,
+    shinA: 5.4,
+    shinB: 3.3,
+    shinBulge: 0.8,
+    upperArmA: 5.4,
+    upperArmB: 4.1,
+    armBulge: 0.65,
+    forearmA: 4.2,
+    forearmB: 3.2,
+    bracerFlare: 0.48,
+    bootLen: 16.4,
+    bootHeight: 5.2,
+    fistR: 4.1,
+    garment: 'hakama',
+  },
 };
 
 /**
@@ -569,7 +673,190 @@ export function drawSculptedTorso(
   const st = opts.style;
   const colored = !opts.isTinted;
   const baseFill = ctx.fillStyle;
-  if (st === 'earth' || build.garment === 'bruiser') {
+  if (st === 'magma') {
+    // Goro: angular jagged volcanic shoulder plates with ember-red -> cinder-orange rims
+    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+      const side = sh === pose.frontShoulder ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(sh.x - 10.2 * facing * side, sh.y + 3.2);
+      ctx.lineTo(sh.x - 7.8 * facing * side, sh.y - 9.4);
+      ctx.lineTo(sh.x + 1.8 * facing * side, sh.y - 13.8);
+      ctx.lineTo(sh.x + 12.6 * facing * side, sh.y - 5.2);
+      ctx.lineTo(sh.x + 13.8 * facing * side, sh.y + 1.6);
+      ctx.lineTo(sh.x + 9.4 * facing * side, sh.y + 7.8);
+      ctx.lineTo(sh.x - 8.2 * facing * side, sh.y + 6.8);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 7.8 * facing * side, sh.y - 9.4);
+        ctx.lineTo(sh.x + 1.8 * facing * side, sh.y - 13.8);
+        ctx.lineTo(sh.x + 12.6 * facing * side, sh.y - 5.2);
+        ctx.lineTo(sh.x + 13.8 * facing * side, sh.y + 1.6);
+        ctx.stroke();
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 4.2 * facing * side, sh.y - 9.2);
+        ctx.lineTo(sh.x + 1.8 * facing * side, sh.y - 13.4);
+        ctx.lineTo(sh.x + 9.2 * facing * side, sh.y - 7.4);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // Cinder-orange volcanic waist belt
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 4.0;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 2.0);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 2.0);
+      ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 4.0);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 4.0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'metal') {
+    // Jin: segmented platinum-silver armored samurai collar & crisp steel shoulder plates + crimson hip cord
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * (sw + 3.5), pose.chest.y + 2.8);
+    ctx.lineTo(pose.head.x - fx * 9.8, pose.head.y + 3.5);
+    ctx.lineTo(pose.head.x + fx * 6.5, pose.head.y + 6.5);
+    ctx.lineTo(pose.chest.x + fx * (sw + 3.5), pose.chest.y + 2.8);
+    ctx.closePath();
+    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(pose.head.x - fx * 9.8, pose.head.y + 3.5);
+      ctx.lineTo(pose.head.x + fx * 6.5, pose.head.y + 6.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(pose.chest.x - fx * (sw + 2.8), pose.chest.y + 2.2);
+      ctx.lineTo(pose.head.x - fx * 9.8, pose.head.y + 3.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+      const side = sh === pose.frontShoulder ? 1 : -1;
+      for (let tier = 0; tier < 2; tier++) {
+        const ty = sh.y - 4.6 + tier * 4.4;
+        const tw = 9.8 - tier * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - tw * 0.8 * facing * side, ty + 1.0);
+        ctx.lineTo(sh.x - tw * 0.3 * facing * side, ty - 2.6);
+        ctx.lineTo(sh.x + tw * 0.7 * facing * side, ty - 2.2);
+        ctx.lineTo(sh.x + (tw + 1.4) * facing * side, ty + 2.6);
+        ctx.lineTo(sh.x - tw * 0.7 * facing * side, ty + 3.6);
+        ctx.closePath();
+        ctx.fill();
+        if (colored && tier === 0) {
+          ctx.save();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(sh.x - tw * 0.3 * facing * side, ty - 2.6);
+          ctx.lineTo(sh.x + tw * 0.7 * facing * side, ty - 2.2);
+          ctx.lineTo(sh.x + (tw + 1.4) * facing * side, ty + 2.6);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+    // Crimson waist cord & rear knot
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 1.5);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 1.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = colored ? '#f43f5e' : baseFill;
+    ctx.beginPath();
+    ctx.ellipse(pose.pelvis.x - fx * (hw * 1.15), pose.pelvis.y - 1.5, 3.3, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = baseFill;
+  } else if (st === 'wood') {
+    // Ren: asymmetrical leaf-layered shoulder guard + jade-lime waist sash
+    const sh = pose.frontShoulder;
+    for (let leaf = 0; leaf < 2; leaf++) {
+      const ly = sh.y - leaf * 4.2;
+      ctx.beginPath();
+      ctx.moveTo(sh.x - 8.6 * facing, ly + 3.0);
+      ctx.quadraticCurveTo(sh.x - 0.5 * facing, ly - 11.2, sh.x + 12.6 * facing, ly - 2.6);
+      ctx.quadraticCurveTo(sh.x + 6.8 * facing, ly + 2.5, sh.x + 9.2 * facing, ly + 6.4);
+      ctx.lineTo(sh.x - 7.4 * facing, ly + 5.8);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.save();
+        ctx.strokeStyle = leaf === 0 ? '#22c55e' : '#bef264';
+        ctx.lineWidth = leaf === 0 ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 7.2 * facing, ly + 1.8);
+        ctx.quadraticCurveTo(sh.x - 0.5 * facing, ly - 11.2, sh.x + 12.6 * facing, ly - 2.6);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 1.4);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 1.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'venom') {
+    // Mei: sleek high-collared kunoichi tunic with razor violet-lime collar & sash
+    ctx.beginPath();
+    ctx.moveTo(pose.chest.x - fx * 9.0, pose.chest.y + 2);
+    ctx.quadraticCurveTo(pose.head.x - fx * 10.6, pose.head.y + 5.5, pose.head.x - fx * 8.8, pose.head.y + 1.4);
+    ctx.lineTo(pose.head.x + fx * 5.0, pose.head.y + 6.0);
+    ctx.lineTo(pose.chest.x + fx * 8.8, pose.chest.y + 2);
+    ctx.closePath();
+    ctx.fill();
+    if (colored) {
+      ctx.save();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(pose.head.x - fx * 8.8, pose.head.y + 1.4);
+      ctx.lineTo(pose.head.x + fx * 5.0, pose.head.y + 6.0);
+      ctx.stroke();
+      ctx.strokeStyle = '#bef264';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pose.chest.x - fx * 9.0, pose.chest.y + 2);
+      ctx.quadraticCurveTo(pose.head.x - fx * 10.6, pose.head.y + 5.5, pose.head.x - fx * 8.8, pose.head.y + 1.4);
+      ctx.stroke();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(pose.pelvis.x - fx * (hw * 1.02), pose.pelvis.y - fy * (hw * 1.02) - 1.4);
+      ctx.lineTo(pose.pelvis.x + fx * (hw * 1.02), pose.pelvis.y + fy * (hw * 1.02) - 1.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (st === 'earth' || build.garment === 'bruiser') {
     // Tetsu: angular sculpted stone-plated pauldrons with burnished bronze-amber edge plates
     for (const sh of [pose.backShoulder, pose.frontShoulder]) {
       const side = sh === pose.frontShoulder ? 1 : -1;
@@ -1028,6 +1315,124 @@ export function drawFighterLimbAccents(
         }
       }
     }
+  } else if (style === 'wood' && colored) {
+    // Ren: wrapped botanical jade-green & lime shin bindings
+    for (const [kn, ft] of [
+      [pose.frontKnee, pose.frontFoot],
+      [pose.backKnee, pose.backFoot],
+    ]) {
+      const dx = ft.x - kn.x;
+      const dy = ft.y - kn.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 5.2;
+      const ny = (dx / len) * 5.2;
+      for (const [t, c] of [
+        [0.44, '#22c55e'],
+        [0.64, '#4ade80'],
+        [0.82, '#bef264'],
+      ] as const) {
+        const cx = kn.x + dx * t;
+        const cy = kn.y + dy * t;
+        ctx.strokeStyle = c;
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - nx * 0.9, cy - ny * 0.9 - 1.5);
+        ctx.lineTo(cx + nx * 0.9, cy + ny * 0.9 + 1.5);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'metal') {
+    // Jin: segmented platinum-silver forearm gauntlets
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy * facing;
+      const ny = ux * facing;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(el.x + dx * 0.36 - nx * 4.6, el.y + dy * 0.36 - ny * 4.6);
+      ctx.lineTo(el.x + dx * 0.88 - nx * 4.2, el.y + dy * 0.88 - ny * 4.2);
+      ctx.lineTo(el.x + dx * 0.88 + nx * 4.2, el.y + dy * 0.88 + ny * 4.2);
+      ctx.lineTo(el.x + dx * 0.36 + nx * 4.6, el.y + dy * 0.36 + ny * 4.6);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(el.x + dx * 0.36 + nx * 4.6, el.y + dy * 0.36 + ny * 4.6);
+        ctx.lineTo(el.x + dx * 0.88 + nx * 4.2, el.y + dy * 0.88 + ny * 4.2);
+        ctx.stroke();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.4;
+        for (const t of [0.54, 0.72]) {
+          ctx.beginPath();
+          ctx.moveTo(el.x + dx * t - nx * 4.4, el.y + dy * t - ny * 4.4);
+          ctx.lineTo(el.x + dx * t + nx * 4.4, el.y + dy * t + ny * 4.4);
+          ctx.stroke();
+        }
+      }
+    }
+  } else if (style === 'magma') {
+    // Goro: volcanic spiky forearm ridges
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy * facing;
+      const ny = ux * facing;
+      ctx.fillStyle = colored ? '#ef4444' : fill;
+      for (const t of [0.52, 0.76]) {
+        const bx = el.x + dx * t + nx * 4.6;
+        const by = el.y + dy * t + ny * 4.6;
+        ctx.beginPath();
+        ctx.moveTo(bx - ux * 2.2, by - uy * 2.2);
+        ctx.lineTo(bx + nx * 4.8, by + ny * 4.8);
+        ctx.lineTo(bx + ux * 2.2, by + uy * 2.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (colored) {
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(el.x + dx * 0.44 + nx * 4.6, el.y + dy * 0.44 + ny * 4.6);
+        ctx.lineTo(el.x + dx * 0.86 + nx * 4.5, el.y + dy * 0.86 + ny * 4.5);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'venom' && colored) {
+    // Mei: sleek violet & lime shinobi wrist/ankle cuff accents
+    for (const [el, ha] of [
+      [pose.frontElbow, pose.frontHand],
+      [pose.backElbow, pose.backHand],
+    ]) {
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 3.8;
+      const ny = (dx / len) * 3.8;
+      const cx = el.x + dx * 0.78;
+      const cy = el.y + dy * 0.78;
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(cx - nx, cy - ny);
+      ctx.lineTo(cx + nx, cy + ny);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -1187,8 +1592,8 @@ export function drawFighterBackGarments(
     return;
   }
 
-  // Yuki (ice) & Sora (light): flowing rear split-tunic tail
-  if (style === 'ice' || style === 'light') {
+  // Yuki (ice), Sora (light), & Mei (venom): flowing rear split-tunic tail
+  if (style === 'ice' || style === 'light' || style === 'venom') {
     const ck = opts.clothKey;
     if (ck && !opts.isLowGfx && !opts.isTinted) {
       const tunicTail = stepClothChain(
@@ -1249,9 +1654,9 @@ export function drawLegGarmentDrape(
   const ny = ux * facing;
 
   // Tailored trouser silhouette: fitted through hip, subtle organic fabric fold near knee
-  const isHakama = style === 'ice' || style === 'light';
-  const isHeavy = style === 'earth';
-  const isSleek = style === 'wind';
+  const isHakama = style === 'ice' || style === 'light' || style === 'venom';
+  const isHeavy = style === 'earth' || style === 'magma';
+  const isSleek = style === 'wind' || style === 'venom';
   const topW = isHeavy ? 11.8 : isSleek ? 8.4 : isHakama ? 9.0 : 10.1;
   const midW = isHeavy ? 11.6 : isSleek ? 8.0 : isHakama ? 10.6 : 10.4;
   const kneeW = isHeavy ? 9.4 : isSleek ? 6.6 : isHakama ? 9.2 : 8.6;
@@ -1394,8 +1799,8 @@ export function drawFrontWaistTare(
     );
     ctx.closePath();
     ctx.fill();
-  } else if (style === 'earth') {
-    // Tetsu: rugged dual armored kusazuri tasset plates
+  } else if (style === 'earth' || style === 'magma') {
+    // Tetsu & Goro: rugged dual armored kusazuri tasset plates
     const len = Math.min(37, kneeDy * 0.80);
     for (const [x0, x1, off] of [
       [1.5, 13.2, 1],
@@ -1410,8 +1815,8 @@ export function drawFrontWaistTare(
       ctx.closePath();
       ctx.fill();
     }
-  } else if (style === 'water' || style === 'lightning') {
-    // Kaito & Raiden: sleek twin tapered martial waist sash flaps
+  } else if (style === 'water' || style === 'lightning' || style === 'wood') {
+    // Kaito, Raiden & Ren: sleek twin tapered martial waist sash flaps
     const lenA = Math.min(42, kneeDy * 0.90);
     const lenB = Math.min(36, kneeDy * 0.78);
     ctx.beginPath();
@@ -1439,8 +1844,8 @@ export function drawFrontWaistTare(
     ctx.lineTo(px - 9.2 * facing + swayB * 0.8, py + lenB - 4.0);
     ctx.closePath();
     ctx.fill();
-  } else if (style === 'ice' || style === 'light') {
-    // Yuki & Sora: graceful center temple/shinobi front tunic panel
+  } else if (style === 'ice' || style === 'light' || style === 'venom') {
+    // Yuki, Sora & Mei: graceful center temple/shinobi front tunic panel
     const len = Math.min(43, kneeDy * 0.92);
     ctx.beginPath();
     ctx.moveTo(px - 5.2 * facing, py);
@@ -1455,6 +1860,22 @@ export function drawFrontWaistTare(
     ctx.lineTo(px - 5.8 * facing + swayB * 0.85, py + len - 1.2);
     ctx.closePath();
     ctx.fill();
+  } else if (style === 'metal') {
+    // Jin: crisp dual beveled samurai tassets
+    const len = Math.min(40, kneeDy * 0.86);
+    for (const [x0, x1, off] of [
+      [1.2, 12.2, 1],
+      [-10.4, -0.8, -1],
+    ] as const) {
+      const s = off === 1 ? swayA * 0.6 : swayB * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(px + x0 * facing, py);
+      ctx.lineTo(px + x1 * facing, py + 1);
+      ctx.lineTo(px + (x1 + off * 1.4) * facing + s, py + len);
+      ctx.lineTo(px + (x0 + off * 0.4) * facing + s, py + len - 3.0);
+      ctx.closePath();
+      ctx.fill();
+    }
   } else if (style === 'wind') {
     // Hayate: crisp tapered shinobi front sash tab
     const len = Math.min(31, kneeDy * 0.68);

@@ -66,7 +66,8 @@ export function computeAIInput(
     skill2Pressed: false,
     skill3Pressed: false,
     grapplePressed: false,
-    dodgeDir: 0,
+    dodgePressed: false,
+    dashDir: 0,
   };
 
   const triggerSkillSlot = (slot: SkillSlot): boolean => {
@@ -146,8 +147,6 @@ export function computeAIInput(
     }
 
     if (behavior === 'block_always') {
-      if (awayFromPlayer === -1) input.left = true;
-      else input.right = true;
       return input;
     }
 
@@ -212,27 +211,29 @@ export function computeAIInput(
   const diffScale = (diff - 1) / 4; // 0.0 (Stage 1) -> 1.0 (Stage 5 Boss)
 
   const reactionBase = isNovice
-    ? 0.78 - diffScale * 0.14
+    ? 0.9 - diffScale * 0.14
     : isGrandmaster
-      ? 0.15 - diffScale * 0.05
-      : 0.38 - diffScale * 0.15;
+      ? 0.21 - diffScale * 0.05
+      : 0.48 - diffScale * 0.16;
 
   const decisionBase = isNovice
-    ? 0.36
+    ? 0.46
     : isGrandmaster
-      ? 0.075
+      ? 0.115
       : aiFighter.style === 'wind' ||
           aiFighter.style === 'lightning' ||
           aiFighter.style === 'light' ||
+          aiFighter.style === 'venom' ||
+          aiFighter.style === 'metal' ||
           isBoss
-        ? 0.11
-        : 0.17;
+        ? 0.16
+        : 0.23;
 
   const decisionVariance = isNovice
-    ? 0.34 - diffScale * 0.06
+    ? 0.38 - diffScale * 0.06
     : isGrandmaster
-      ? 0.09 - diffScale * 0.03
-      : 0.22 - diffScale * 0.08;
+      ? 0.12 - diffScale * 0.03
+      : 0.26 - diffScale * 0.08;
 
   const spec = FIGHTER_SPECS[aiFighter.style];
   const isDisarmed = aiFighter.disarmTimer > 0;
@@ -247,17 +248,21 @@ export function computeAIInput(
       ? Math.round(118 * waterExtend)
       : aiFighter.style === 'fire'
         ? 105
-        : aiFighter.style === 'earth'
+        : aiFighter.style === 'earth' || aiFighter.style === 'magma'
           ? 132
           : aiFighter.style === 'water'
             ? 158
             : aiFighter.style === 'lightning'
               ? 126
-              : aiFighter.style === 'light'
-                ? 94
-                : aiFighter.style === 'ice'
-                  ? 86
-                  : 78;
+              : aiFighter.style === 'wood'
+                ? 114
+                : aiFighter.style === 'metal'
+                  ? 96
+                  : aiFighter.style === 'light'
+                    ? 94
+                    : aiFighter.style === 'ice'
+                      ? 86
+                      : 78;
 
   const comboReach = isDisarmed ? 84 : spec.light2.reach * waterExtend;
   const heavyReach = isDisarmed ? 96 : spec.heavy.reach;
@@ -440,7 +445,8 @@ export function computeAIInput(
         ? 0.68
         : 0.25 + diffScale * 0.35;
     if (aiFighter.dodgeCooldown <= 0 && Math.random() < dodgeWaveProb) {
-      input.dodgeDir = towardPlayer;
+      setMoveDir(towardPlayer);
+      input.dodgePressed = true;
       return input;
     }
     const jumpWaveProb = isNovice ? 0.28 : isGrandmaster ? 0.85 : 0.55 + diffScale * 0.3;
@@ -527,6 +533,7 @@ export function computeAIInput(
     player.action === 'attack_heavy' ||
     isAnyKickAction(player.action) ||
     player.action === 'attack_grapple' ||
+    player.action === 'skill' ||
     player.action === 'surge';
   if (
     playerAttacking &&
@@ -576,6 +583,24 @@ export function computeAIInput(
       ) {
         return input;
       }
+      if (
+        aiFighter.style === 'magma' &&
+        (player.attackPhase === 'windup' || player.action === 'attack_heavy') &&
+        absDx < 195 &&
+        Math.random() < skillProb &&
+        triggerSkillSlot(3)
+      ) {
+        return input;
+      }
+      if (
+        (aiFighter.style === 'wood' || aiFighter.style === 'metal') &&
+        absDx >= 130 &&
+        absDx < 245 &&
+        Math.random() < skillProb * 0.75 &&
+        triggerSkillSlot(1)
+      ) {
+        return input;
+      }
     }
 
     // Grandmaster Iron Will poise trade: armor through Light/Kick windup with Heavy Attack
@@ -616,14 +641,18 @@ export function computeAIInput(
         ? 0.56
         : 0.14 + diffScale * 0.34;
     if (
-      (player.action === 'attack_heavy' || player.action === 'surge') &&
+      (player.action === 'attack_heavy' ||
+        player.action === 'surge' ||
+        player.action === 'skill') &&
       aiFighter.dodgeCooldown <= 0 &&
       Math.random() < dodgeAttackProb
     ) {
-      input.dodgeDir =
+      setMoveDir(
         isGrandmaster && player.action === 'attack_heavy' && absDx < 150
           ? towardPlayer
-          : awayFromPlayer;
+          : awayFromPlayer,
+      );
+      input.dodgePressed = true;
       return input;
     }
 
@@ -661,7 +690,7 @@ export function computeAIInput(
       ai.wantsBlock = true;
       const lowBlockChance = isNovice ? 0.18 : isGrandmaster ? 0.86 : 0.66;
       ai.wantsCrouch = playerLowAttack && Math.random() < lowBlockChance;
-      ai.blockTimer = (isNovice ? 0.2 : 0.28) + Math.random() * 0.18;
+      ai.blockTimer = (isNovice ? 0.22 : 0.3) + Math.random() * 0.18;
     }
   }
 
@@ -675,13 +704,15 @@ export function computeAIInput(
           ? 560
           : aiFighter.style === 'ice'
             ? 540
-            : aiFighter.style === 'earth'
+            : aiFighter.style === 'earth' || aiFighter.style === 'wood'
               ? 480
-              : aiFighter.style === 'fire'
-                ? 380
-                : aiFighter.style === 'lightning'
-                  ? 285
-                  : 460;
+              : aiFighter.style === 'magma'
+                ? 420
+                : aiFighter.style === 'fire' || aiFighter.style === 'metal' || aiFighter.style === 'venom'
+                  ? 380
+                  : aiFighter.style === 'lightning'
+                    ? 285
+                    : 460;
   const surgeMinRange =
     aiFighter.style === 'water' ? 95 : aiFighter.style === 'lightning' ? 65 : 40;
   const surgeProb = isNovice
@@ -729,18 +760,21 @@ export function computeAIInput(
       player.invulnTimer <= 0 &&
       player.stoneArmorTimer <= 0
     ) {
-      const playerBlocking = player.action === 'block';
+      const playerBlocking =
+        player.action === 'block' ||
+        player.action === 'idle' ||
+        player.action === 'crouch';
       const throwChance = playerBlocking
         ? isNovice
           ? 0.08
           : isGrandmaster
-            ? 0.62
-            : 0.34
+            ? 0.56
+            : 0.32
         : isNovice
           ? 0.02
           : isGrandmaster
-            ? 0.22
-            : 0.12;
+            ? 0.2
+            : 0.11;
       if (Math.random() < throwChance) {
         const backNearCorner =
           (aiFighter.facing === 1 && aiFighter.x < 260) ||
@@ -755,11 +789,47 @@ export function computeAIInput(
       }
     }
 
+    // Tactical Auto-Guard mixup: Overhead Heavy vs crouching player, Low Sweep vs standing Auto-Guard
+    if (
+      !isNovice &&
+      aiFighter.grounded &&
+      player.grounded &&
+      absDx <= heavyReach + 10
+    ) {
+      if (
+        player.action === 'crouch' &&
+        Math.random() < (isGrandmaster ? 0.65 : 0.42)
+      ) {
+        input.heavyPressed = true;
+        ai.moveDir = 0;
+        return input;
+      }
+      if (
+        (player.action === 'block' || player.action === 'idle') &&
+        absDx <= 116 &&
+        Math.random() < (isGrandmaster ? 0.42 : 0.25)
+      ) {
+        ai.wantsCrouch = true;
+        input.down = true;
+        if (Math.random() < 0.6) {
+          input.kickPressed = true;
+        } else {
+          input.heavyPressed = true;
+        }
+        ai.moveDir = 0;
+        return input;
+      }
+    }
+
     if (absDx > idealRange + 42) {
       const gapSkill = pickReadySkillForRange(absDx, true);
       const gapSkillProb = isNovice ? 0.14 : isGrandmaster ? 0.46 : 0.3;
       if (gapSkill && Math.random() < gapSkillProb && triggerSkillSlot(gapSkill)) {
         ai.moveDir = 0;
+        return input;
+      }
+      if (!isNovice && aiFighter.grounded && absDx > idealRange + 88 && Math.random() < (isGrandmaster ? 0.38 : 0.2)) {
+        input.dashDir = towardPlayer;
         return input;
       }
       ai.moveDir = towardPlayer;
@@ -790,6 +860,10 @@ export function computeAIInput(
         input.lightPressed = true;
         ai.comboRemaining = pickComboCount();
       } else {
+        if (!isNovice && aiFighter.grounded && Math.random() < (isGrandmaster ? 0.28 : 0.14)) {
+          input.dashDir = awayFromPlayer;
+          return input;
+        }
         ai.moveDir = awayFromPlayer;
       }
     } else if (absDx < idealRange - 44) {
@@ -882,8 +956,11 @@ export function computeAIInput(
   }
 
   if (ai.wantsBlock && ai.blockTimer > 0) {
-    if (awayFromPlayer === -1) input.left = true;
-    else input.right = true;
+    // Auto-Guard triggers naturally when idle or crouching; optionally step back slightly on standing guard
+    if (!ai.wantsCrouch && Math.random() < 0.25) {
+      if (awayFromPlayer === -1) input.left = true;
+      else input.right = true;
+    }
   } else {
     if (ai.moveDir === -1) input.left = true;
     if (ai.moveDir === 1) input.right = true;

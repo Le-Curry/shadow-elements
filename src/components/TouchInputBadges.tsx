@@ -9,6 +9,7 @@ import {
   Hand,
   Sparkles,
   Swords,
+  Wind,
   Zap,
 } from 'lucide-react';
 import {MovePreviewId} from '../game/movelist';
@@ -69,6 +70,7 @@ export type TouchActionButton =
   | 'HEAVY'
   | 'KICK'
   | 'THROW'
+  | 'DODGE'
   | 'SKILL 1'
   | 'SKILL 2'
   | 'SKILL 3'
@@ -104,20 +106,25 @@ const BTN_STYLES: Record<
     icon: Hand,
     summary: 'Close-range Grab, Throw & Break',
   },
+  DODGE: {
+    cls: 'border-emerald-300/70 bg-emerald-500/24 text-emerald-100',
+    icon: Wind,
+    summary: 'Shadow-Step phase evade (2.5s CD)',
+  },
   'SKILL 1': {
     cls: 'border-sky-300/70 bg-sky-500/24 text-sky-100',
     icon: Sparkles,
-    summary: 'One-tap Signature Combo I (5s CD)',
+    summary: 'One-tap Signature Combo I (10s CD)',
   },
   'SKILL 2': {
     cls: 'border-amber-200/75 bg-amber-500/26 text-amber-50',
     icon: Sparkles,
-    summary: 'One-tap Signature Combo II (7s CD)',
+    summary: 'One-tap Signature Combo II (13s CD)',
   },
   'SKILL 3': {
     cls: 'border-pink-300/70 bg-pink-500/24 text-pink-100',
     icon: Sparkles,
-    summary: 'One-tap Signature Combo III (9s CD)',
+    summary: 'One-tap Signature Combo III (16s CD)',
   },
   SURGE: {
     cls: 'border-violet-300/70 bg-violet-500/25 text-violet-100',
@@ -143,6 +150,10 @@ export const SIGNATURE_COMBO_TOUCH_COMMANDS: Record<
   ice: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   light: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   void: [btn('LIGHT'), op('→'), btn('SKILL 1')],
+  wood: [btn('LIGHT'), op('→'), btn('SKILL 1')],
+  metal: [btn('LIGHT'), op('→'), btn('SKILL 1')],
+  magma: [btn('LIGHT'), op('→'), btn('SKILL 1')],
+  venom: [btn('LIGHT'), op('→'), btn('SKILL 1')],
 };
 
 export const MOVE_TOUCH_COMMANDS: Record<MovePreviewId, TouchToken[]> = {
@@ -162,9 +173,9 @@ export const MOVE_TOUCH_COMMANDS: Record<MovePreviewId, TouchToken[]> = {
   dir_heavies: [btn('HEAVY')],
   throw: [btn('THROW')],
   skill: [btn('SKILL 1')],
-  skill_1: [btn('SKILL 1'), note('5s CD')],
-  skill_2: [btn('SKILL 2'), note('7s CD')],
-  skill_3: [btn('SKILL 3'), note('9s CD')],
+  skill_1: [btn('SKILL 1'), note('10s CD')],
+  skill_2: [btn('SKILL 2'), note('13s CD')],
+  skill_3: [btn('SKILL 3'), note('16s CD')],
   surge: [btn('SURGE'), note('100%')],
   kick_stand: [btn('KICK')],
   kick_chain: [btn('KICK')],
@@ -181,14 +192,14 @@ export const MOVE_TOUCH_COMMANDS: Record<MovePreviewId, TouchToken[]> = {
   grapple_forward: [note('Close'), btn('THROW')],
   grapple_back: [note('Close'), dir('⬅'), op('+'), btn('THROW')],
   grapple_tech: [note('Grabbed'), btn('THROW')],
-  block: [note('Hold'), dir('⬅')],
-  crouch_block: [note('Hold'), dir('↙')],
-  parry: [note('Tap'), dir('⬅')],
+  block: [note('Auto'), note('Idle /'), dir('⬅')],
+  crouch_block: [note('Hold'), dir('⬇')],
   wakeup: [note('Down'), dir('⬆'), op('/'), dir('⬅➡'), op('/'), btn('KICK')],
   wakeup_stand: [note('Down'), dir('⬆')],
   wakeup_roll: [note('Down'), dir('⬅'), op('/'), dir('➡')],
   wakeup_kick: [note('Down'), btn('KICK')],
-  dodge: [dir('➡➡'), op('/'), dir('⬅⬅')],
+  dash: [dir('➡➡'), op('/'), dir('⬅⬅')],
+  dodge: [btn('DODGE'), note('2.5s CD')],
   crouch: [note('Hold'), dir('⬇')],
   clash: [btn('LIGHT'), op('/'), btn('HEAVY'), note('Sync')],
   disarmed: [btn('LIGHT'), op('/'), btn('HEAVY'), note('Unarmed')],
@@ -297,6 +308,7 @@ const RIGHT_ACTION_ORDER: TouchActionButton[] = [
   'SKILL 1',
   'SKILL 2',
   'SKILL 3',
+  'DODGE',
   'SURGE',
   'LIGHT',
   'HEAVY',
@@ -328,7 +340,7 @@ export function TouchControlsOverview({compact = false}: {compact?: boolean}) {
             <div className="flex flex-wrap items-center gap-1">
               <TouchDirPill label="⬅ / ➡" compact />
               <span className="phone-sub-label text-[11px] text-amber-100/75">
-                Walk · Hold Away to Block
+                Walk · Auto-Guard (Idle/Back)
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1">
@@ -340,20 +352,20 @@ export function TouchControlsOverview({compact = false}: {compact?: boolean}) {
             <div className="flex flex-wrap items-center gap-1">
               <TouchDirPill label="➡➡ / ⬅⬅" compact />
               <span className="phone-sub-label text-[11px] text-amber-100/75">
-                Shadow-Step Dodge
+                Infinite Dash (Zero CD)
               </span>
             </div>
           </div>
         </div>
 
-        {/* Right Virtual 8-Button Action Cluster Preview */}
+        {/* Right Virtual Action Cluster Preview */}
         <div className="rounded-xl border border-amber-100/14 bg-black/45 p-3 flex items-center justify-between gap-2 min-w-0">
           <div className="min-w-0 space-y-1">
             <div className="phone-card-title text-xs font-bold uppercase tracking-wider text-amber-200">
               Right Action Cluster
             </div>
             <p className="phone-sub-label text-[11px] text-amber-100/70 leading-snug">
-              Tap SKILL 1, 2, or 3 anytime for instant multi-hit Signature Combos — no complex directional inputs needed.
+              Tap DODGE for invulnerable phase evasion (2.5s CD), or SKILL 1–3 for instant Signature Combos.
             </p>
           </div>
           <div className="flex items-end gap-1 shrink-0" aria-hidden="true">
@@ -380,6 +392,9 @@ export function TouchControlsOverview({compact = false}: {compact?: boolean}) {
               </span>
             </div>
             <div className="flex flex-col items-center gap-1">
+              <span className="w-7 h-7 rounded-full border border-emerald-300/70 bg-emerald-500/24 flex items-center justify-center text-[5.5px] font-display font-extrabold text-emerald-100">
+                DODGE
+              </span>
               <span className="w-8 h-8 rounded-full border border-violet-300/65 bg-violet-500/22 flex items-center justify-center text-[6px] font-display font-extrabold text-violet-100">
                 SURGE
               </span>

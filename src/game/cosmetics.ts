@@ -91,6 +91,10 @@ const VALID_STYLES: PlayableElementStyle[] = [
   'lightning',
   'ice',
   'light',
+  'wood',
+  'metal',
+  'magma',
+  'venom',
   'void',
 ];
 

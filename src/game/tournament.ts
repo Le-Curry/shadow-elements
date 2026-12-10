@@ -82,6 +82,10 @@ const BALANCED_ENCHANTMENT_BY_STYLE: Record<
   lightning: 'overcharge',
   ice: 'iron_will',
   light: 'lifesteal',
+  wood: 'iron_will',
+  metal: 'overcharge',
+  magma: 'iron_will',
+  venom: 'lifesteal',
   void: 'lifesteal',
 };
 
@@ -138,8 +142,8 @@ export function createTournamentState(options: {
   const roundFormat = options.roundFormat ?? 3;
   const loadoutPreset = options.loadoutPreset ?? 'random';
 
-  // Always include all 8 playable fighters (Kazan..Sora + Kage) even if Kage is locked for player use
-  const shuffledStyles = shuffleArray(PLAYABLE_STYLES);
+  // Pick 8 shuffled contenders from the full 12-fighter roster (including Kage)
+  const shuffledStyles = shuffleArray(PLAYABLE_STYLES).slice(0, 8);
   const mixedTiers = shuffleArray<AIDifficultyLevel>([
     'grandmaster',
     'grandmaster',
@@ -241,10 +245,10 @@ export function createPlayerTournamentState(options: {
     roundFormat,
   } = options;
 
-  // All 7 remaining fighters (including Kage as a CPU rival even if locked for player use)
+  // Pick 7 shuffled rivals from the remaining 11 fighters (including Kage)
   const rivalStyles = shuffleArray(
     PLAYABLE_STYLES.filter((s) => s !== playerStyle),
-  );
+  ).slice(0, 7);
 
   const playerEntry: TournamentCompetitor = {
     style: playerStyle,

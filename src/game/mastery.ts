@@ -233,6 +233,10 @@ const ALL_STYLES: PlayableElementStyle[] = [
   'lightning',
   'ice',
   'light',
+  'wood',
+  'metal',
+  'magma',
+  'venom',
   'void',
 ];
 
@@ -254,6 +258,10 @@ function emptyXpMap(): Record<PlayableElementStyle, number> {
     lightning: 0,
     ice: 0,
     light: 0,
+    wood: 0,
+    metal: 0,
+    magma: 0,
+    venom: 0,
     void: 0,
   };
 }

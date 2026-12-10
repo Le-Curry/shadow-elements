@@ -499,53 +499,57 @@ export function MatchArena({
     fpsCounterText: null,
   });
 
-  // Track held keys & edge-triggered attack/dodge presses for P1 and P2
+  // Track held keys & edge-triggered attack/dash/dodge presses for P1 and P2
   const keysHeldRef = useRef<Set<string>>(new Set());
   const edgePressP1Ref = useRef<{
     light: boolean;
     heavy: boolean;
     kick: boolean;
     grapple: boolean;
+    dodge: boolean;
     skill1: boolean;
     skill2: boolean;
     skill3: boolean;
     surge: boolean;
     assist: boolean;
-    dodgeDir: -1 | 0 | 1;
+    dashDir: -1 | 0 | 1;
   }>({
     light: false,
     heavy: false,
     kick: false,
     grapple: false,
+    dodge: false,
     skill1: false,
     skill2: false,
     skill3: false,
     surge: false,
     assist: false,
-    dodgeDir: 0,
+    dashDir: 0,
   });
   const edgePressP2Ref = useRef<{
     light: boolean;
     heavy: boolean;
     kick: boolean;
     grapple: boolean;
+    dodge: boolean;
     skill1: boolean;
     skill2: boolean;
     skill3: boolean;
     surge: boolean;
     assist: boolean;
-    dodgeDir: -1 | 0 | 1;
+    dashDir: -1 | 0 | 1;
   }>({
     light: false,
     heavy: false,
     kick: false,
     grapple: false,
+    dodge: false,
     skill1: false,
     skill2: false,
     skill3: false,
     surge: false,
     assist: false,
-    dodgeDir: 0,
+    dashDir: 0,
   });
 
   const touchInputRef = useRef<TouchInputState>({
@@ -557,12 +561,13 @@ export function MatchArena({
     heavyPressed: false,
     kickPressed: false,
     grapplePressed: false,
+    dodgePressed: false,
     skill1Pressed: false,
     skill2Pressed: false,
     skill3Pressed: false,
     surgePressed: false,
     assistPressed: false,
-    dodgeDir: 0,
+    dashDir: 0,
   });
 
   const lastTapP1Ref = useRef<{left: number; right: number}>({
@@ -604,24 +609,26 @@ export function MatchArena({
       heavy: false,
       kick: false,
       grapple: false,
+      dodge: false,
       skill1: false,
       skill2: false,
       skill3: false,
       surge: false,
       assist: false,
-      dodgeDir: 0,
+      dashDir: 0,
     };
     edgePressP2Ref.current = {
       light: false,
       heavy: false,
       kick: false,
       grapple: false,
+      dodge: false,
       skill1: false,
       skill2: false,
       skill3: false,
       surge: false,
       assist: false,
-      dodgeDir: 0,
+      dashDir: 0,
     };
     touchInputRef.current = {
       left: false,
@@ -632,12 +639,13 @@ export function MatchArena({
       heavyPressed: false,
       kickPressed: false,
       grapplePressed: false,
+      dodgePressed: false,
       skill1Pressed: false,
       skill2Pressed: false,
       skill3Pressed: false,
       surgePressed: false,
       assistPressed: false,
-      dodgeDir: 0,
+      dashDir: 0,
     };
     lastTapP1Ref.current = {left: 0, right: 0};
     lastTapP2Ref.current = {left: 0, right: 0};
@@ -1109,7 +1117,7 @@ export function MatchArena({
         // Player 1 custom bindings
         if (isActionCodeMatch(code, 'left', kb.p1, DEFAULT_KEYBINDS.p1)) {
           if (now - lastTapP1Ref.current.left <= DOUBLE_TAP_MS) {
-            edgePressP1Ref.current.dodgeDir = -1;
+            edgePressP1Ref.current.dashDir = -1;
             lastTapP1Ref.current.left = 0;
           } else {
             lastTapP1Ref.current.left = now;
@@ -1118,7 +1126,7 @@ export function MatchArena({
           isActionCodeMatch(code, 'right', kb.p1, DEFAULT_KEYBINDS.p1)
         ) {
           if (now - lastTapP1Ref.current.right <= DOUBLE_TAP_MS) {
-            edgePressP1Ref.current.dodgeDir = 1;
+            edgePressP1Ref.current.dashDir = 1;
             lastTapP1Ref.current.right = 0;
           } else {
             lastTapP1Ref.current.right = now;
@@ -1136,6 +1144,9 @@ export function MatchArena({
         }
         if (isActionCodeMatch(code, 'grapple', kb.p1, DEFAULT_KEYBINDS.p1)) {
           edgePressP1Ref.current.grapple = true;
+        }
+        if (isActionCodeMatch(code, 'dodge', kb.p1, DEFAULT_KEYBINDS.p1)) {
+          edgePressP1Ref.current.dodge = true;
         }
         if (isActionCodeMatch(code, 'skill1', kb.p1, DEFAULT_KEYBINDS.p1)) {
           edgePressP1Ref.current.skill1 = true;
@@ -1164,7 +1175,7 @@ export function MatchArena({
           )
         ) {
           if (now - lastTapP2Ref.current.left <= DOUBLE_TAP_MS) {
-            edgePressP2Ref.current.dodgeDir = -1;
+            edgePressP2Ref.current.dashDir = -1;
             lastTapP2Ref.current.left = 0;
           } else {
             lastTapP2Ref.current.left = now;
@@ -1179,7 +1190,7 @@ export function MatchArena({
           )
         ) {
           if (now - lastTapP2Ref.current.right <= DOUBLE_TAP_MS) {
-            edgePressP2Ref.current.dodgeDir = 1;
+            edgePressP2Ref.current.dashDir = 1;
             lastTapP2Ref.current.right = 0;
           } else {
             lastTapP2Ref.current.right = now;
@@ -1229,6 +1240,17 @@ export function MatchArena({
           )
         ) {
           edgePressP2Ref.current.grapple = true;
+        }
+        if (
+          isActionCodeMatch(
+            code,
+            'dodge',
+            kb.p2,
+            DEFAULT_KEYBINDS.p2,
+            P2_LEGACY_FALLBACKS,
+          )
+        ) {
+          edgePressP2Ref.current.dodge = true;
         }
         if (
           isActionCodeMatch(
@@ -1289,7 +1311,7 @@ export function MatchArena({
           )
         ) {
           if (now - lastTapP1Ref.current.left <= DOUBLE_TAP_MS) {
-            edgePressP1Ref.current.dodgeDir = -1;
+            edgePressP1Ref.current.dashDir = -1;
             lastTapP1Ref.current.left = 0;
           } else {
             lastTapP1Ref.current.left = now;
@@ -1304,7 +1326,7 @@ export function MatchArena({
           )
         ) {
           if (now - lastTapP1Ref.current.right <= DOUBLE_TAP_MS) {
-            edgePressP1Ref.current.dodgeDir = 1;
+            edgePressP1Ref.current.dashDir = 1;
             lastTapP1Ref.current.right = 0;
           } else {
             lastTapP1Ref.current.right = now;
@@ -1354,6 +1376,17 @@ export function MatchArena({
           )
         ) {
           edgePressP1Ref.current.grapple = true;
+        }
+        if (
+          isActionCodeMatch(
+            code,
+            'dodge',
+            kb.single,
+            DEFAULT_KEYBINDS.single,
+            SINGLE_LEGACY_FALLBACKS,
+          )
+        ) {
+          edgePressP1Ref.current.dodge = true;
         }
         if (
           isActionCodeMatch(
@@ -1464,7 +1497,8 @@ export function MatchArena({
       skill2Pressed: false,
       skill3Pressed: false,
       assistPressed: false,
-      dodgeDir: 0,
+      dashDir: 0,
+      dodgePressed: false,
     });
 
     const tick = (now: number) => {
@@ -1604,10 +1638,12 @@ export function MatchArena({
               surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
               assistPressed:
                 edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
-              dodgeDir:
-                edgePressP1Ref.current.dodgeDir !== 0
-                  ? edgePressP1Ref.current.dodgeDir
-                  : touch.dodgeDir,
+              dashDir:
+                edgePressP1Ref.current.dashDir !== 0
+                  ? edgePressP1Ref.current.dashDir
+                  : touch.dashDir,
+              dodgePressed:
+                edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed),
             };
             const p2Raw: InputState = {
               left: isActionHeld(
@@ -1647,7 +1683,8 @@ export function MatchArena({
               skill3Pressed: edgePressP2Ref.current.skill3,
               surgePressed: edgePressP2Ref.current.surge,
               assistPressed: edgePressP2Ref.current.assist,
-              dodgeDir: edgePressP2Ref.current.dodgeDir,
+              dashDir: edgePressP2Ref.current.dashDir,
+              dodgePressed: edgePressP2Ref.current.dodge,
             };
             if (firstSubstep) {
               edgePressP1Ref.current = {
@@ -1655,35 +1692,38 @@ export function MatchArena({
                 heavy: false,
                 kick: false,
                 grapple: false,
+                dodge: false,
                 skill1: false,
                 skill2: false,
                 skill3: false,
                 surge: false,
                 assist: false,
-                dodgeDir: 0,
+                dashDir: 0,
               };
               edgePressP2Ref.current = {
                 light: false,
                 heavy: false,
                 kick: false,
                 grapple: false,
+                dodge: false,
                 skill1: false,
                 skill2: false,
                 skill3: false,
                 surge: false,
                 assist: false,
-                dodgeDir: 0,
+                dashDir: 0,
               };
               touch.lightPressed = false;
               touch.heavyPressed = false;
               touch.kickPressed = false;
               touch.grapplePressed = false;
+              touch.dodgePressed = false;
               touch.skill1Pressed = false;
               touch.skill2Pressed = false;
               touch.skill3Pressed = false;
               touch.surgePressed = false;
               touch.assistPressed = false;
-              touch.dodgeDir = 0;
+              touch.dashDir = 0;
             }
             if (firstSubstep) {
               try {
@@ -1765,10 +1805,12 @@ export function MatchArena({
               surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
               assistPressed:
                 edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
-              dodgeDir:
-                edgePressP1Ref.current.dodgeDir !== 0
-                  ? edgePressP1Ref.current.dodgeDir
-                  : touch.dodgeDir,
+              dashDir:
+                edgePressP1Ref.current.dashDir !== 0
+                  ? edgePressP1Ref.current.dashDir
+                  : touch.dashDir,
+              dodgePressed:
+                edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed),
             };
             if (firstSubstep) {
               edgePressP1Ref.current = {
@@ -1776,23 +1818,25 @@ export function MatchArena({
                 heavy: false,
                 kick: false,
                 grapple: false,
+                dodge: false,
                 skill1: false,
                 skill2: false,
                 skill3: false,
                 surge: false,
                 assist: false,
-                dodgeDir: 0,
+                dashDir: 0,
               };
               touch.lightPressed = false;
               touch.heavyPressed = false;
               touch.kickPressed = false;
               touch.grapplePressed = false;
+              touch.dodgePressed = false;
               touch.skill1Pressed = false;
               touch.skill2Pressed = false;
               touch.skill3Pressed = false;
               touch.surgePressed = false;
               touch.assistPressed = false;
-              touch.dodgeDir = 0;
+              touch.dashDir = 0;
             }
             if (firstSubstep) {
               try {
@@ -2003,12 +2047,12 @@ export function MatchArena({
         `${p1.roundsWon}|${p1.disarmTimer > 0 ? 1 : 0}|${p1.secondWindUsed ? 1 : 0}|` +
         `${q10(p1.ironWillCooldown)}|${q10(p1.disarmTimer)}|` +
         `${q10(p1.skillCooldowns[0])},${q10(p1.skillCooldowns[1])},${q10(p1.skillCooldowns[2])}|${q10(p1.counterStanceTimer)}|${q10(p1.stoneArmorTimer)}|` +
-        `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${q10(p1.burnTimer)}|${q10(p1.crackedGuardTimer)}|${q10(p1.soakedTimer)}|${q10(p1.tailwindTimer)}|${q10(p1.shockTimer)}|${q10(p1.dazzleTimer)}|${q10(p1.voidSiphonTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
+        `${q10(p1.glacialMirrorTimer)}|${q10(p1.chillTimer)}|${q10(p1.burnTimer)}|${q10(p1.crackedGuardTimer)}|${q10(p1.soakedTimer)}|${q10(p1.tailwindTimer)}|${q10(p1.shockTimer)}|${q10(p1.dazzleTimer)}|${q10(p1.voidSiphonTimer)}|${q10(p1.entangleTimer)}|${q10(p1.bleedTimer)}|${q10(p1.meltdownTimer)}|${q10(p1.venomTimer)}|${p1.mistSlowTimer > 0 ? 1 : 0}|${q10(p1.dodgeCooldown)}|` +
         `${Math.ceil(p2.hp)}|${Math.floor((p2.energy / Math.max(1, p2.maxEnergy)) * 100)}|` +
         `${p2.roundsWon}|${p2.disarmTimer > 0 ? 1 : 0}|${p2.voidStance ?? ''}|${p2.secondWindUsed ? 1 : 0}|` +
         `${q10(p2.ironWillCooldown)}|${q10(p2.disarmTimer)}|` +
         `${q10(p2.skillCooldowns[0])},${q10(p2.skillCooldowns[1])},${q10(p2.skillCooldowns[2])}|${q10(p2.counterStanceTimer)}|${q10(p2.stoneArmorTimer)}|` +
-        `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${q10(p2.burnTimer)}|${q10(p2.crackedGuardTimer)}|${q10(p2.soakedTimer)}|${q10(p2.tailwindTimer)}|${q10(p2.shockTimer)}|${q10(p2.dazzleTimer)}|${q10(p2.voidSiphonTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
+        `${q10(p2.glacialMirrorTimer)}|${q10(p2.chillTimer)}|${q10(p2.burnTimer)}|${q10(p2.crackedGuardTimer)}|${q10(p2.soakedTimer)}|${q10(p2.tailwindTimer)}|${q10(p2.shockTimer)}|${q10(p2.dazzleTimer)}|${q10(p2.voidSiphonTimer)}|${q10(p2.entangleTimer)}|${q10(p2.bleedTimer)}|${q10(p2.meltdownTimer)}|${q10(p2.venomTimer)}|${p2.mistSlowTimer > 0 ? 1 : 0}|${q10(p2.dodgeCooldown)}|` +
         `${c1Vis}:${c1.hits}:${c1.hitPulseId}:${c1.isActive ? 1 : 0}:${c1.totalDamage}:${c1.isNewRecord ? 1 : 0}:${c1.dynamicBonusTriggered ? 1 : 0}|` +
         `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}:${c2.dynamicBonusTriggered ? 1 : 0}|` +
         `${q10(p1.assistCooldown)}:${q10(p2.assistCooldown)}|${state.koFinisherCam ? 1 : 0}|` +
@@ -2953,19 +2997,23 @@ export function MatchArena({
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-amber-100/80">
                   <div>
                     <span className="font-semibold text-amber-200">Left Pad:</span>{' '}
-                    Move · Block · Jump · Crouch
+                    Move · Auto-Guard · Jump · Crouch
                   </div>
                   <div>
                     <span className="font-semibold text-amber-200">2× Left/Right:</span>{' '}
-                    Shadow-Step
+                    Infinite Dash
+                  </div>
+                  <div>
+                    <span className="font-semibold text-emerald-200">DODGE:</span>{' '}
+                    Shadow-Step (2.5s CD)
                   </div>
                   <div>
                     <span className="font-semibold text-amber-200">LIGHT / HEAVY / KICK:</span>{' '}
                     Directional &amp; Combo
                   </div>
                   <div>
-                    <span className="font-semibold text-cyan-200">GRAB / THROW / SKILL / SURGE:</span>{' '}
-                    Close Throw · Weapon · Skill · Burst
+                    <span className="font-semibold text-cyan-200">THROW / SKILL / SURGE:</span>{' '}
+                    Close Throw · Skill · Burst
                   </div>
                 </div>
               ) : mode === 'local_pvp' ? (
@@ -2973,19 +3021,19 @@ export function MatchArena({
                   <div>
                     <div className="font-bold text-amber-300">P1 (Left)</div>
                     <div>
-                      {`${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)} Move/Block · ${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} Jump/Crouch`}
+                      {`${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)} Move (2× Dash) · Auto-Guard · ${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} Jump/Crouch`}
                     </div>
                     <div>
-                      {`${formatKeyCode(keybinds.p1.light)}×3 Light · ${formatKeyCode(keybinds.p1.heavy)} Heavy · ${formatKeyCode(keybinds.p1.kick)} Kick · ${formatKeyCode(keybinds.p1.grapple)} Throw · ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} Skills · ${formatKeyCode(keybinds.p1.surge)} Surge`}
+                      {`${formatKeyCode(keybinds.p1.light)}×3 Light · ${formatKeyCode(keybinds.p1.heavy)} Heavy · ${formatKeyCode(keybinds.p1.kick)} Kick · ${formatKeyCode(keybinds.p1.grapple)} Throw · ${formatKeyCode(keybinds.p1.dodge)} Dodge · ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} Skills · ${formatKeyCode(keybinds.p1.surge)} Surge`}
                     </div>
                   </div>
                   <div>
                     <div className="font-bold text-cyan-300">P2 (Right)</div>
                     <div>
-                      {`${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)} Move/Block · ${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} Jump/Crouch`}
+                      {`${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)} Move (2× Dash) · Auto-Guard · ${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} Jump/Crouch`}
                     </div>
                     <div>
-                      {`${formatKeyCode(keybinds.p2.light)}×3 Light · ${formatKeyCode(keybinds.p2.heavy)} Heavy · ${formatKeyCode(keybinds.p2.kick)} Kick · ${formatKeyCode(keybinds.p2.grapple)} Throw · ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} Skills · ${formatKeyCode(keybinds.p2.surge)} Surge`}
+                      {`${formatKeyCode(keybinds.p2.light)}×3 Light · ${formatKeyCode(keybinds.p2.heavy)} Heavy · ${formatKeyCode(keybinds.p2.kick)} Kick · ${formatKeyCode(keybinds.p2.grapple)} Throw · ${formatKeyCode(keybinds.p2.dodge)} Dodge · ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} Skills · ${formatKeyCode(keybinds.p2.surge)} Surge`}
                     </div>
                   </div>
                 </div>
@@ -2995,13 +3043,13 @@ export function MatchArena({
                     <kbd className="font-mono-tabular text-amber-200">
                       {`${formatKeyCode(keybinds.single.left)} / ${formatKeyCode(keybinds.single.right)}`}
                     </kbd>{' '}
-                    Move / Block
+                    Walk · 2× Infinite Dash
                   </div>
                   <div>
-                    <kbd className="font-mono-tabular text-amber-200">
-                      {`2× ${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)}`}
+                    <kbd className="font-mono-tabular text-emerald-200">
+                      {formatKeyCode(keybinds.single.dodge)}
                     </kbd>{' '}
-                    Shadow-Step
+                    Shadow-Step Dodge (2.5s CD)
                   </div>
                   <div>
                     <kbd className="font-mono-tabular text-amber-200">
@@ -3854,6 +3902,7 @@ export function MatchArena({
           surgeReady={hud.p1.energy >= hud.p1.maxEnergy}
           energyPct={(hud.p1.energy / hud.p1.maxEnergy) * 100}
           skillCooldowns={hud.p1.skillCooldowns}
+          dodgeCooldown={hud.p1.dodgeCooldown}
           assistAvailable={Boolean(
             hud.crew?.active && hud.crew.p1NextAssistStyle,
           )}
@@ -4153,8 +4202,8 @@ export function MatchArena({
       {!isReplayMode && !showTouchControls && mode !== 'ai_vs_ai' && (
         <div className="pointer-events-none hidden md:block absolute bottom-3 right-4 z-20 text-[11px] text-amber-100/45">
           {mode === 'local_pvp'
-            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)} · Skills ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} · ${formatKeyCode(keybinds.p1.surge)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)} · Skills ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} · ${formatKeyCode(keybinds.p2.surge)}`
-            : `${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)} Move · 2× Step · Away Block · ${formatKeyCode(keybinds.single.light)}×3 Auto · ${formatKeyCode(keybinds.single.heavy)} Heavy · ${formatKeyCode(keybinds.single.kick)} Kick · ${formatKeyCode(keybinds.single.grapple)} Throw · ${formatKeyCode(keybinds.single.skill1)}/${formatKeyCode(keybinds.single.skill2)}/${formatKeyCode(keybinds.single.skill3)} Skills · ${formatKeyCode(keybinds.single.surge)} Surge`}
+            ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)} · ${formatKeyCode(keybinds.p1.dodge)} Dodge · Skills ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} · ${formatKeyCode(keybinds.p1.surge)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)} · ${formatKeyCode(keybinds.p2.dodge)} Dodge · Skills ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} · ${formatKeyCode(keybinds.p2.surge)}`
+            : `${formatKeyCode(keybinds.single.left)}/${formatKeyCode(keybinds.single.right)} Move · 2× Dash · ${formatKeyCode(keybinds.single.dodge)} Dodge · Auto-Guard · ${formatKeyCode(keybinds.single.light)}×3 Auto · ${formatKeyCode(keybinds.single.heavy)} Heavy · ${formatKeyCode(keybinds.single.kick)} Kick · ${formatKeyCode(keybinds.single.grapple)} Throw · ${formatKeyCode(keybinds.single.skill1)}/${formatKeyCode(keybinds.single.skill2)}/${formatKeyCode(keybinds.single.skill3)} Skills · ${formatKeyCode(keybinds.single.surge)} Surge`}
         </div>
       )}
 

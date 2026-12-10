@@ -1,9 +1,12 @@
 import {ReactNode, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Biohazard,
   BookOpen,
   Columns2,
   Flame,
   Footprints,
+  Hammer,
+  Leaf,
   Moon,
   Mountain,
   Play,
@@ -162,6 +165,38 @@ const TAB_ACCENTS: Record<
     signatureCard:
       'bg-gradient-to-br from-fuchsia-950/60 via-[#150819]/95 to-purple-950/45 border-fuchsia-400/55',
   },
+  wood: {
+    text: 'text-green-300',
+    activeTab:
+      'bg-green-500/22 border-green-400/65 text-green-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-green-500 to-lime-300',
+    signatureCard:
+      'bg-gradient-to-br from-green-950/60 via-[#09160d]/95 to-lime-950/40 border-green-400/50',
+  },
+  metal: {
+    text: 'text-slate-200',
+    activeTab:
+      'bg-slate-400/22 border-slate-300/65 text-slate-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-slate-300 to-rose-400',
+    signatureCard:
+      'bg-gradient-to-br from-slate-900/75 via-[#11151d]/95 to-rose-950/40 border-slate-300/50',
+  },
+  magma: {
+    text: 'text-red-300',
+    activeTab:
+      'bg-red-500/22 border-red-400/65 text-red-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-red-500 via-orange-400 to-yellow-200',
+    signatureCard:
+      'bg-gradient-to-br from-red-950/65 via-[#1b0a09]/95 to-orange-950/45 border-red-400/55',
+  },
+  venom: {
+    text: 'text-purple-300',
+    activeTab:
+      'bg-purple-500/22 border-purple-400/65 text-purple-100 shadow-sm',
+    barFill: 'bg-gradient-to-r from-purple-500 to-lime-300',
+    signatureCard:
+      'bg-gradient-to-br from-purple-950/65 via-[#15091b]/95 to-lime-950/35 border-purple-400/55',
+  },
 };
 
 function StyleIcon({
@@ -178,6 +213,10 @@ function StyleIcon({
   if (style === 'lightning') return <Zap className={className} />;
   if (style === 'ice') return <Snowflake className={className} />;
   if (style === 'light') return <Sun className={className} />;
+  if (style === 'wood') return <Leaf className={className} />;
+  if (style === 'metal') return <Hammer className={className} />;
+  if (style === 'magma') return <Flame className={className} />;
+  if (style === 'venom') return <Biohazard className={className} />;
   return <Moon className={className} />;
 }
 
@@ -381,6 +420,7 @@ function PlayerMovelistPane({
       heavy: formatKeyCode(keybinds.heavy),
       kick: formatKeyCode(keybinds.kick),
       grapple: formatKeyCode(keybinds.grapple),
+      dodge: formatKeyCode(keybinds.dodge),
       skill1: formatKeyCode(keybinds.skill1),
       skill2: formatKeyCode(keybinds.skill2),
       skill3: formatKeyCode(keybinds.skill3),

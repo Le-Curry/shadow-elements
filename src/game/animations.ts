@@ -309,6 +309,95 @@ function getBaseStance(style: ElementStyle, time: number): JointAngles {
     };
   }
 
+  if (style === 'wood') {
+    // Ren: Grounded, balanced martial-monk stance twirling his three-section staff gently
+    const flow = Math.sin(time * 2.5);
+    const whip = Math.sin(time * 3.4) * 0.14;
+    return {
+      pelvisY: -98.5 + breathe * 1.6,
+      pelvisX: flow * 2.0,
+      torsoAngle: 0.08 + breathe * 0.015 + flow * 0.016,
+      headTilt: -0.04 - flow * 0.01,
+      frontThigh: 0.24 + flow * 0.018,
+      frontShin: 0.18 + breathe * 0.012,
+      backThigh: -0.23 + flow * 0.014,
+      backShin: 0.15,
+      frontShoulder: 0.88 + flow * 0.07,
+      frontElbow: 0.78 + Math.cos(time * 3.4) * 0.09,
+      backShoulder: -0.18 - flow * 0.06,
+      backElbow: 1.08 + breathe * 0.04,
+      weaponAngleOffset: -0.16 + whip,
+      backWeaponAngleOffset: 0.2,
+    };
+  }
+
+  if (style === 'metal') {
+    // Jin: Sharp, poised samurai dual-hook-sword guard with rhythmic wrist twirl
+    const poise = Math.sin(time * 2.7);
+    const snapCycle = ((time % 3.6) + 3.6) % 3.6;
+    const hookSpin = snapCycle < 0.42 ? easeInOutCubic(snapCycle / 0.42) * Math.PI * 2 : 0;
+    return {
+      pelvisY: -98.5 + breathe * 1.5,
+      pelvisX: 1.2 + poise * 1.6,
+      torsoAngle: 0.09 + breathe * 0.014,
+      headTilt: -0.04 - poise * 0.01,
+      frontThigh: 0.23 + poise * 0.014,
+      frontShin: 0.17 + breathe * 0.01,
+      backThigh: -0.23 + poise * 0.014,
+      backShin: 0.15,
+      frontShoulder: 0.96 + Math.sin(time * 2.7 - 0.4) * 0.05,
+      frontElbow: 0.86 - breathe * 0.03,
+      backShoulder: -0.32 - Math.sin(time * 2.7 - 0.5) * 0.05,
+      backElbow: 1.06 + breathe * 0.04,
+      weaponAngleOffset: -0.36 + Math.sin(time * 3.0) * 0.06 + hookSpin,
+      backWeaponAngleOffset: 0.54 - Math.sin(time * 3.0) * 0.06,
+    };
+  }
+
+  if (style === 'magma') {
+    // Goro: Heavy-shouldered volcanic brawler poise gripping twin battle axes
+    const heave = easeInOutCubic(Math.sin(time * 2.3) * 0.5 + 0.5);
+    const shift = Math.sin(time * 2.0);
+    return {
+      pelvisY: -96 + heave * 2.0,
+      pelvisX: -1.5 + shift * 2.8,
+      torsoAngle: 0.14 + heave * 0.02 + shift * 0.018,
+      headTilt: -0.06 - shift * 0.012,
+      frontThigh: 0.27 + shift * 0.022,
+      frontShin: 0.21 + heave * 0.016,
+      backThigh: -0.27 + shift * 0.02,
+      backShin: 0.18,
+      frontShoulder: 0.82 + heave * 0.06,
+      frontElbow: 0.92 - heave * 0.04,
+      backShoulder: -0.34 - shift * 0.05,
+      backElbow: 0.98 + heave * 0.04,
+      weaponAngleOffset: -0.68 + Math.sin(time * 2.0 - 0.4) * 0.08,
+      backWeaponAngleOffset: 0.62 + Math.cos(time * 2.0 - 0.4) * 0.07,
+    };
+  }
+
+  if (style === 'venom') {
+    // Mei: Sleek, spring-loaded kunoichi fan-dancer stance with rhythmic wrist flicks
+    const coil = easeInOutCubic(Math.sin(time * 3.8) * 0.5 + 0.5);
+    const fanWave = Math.sin(time * 4.4) * 0.12;
+    return {
+      pelvisY: -97 + coil * 2.0,
+      pelvisX: 2.2 + sub * 1.8,
+      torsoAngle: 0.13 + coil * 0.02,
+      headTilt: -0.07 - coil * 0.012,
+      frontThigh: 0.25 + coil * 0.02,
+      frontShin: 0.2 + coil * 0.018,
+      backThigh: -0.24 - coil * 0.016,
+      backShin: 0.17,
+      frontShoulder: 1.02 + coil * 0.06,
+      frontElbow: 0.96 - coil * 0.05,
+      backShoulder: -0.36 - Math.sin(time * 3.8 - 0.5) * 0.06,
+      backElbow: 1.12 + coil * 0.05,
+      weaponAngleOffset: -0.44 + fanWave,
+      backWeaponAngleOffset: 0.58 - fanWave,
+    };
+  }
+
   // Hayate (wind): Sleek, upright assassin poise with agile bounce & periodic reverse-grip dagger palm spins
   const coil = easeInOutCubic(Math.sin(time * 4.2) * 0.5 + 0.5);
   const spinCycle = ((time % 3.1) + 3.1) % 3.1;
@@ -384,22 +473,30 @@ export function getJointAngles(
       const freq =
         style === 'wind'
           ? 13.6
-          : style === 'lightning'
-            ? 12.6
-            : style === 'light'
-              ? 12.0
-              : style === 'ice'
-                ? 11.4
-                : style === 'fire'
-                  ? 10.6
-                  : style === 'water'
-                    ? 10.0
-                    : 8.2;
+          : style === 'venom'
+            ? 13.2
+            : style === 'lightning'
+              ? 12.6
+              : style === 'light'
+                ? 12.0
+                : style === 'ice'
+                  ? 11.4
+                  : style === 'wood'
+                    ? 10.8
+                    : style === 'fire'
+                      ? 10.6
+                      : style === 'metal'
+                        ? 10.4
+                        : style === 'water'
+                          ? 10.0
+                          : style === 'magma'
+                            ? 8.8
+                            : 8.2;
       const cycle = elapsed * freq;
       const s = Math.sin(cycle);
       const c = Math.cos(cycle);
-      const isHeavy = style === 'earth';
-      const isNinja = style === 'wind';
+      const isHeavy = style === 'earth' || style === 'magma';
+      const isNinja = style === 'wind' || style === 'venom';
       const stride = isNinja ? 0.46 : isHeavy ? 0.34 : 0.4;
       const leanAdd = isNinja ? 0.12 : isHeavy ? 0.06 : 0.06;
       const bob = isHeavy ? Math.abs(c) * 3.8 : isNinja ? Math.abs(c) * 2.2 : Math.abs(c) * 3.0;
@@ -418,6 +515,27 @@ export function getJointAngles(
         backShoulder: isNinja ? -0.56 + s * 0.12 : idle.backShoulder + s * 0.15,
         weaponAngleOffset:
           idle.weaponAngleOffset + (isHeavy ? c * 0.07 : s * 0.05),
+      };
+    }
+
+    case 'dash': {
+      const p = actionDuration > 0 ? clamp01(actionTime / actionDuration) : 0;
+      const thrust = Math.sin(Math.min(1, p * 1.25) * Math.PI);
+      return {
+        ...idle,
+        pelvisY: -86 + thrust * 4,
+        pelvisX: 12,
+        torsoAngle: idle.torsoAngle + 0.24,
+        headTilt: -0.1,
+        frontThigh: 0.56 + thrust * 0.14,
+        frontShin: 0.44 + thrust * 0.12,
+        backThigh: -0.58 - thrust * 0.12,
+        backShin: 0.24,
+        frontShoulder: idle.frontShoulder - 0.18,
+        frontElbow: idle.frontElbow + 0.12,
+        backShoulder: idle.backShoulder - 0.26,
+        backElbow: idle.backElbow + 0.15,
+        weaponAngleOffset: idle.weaponAngleOffset - 0.14,
       };
     }
 
@@ -497,7 +615,11 @@ export function getJointAngles(
         backThigh: -0.15,
         backShin: 1.25,
         frontShoulder:
-          style === 'fire' || style === 'wind' || style === 'lightning'
+          style === 'fire' ||
+          style === 'wind' ||
+          style === 'lightning' ||
+          style === 'metal' ||
+          style === 'venom'
             ? 1.25
             : 0.85,
         frontElbow: 0.95,
@@ -506,9 +628,9 @@ export function getJointAngles(
         weaponAngleOffset:
           style === 'fire'
             ? -0.8
-            : style === 'earth'
-              ? -1.3
-              : style === 'water'
+            : style === 'earth' || style === 'magma'
+              ? -1.1
+              : style === 'water' || style === 'wood'
                 ? 0.2
                 : style === 'lightning'
                   ? -0.3
@@ -536,9 +658,9 @@ export function getJointAngles(
         weaponAngleOffset:
           style === 'fire'
             ? -0.35
-            : style === 'earth'
-              ? -0.9
-              : style === 'water'
+            : style === 'earth' || style === 'magma'
+              ? -0.85
+              : style === 'water' || style === 'wood'
                 ? 0.1
                 : style === 'lightning'
                   ? -0.2
@@ -564,14 +686,20 @@ export function getJointAngles(
         backShoulder: 1.15,
         backElbow: 1.35,
         weaponAngleOffset:
-          style === 'fire' || style === 'wind' || style === 'ice' ? 0.65 : 0.4,
+          style === 'fire' ||
+          style === 'wind' ||
+          style === 'ice' ||
+          style === 'metal' ||
+          style === 'venom'
+            ? 0.65
+            : 0.4,
         backWeaponAngleOffset: 0.7,
       };
     }
 
     case 'skill': {
       if (style === 'fire') {
-        // Ember Counter blazing parry guard
+        // Ember Counter blazing guard stance
         return {
           ...idle,
           pelvisY: -64,
@@ -706,6 +834,85 @@ export function getJointAngles(
           backShoulder: 1.18,
           backElbow: 0.42,
           weaponAngleOffset: spin,
+        };
+      }
+      if (style === 'wood') {
+        // Ren: Bramble Lash wide-whirling three-section staff flourish
+        return {
+          ...idle,
+          pelvisY: -70,
+          pelvisX: 10,
+          torsoAngle: 0.28,
+          headTilt: -0.1,
+          frontThigh: 0.8,
+          frontShin: 0.88,
+          backThigh: -0.78,
+          backShin: 0.36,
+          frontShoulder: 1.72,
+          frontElbow: 0.16,
+          backShoulder: -0.68,
+          backElbow: 0.62,
+          weaponAngleOffset: elapsed * 18,
+        };
+      }
+      if (style === 'metal') {
+        // Jin: Twin Hook Swords crossed crescent lock & parry-slash lunge
+        return {
+          ...idle,
+          pelvisY: -66,
+          pelvisX: 14,
+          torsoAngle: 0.36,
+          headTilt: -0.14,
+          frontThigh: 0.84,
+          frontShin: 0.86,
+          backThigh: -0.82,
+          backShin: 0.32,
+          frontShoulder: 1.56,
+          frontElbow: 0.18,
+          backShoulder: 1.32,
+          backElbow: 0.34,
+          weaponAngleOffset: 0.28,
+          backWeaponAngleOffset: -0.34,
+        };
+      }
+      if (style === 'magma') {
+        // Goro: Volcanic twin-axe overhead slam / ground fissure stance
+        return {
+          ...idle,
+          pelvisY: -60,
+          pelvisX: 12,
+          torsoAngle: 0.52,
+          headTilt: -0.16,
+          frontThigh: 0.94,
+          frontShin: 1.08,
+          backThigh: -0.86,
+          backShin: 0.38,
+          frontShoulder: 1.48,
+          frontElbow: 0.22,
+          backShoulder: 1.24,
+          backElbow: 0.32,
+          weaponAngleOffset: 0.44,
+          backWeaponAngleOffset: -0.36,
+        };
+      }
+      if (style === 'venom') {
+        // Mei: Serpent Waltz sweeping twin razor-fan arc
+        return {
+          ...idle,
+          pelvisY: -78,
+          pelvisX: 14,
+          torsoAngle: 0.34,
+          headTilt: -0.12,
+          frontThigh: 0.96,
+          frontShin: 1.08,
+          backThigh: -0.58,
+          backShin: 0.72,
+          frontShoulder: 1.88,
+          frontElbow: 0.14,
+          backShoulder: -0.82,
+          backElbow: 0.28,
+          weaponAngleOffset: 0.26,
+          backWeaponAngleOffset: -0.32,
         };
       }
       // Void Phase shadowy glide
@@ -898,8 +1105,20 @@ export function getJointAngles(
             backShin: 0.22,
             frontShoulder: 1.64,
             frontElbow: 0.06,
-            backShoulder: style === 'wind' ? 1.56 : -0.65,
-            backElbow: style === 'wind' ? 0.12 : 0.48,
+            backShoulder:
+              style === 'wind' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 1.56
+                : -0.65,
+            backElbow:
+              style === 'wind' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 0.12
+                : 0.48,
             weaponAngleOffset: style === 'earth' ? -0.05 : style === 'water' ? 0.0 : 0.12,
             backWeaponAngleOffset: 0.06,
           };
@@ -935,8 +1154,20 @@ export function getJointAngles(
             backShin: 0.24,
             frontShoulder: 2.68,
             frontElbow: 0.12,
-            backShoulder: style === 'earth' ? 2.15 : -0.65,
-            backElbow: style === 'earth' ? 0.25 : 0.55,
+            backShoulder:
+              style === 'earth' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 2.15
+                : -0.65,
+            backElbow:
+              style === 'earth' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 0.25
+                : 0.55,
             weaponAngleOffset: style === 'earth' ? -0.15 : -0.1,
             backWeaponAngleOffset: -0.15,
           };
@@ -971,8 +1202,20 @@ export function getJointAngles(
             backShin: 1.02,
             frontShoulder: 1.14,
             frontElbow: 0.1,
-            backShoulder: style === 'wind' ? 1.05 : -0.58,
-            backElbow: style === 'wind' ? 0.14 : 0.6,
+            backShoulder:
+              style === 'wind' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 1.05
+                : -0.58,
+            backElbow:
+              style === 'wind' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 0.14
+                : 0.6,
             weaponAngleOffset: style === 'earth' ? 0.22 : 0.18,
             backWeaponAngleOffset: 0.18,
           };
@@ -1008,8 +1251,20 @@ export function getJointAngles(
           backShin: 1.35,
           frontShoulder: 1.72,
           frontElbow: 0.08,
-          backShoulder: style === 'wind' ? 1.54 : -0.58,
-          backElbow: style === 'wind' ? 0.12 : 0.6,
+          backShoulder:
+            style === 'wind' ||
+            style === 'metal' ||
+            style === 'magma' ||
+            style === 'venom'
+              ? 1.54
+              : -0.58,
+          backElbow:
+            style === 'wind' ||
+            style === 'metal' ||
+            style === 'magma' ||
+            style === 'venom'
+              ? 0.12
+              : 0.6,
           weaponAngleOffset: style === 'earth' ? 0.14 : 0.06,
           backWeaponAngleOffset: -0.1,
         };
@@ -1737,6 +1992,404 @@ export function getJointAngles(
         return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
       }
 
+      if (style === 'wood') {
+        // Ren: 3-hit Three-Section Staff chain (Whip Jab -> Mid Whirl -> Overhead Whip Crack)
+        if (comboStep === 2) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -66,
+            pelvisX: 4,
+            torsoAngle: 0.34,
+            frontShoulder: 0.28,
+            frontElbow: 1.08,
+            backShoulder: 0.45,
+            backElbow: 1.24,
+            weaponAngleOffset: -0.68,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -68,
+            pelvisX: 20,
+            torsoAngle: 0.46,
+            frontThigh: 0.84,
+            frontShin: 0.82,
+            backThigh: -0.8,
+            backShin: 0.28,
+            frontShoulder: 1.82,
+            frontElbow: 0.12,
+            backShoulder: -0.65,
+            backElbow: 0.48,
+            weaponAngleOffset: 0.36,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        if (comboStep === 3) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -76,
+            pelvisX: -8,
+            torsoAngle: -0.22,
+            frontShoulder: 2.65,
+            frontElbow: 0.42,
+            backShoulder: 1.75,
+            backElbow: 0.88,
+            weaponAngleOffset: -0.78,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -64,
+            pelvisX: 26,
+            torsoAngle: 0.56,
+            frontThigh: 0.9,
+            frontShin: 0.86,
+            backThigh: -0.88,
+            backShin: 0.24,
+            frontShoulder: 1.18,
+            frontElbow: 0.08,
+            backShoulder: -0.58,
+            backElbow: 0.42,
+            weaponAngleOffset: 0.44,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: -4,
+          torsoAngle: 0.16,
+          frontShoulder: 0.44,
+          frontElbow: 1.38,
+          backShoulder: 0.65,
+          backElbow: 1.2,
+          weaponAngleOffset: -0.52,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: 18,
+          torsoAngle: 0.42,
+          frontThigh: 0.78,
+          frontShin: 0.82,
+          backThigh: -0.72,
+          backShin: 0.3,
+          frontShoulder: 1.56,
+          frontElbow: 0.1,
+          backShoulder: -0.42,
+          backElbow: 0.85,
+          weaponAngleOffset: 0.14,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'metal') {
+        // Jin: 3-hit Twin Hook Swords chain (Front Crescent Slash -> Offhand Hook Slice -> Linked Double Cross Rip)
+        if (comboStep === 2) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -68,
+            pelvisX: 4,
+            torsoAngle: 0.3,
+            frontShoulder: 0.36,
+            frontElbow: 1.04,
+            backShoulder: 0.18,
+            backElbow: 1.36,
+            weaponAngleOffset: -0.32,
+            backWeaponAngleOffset: -0.78,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -70,
+            pelvisX: 20,
+            torsoAngle: 0.46,
+            frontShoulder: 0.56,
+            frontElbow: 0.92,
+            backShoulder: 1.82,
+            backElbow: 0.1,
+            weaponAngleOffset: -0.24,
+            backWeaponAngleOffset: 0.24,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        if (comboStep === 3) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -64,
+            pelvisX: -8,
+            torsoAngle: 0.44,
+            frontShoulder: 2.18,
+            frontElbow: 0.88,
+            backShoulder: 2.02,
+            backElbow: 0.95,
+            weaponAngleOffset: -0.74,
+            backWeaponAngleOffset: 0.74,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -72,
+            pelvisX: 26,
+            torsoAngle: 0.54,
+            frontThigh: 0.88,
+            frontShin: 0.8,
+            backThigh: -0.9,
+            backShin: 0.24,
+            frontShoulder: 1.32,
+            frontElbow: 0.08,
+            backShoulder: 1.88,
+            backElbow: 0.1,
+            weaponAngleOffset: 0.34,
+            backWeaponAngleOffset: -0.34,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -69,
+          pelvisX: -4,
+          torsoAngle: 0.18,
+          frontShoulder: 0.42,
+          frontElbow: 1.46,
+          backShoulder: 0.72,
+          backElbow: 1.18,
+          weaponAngleOffset: -0.82,
+          backWeaponAngleOffset: 0.46,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: 16,
+          torsoAngle: 0.44,
+          frontThigh: 0.78,
+          frontShin: 0.84,
+          backThigh: -0.7,
+          backShin: 0.32,
+          frontShoulder: 1.68,
+          frontElbow: 0.12,
+          backShoulder: 1.24,
+          backElbow: 0.38,
+          weaponAngleOffset: 0.2,
+          backWeaponAngleOffset: 0.14,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'magma') {
+        // Goro: 3-hit Twin Battle Axes chain (Right Overhead Chop -> Left Rising Cleave -> Double Crushing X-Slam)
+        if (comboStep === 2) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -64,
+            pelvisX: 2,
+            torsoAngle: 0.38,
+            frontShoulder: 0.42,
+            frontElbow: 1.0,
+            backShoulder: -0.45,
+            backElbow: 1.18,
+            weaponAngleOffset: -0.28,
+            backWeaponAngleOffset: -0.72,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -68,
+            pelvisX: 20,
+            torsoAngle: 0.48,
+            frontShoulder: 0.62,
+            frontElbow: 0.88,
+            backShoulder: 1.92,
+            backElbow: 0.14,
+            weaponAngleOffset: -0.22,
+            backWeaponAngleOffset: 0.34,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        if (comboStep === 3) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -78,
+            pelvisX: -10,
+            torsoAngle: -0.24,
+            frontShoulder: 2.68,
+            frontElbow: 0.48,
+            backShoulder: 2.48,
+            backElbow: 0.56,
+            weaponAngleOffset: -0.78,
+            backWeaponAngleOffset: 0.72,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -58,
+            pelvisX: 28,
+            torsoAngle: 0.64,
+            frontThigh: 0.94,
+            frontShin: 1.08,
+            backThigh: -0.88,
+            backShin: 0.26,
+            frontShoulder: 1.02,
+            frontElbow: 0.12,
+            backShoulder: 0.88,
+            backElbow: 0.22,
+            weaponAngleOffset: 0.48,
+            backWeaponAngleOffset: -0.42,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -66,
+          pelvisX: -6,
+          torsoAngle: 0.22,
+          frontShoulder: 2.38,
+          frontElbow: 0.78,
+          backShoulder: 0.32,
+          backElbow: 1.18,
+          weaponAngleOffset: -0.82,
+          backWeaponAngleOffset: 0.35,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -62,
+          pelvisX: 20,
+          torsoAngle: 0.54,
+          frontThigh: 0.86,
+          frontShin: 0.92,
+          backThigh: -0.78,
+          backShin: 0.3,
+          frontShoulder: 1.38,
+          frontElbow: 0.12,
+          backShoulder: 0.82,
+          backElbow: 0.56,
+          weaponAngleOffset: 0.38,
+          backWeaponAngleOffset: 0.15,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'venom') {
+        // Mei: 3-hit Twin War Fans chain (Swift Fan Snap -> Offhand Spin Sweep -> Leaping Double-Fan X-Cut)
+        if (comboStep === 2) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -68,
+            pelvisX: 6,
+            torsoAngle: 0.32,
+            frontShoulder: 0.28,
+            frontElbow: 1.06,
+            backShoulder: 0.12,
+            backElbow: 1.34,
+            weaponAngleOffset: -0.35,
+            backWeaponAngleOffset: -0.82,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -72,
+            pelvisX: 20,
+            torsoAngle: 0.46,
+            frontShoulder: 0.52,
+            frontElbow: 0.88,
+            backShoulder: 1.88,
+            backElbow: 0.1,
+            weaponAngleOffset: -0.28,
+            backWeaponAngleOffset: 0.22,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        if (comboStep === 3) {
+          const windPose: JointAngles = {
+            ...idle,
+            pelvisY: -64,
+            pelvisX: -8,
+            torsoAngle: 0.48,
+            frontShoulder: 2.12,
+            frontElbow: 0.96,
+            backShoulder: 1.94,
+            backElbow: 1.0,
+            weaponAngleOffset: -0.68,
+            backWeaponAngleOffset: 0.68,
+          };
+          const activePose: JointAngles = {
+            ...idle,
+            pelvisY: -80,
+            pelvisX: 26,
+            torsoAngle: 0.56,
+            frontThigh: 0.92,
+            frontShin: 0.82,
+            backThigh: -0.92,
+            backShin: 0.26,
+            frontShoulder: 1.3,
+            frontElbow: 0.08,
+            backShoulder: 1.92,
+            backElbow: 0.1,
+            weaponAngleOffset: 0.36,
+            backWeaponAngleOffset: -0.36,
+          };
+          if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+          if (actionTime < windup + active)
+            return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+          return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+        }
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -69,
+          pelvisX: -4,
+          torsoAngle: 0.18,
+          frontShoulder: 0.42,
+          frontElbow: 1.48,
+          backShoulder: 0.78,
+          backElbow: 1.18,
+          weaponAngleOffset: -0.84,
+          backWeaponAngleOffset: 0.48,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: 18,
+          torsoAngle: 0.44,
+          frontThigh: 0.8,
+          frontShin: 0.82,
+          backThigh: -0.7,
+          backShin: 0.32,
+          frontShoulder: 1.72,
+          frontElbow: 0.1,
+          backShoulder: 1.36,
+          backElbow: 0.34,
+          weaponAngleOffset: 0.22,
+          backWeaponAngleOffset: 0.16,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
       // Wind: 3-hit twin dagger chain
       if (comboStep === 2) {
         // Off-hand reverse dagger whip
@@ -2003,8 +2656,22 @@ export function getJointAngles(
             backShin: 0.2,
             frontShoulder: 1.38,
             frontElbow: 0.08,
-            backShoulder: style === 'earth' ? 0.95 : style === 'wind' ? 1.72 : -0.68,
-            backElbow: style === 'wind' ? 0.14 : 0.35,
+            backShoulder:
+              style === 'earth'
+                ? 0.95
+                : style === 'wind' ||
+                    style === 'metal' ||
+                    style === 'magma' ||
+                    style === 'venom'
+                  ? 1.72
+                  : -0.68,
+            backElbow:
+              style === 'wind' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 0.14
+                : 0.35,
             weaponAngleOffset: 0.24,
             backWeaponAngleOffset: -0.2,
           };
@@ -2040,8 +2707,20 @@ export function getJointAngles(
             backShin: 0.22,
             frontShoulder: 2.82,
             frontElbow: 0.08,
-            backShoulder: style === 'earth' ? 2.35 : -0.75,
-            backElbow: style === 'earth' ? 0.22 : 0.42,
+            backShoulder:
+              style === 'earth' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 2.35
+                : -0.75,
+            backElbow:
+              style === 'earth' ||
+              style === 'metal' ||
+              style === 'magma' ||
+              style === 'venom'
+                ? 0.22
+                : 0.42,
             weaponAngleOffset: -0.22,
             backWeaponAngleOffset: 0.22,
           };
@@ -2074,7 +2753,15 @@ export function getJointAngles(
             backShin: 0.34,
             frontShoulder: 0.96,
             frontElbow: 0.1,
-            backShoulder: style === 'earth' ? 0.75 : style === 'wind' ? 1.18 : -0.7,
+            backShoulder:
+              style === 'earth'
+                ? 0.75
+                : style === 'wind' ||
+                    style === 'metal' ||
+                    style === 'magma' ||
+                    style === 'venom'
+                  ? 1.18
+                  : -0.7,
             backElbow: 0.25,
             weaponAngleOffset: 0.38,
             backWeaponAngleOffset: -0.25,
@@ -2116,7 +2803,15 @@ export function getJointAngles(
           backShin: 0.7,
           frontShoulder: 0.55,
           frontElbow: 0.08,
-          backShoulder: style === 'earth' ? 0.42 : style === 'wind' ? 0.75 : -0.7,
+          backShoulder:
+            style === 'earth'
+              ? 0.42
+              : style === 'wind' ||
+                  style === 'metal' ||
+                  style === 'magma' ||
+                  style === 'venom'
+                ? 0.75
+                : -0.7,
           backElbow: 0.25,
           weaponAngleOffset: 0.44,
           backWeaponAngleOffset: -0.35,
@@ -2365,6 +3060,152 @@ export function getJointAngles(
           backShoulder: -0.55,
           backElbow: 0.45,
           weaponAngleOffset: 0.48,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'wood') {
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -78,
+          pelvisX: -14,
+          torsoAngle: -0.24,
+          frontShoulder: 2.72,
+          frontElbow: 0.45,
+          backShoulder: 1.95,
+          backElbow: 0.85,
+          weaponAngleOffset: -0.78,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -64,
+          pelvisX: 28,
+          torsoAngle: 0.58,
+          frontThigh: 0.94,
+          frontShin: 0.92,
+          backThigh: -0.88,
+          backShin: 0.22,
+          frontShoulder: 1.3,
+          frontElbow: 0.08,
+          backShoulder: -0.56,
+          backElbow: 0.44,
+          weaponAngleOffset: 0.46,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'metal') {
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -64,
+          pelvisX: -12,
+          torsoAngle: 0.24,
+          frontShoulder: 0.22,
+          frontElbow: 1.54,
+          backShoulder: -0.12,
+          backElbow: 1.52,
+          weaponAngleOffset: -0.62,
+          backWeaponAngleOffset: 0.62,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: 28,
+          torsoAngle: 0.54,
+          frontThigh: 0.92,
+          frontShin: 0.86,
+          backThigh: -0.92,
+          backShin: 0.22,
+          frontShoulder: 1.54,
+          frontElbow: 0.06,
+          backShoulder: 1.62,
+          backElbow: 0.08,
+          weaponAngleOffset: 0.24,
+          backWeaponAngleOffset: -0.24,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'magma') {
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -84,
+          pelvisX: -16,
+          torsoAngle: -0.32,
+          frontThigh: 0.4,
+          frontShin: 0.42,
+          backThigh: -0.66,
+          backShin: 0.46,
+          frontShoulder: 2.82,
+          frontElbow: 0.44,
+          backShoulder: 2.6,
+          backElbow: 0.56,
+          weaponAngleOffset: -0.72,
+          backWeaponAngleOffset: 0.68,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -58,
+          pelvisX: 28,
+          torsoAngle: 0.64,
+          frontThigh: 0.96,
+          frontShin: 1.12,
+          backThigh: -0.9,
+          backShin: 0.24,
+          frontShoulder: 0.96,
+          frontElbow: 0.12,
+          backShoulder: 0.84,
+          backElbow: 0.18,
+          weaponAngleOffset: 0.52,
+          backWeaponAngleOffset: -0.48,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, activePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(activePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'venom') {
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -64,
+          pelvisX: -10,
+          torsoAngle: 0.48,
+          frontThigh: 0.9,
+          frontShin: 1.2,
+          backThigh: -0.5,
+          backShin: 0.7,
+          frontShoulder: 2.18,
+          frontElbow: 0.96,
+          backShoulder: 2.0,
+          backElbow: 1.04,
+          weaponAngleOffset: -0.78,
+          backWeaponAngleOffset: 0.72,
+        };
+        const activePose: JointAngles = {
+          ...idle,
+          pelvisY: -78,
+          pelvisX: 28,
+          torsoAngle: 0.58,
+          frontThigh: 0.86,
+          frontShin: 0.76,
+          backThigh: -0.94,
+          backShin: 0.26,
+          frontShoulder: 1.38,
+          frontElbow: 0.1,
+          backShoulder: 1.88,
+          backElbow: 0.12,
+          weaponAngleOffset: 0.34,
+          backWeaponAngleOffset: -0.34,
         };
         if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
         if (actionTime < windup + active)
@@ -3262,6 +4103,93 @@ export function getJointAngles(
         return lerpAngles(idle, sunRingPose, snap);
       }
 
+      if (style === 'wood') {
+        // Ren: spins Three-Section Staff into a living emerald canopy halo
+        const woodPose: JointAngles = {
+          ...idle,
+          pelvisY: -74,
+          pelvisX: -2,
+          torsoAngle: 0.08,
+          headTilt: -0.06,
+          frontThigh: 0.56,
+          frontShin: 0.62,
+          backThigh: -0.54,
+          backShin: 0.42,
+          frontShoulder: 1.82,
+          frontElbow: 0.26,
+          backShoulder: -0.38,
+          backElbow: 0.94,
+          weaponAngleOffset: elapsed * 20,
+        };
+        return lerpAngles(idle, woodPose, snap);
+      }
+
+      if (style === 'metal') {
+        // Jin: crosses Twin Hook Swords into an iron-forged ring above his guard
+        const bladePose: JointAngles = {
+          ...idle,
+          pelvisY: -68,
+          pelvisX: 2,
+          torsoAngle: 0.18,
+          headTilt: -0.1,
+          frontThigh: 0.68,
+          frontShin: 0.82,
+          backThigh: -0.62,
+          backShin: 0.48,
+          frontShoulder: 0.36,
+          frontElbow: 1.66,
+          backShoulder: -0.14,
+          backElbow: 1.72,
+          weaponAngleOffset: -0.62,
+          backWeaponAngleOffset: 0.62,
+        };
+        return lerpAngles(idle, bladePose, snap);
+      }
+
+      if (style === 'magma') {
+        // Goro: raises Twin Magma Axes skyward as molten heat surges underfoot
+        const calderaPose: JointAngles = {
+          ...idle,
+          pelvisY: -88,
+          pelvisX: -4,
+          torsoAngle: -0.22,
+          headTilt: 0.1,
+          frontThigh: 0.46,
+          frontShin: 0.44,
+          backThigh: -0.48,
+          backShin: 0.4,
+          frontShoulder: 2.86,
+          frontElbow: 0.28,
+          backShoulder: 2.68,
+          backElbow: 0.34,
+          weaponAngleOffset: -0.38,
+          backWeaponAngleOffset: 0.38,
+        };
+        return lerpAngles(idle, calderaPose, snap);
+      }
+
+      if (style === 'venom') {
+        // Mei: spreads Twin Razor War Fans open in a lethal dancer arch
+        const dancerPose: JointAngles = {
+          ...idle,
+          pelvisY: -72,
+          pelvisX: 4,
+          torsoAngle: 0.16,
+          headTilt: -0.1,
+          frontThigh: 0.64,
+          frontShin: 0.78,
+          backThigh: -0.6,
+          backShin: 0.48,
+          frontShoulder: 1.98,
+          frontElbow: 0.22,
+          backShoulder: -0.92,
+          backElbow: 0.32,
+          weaponAngleOffset: 0.24,
+          backWeaponAngleOffset: -0.24,
+        };
+        return lerpAngles(idle, dancerPose, snap);
+      }
+
       // Kage (void): floats off the ground with arms outstretched
       const floatWave = Math.sin(elapsed * 5.2) * 4;
       const eclipsePose: JointAngles = {
@@ -3563,6 +4491,148 @@ export function getJointAngles(
         if (actionTime < windup + active)
           return lerpAngles(gatherPose, blastPose, easeOutCubic((actionTime - windup) / active));
         return lerpAngles(blastPose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'wood') {
+        // Wrath of the Ancient Grove: overhead staff coil -> explosive root-eruption slam
+        const coilPose: JointAngles = {
+          ...idle,
+          pelvisY: -88,
+          pelvisX: -12,
+          torsoAngle: -0.22,
+          frontShoulder: 2.75,
+          frontElbow: 0.38,
+          backShoulder: 2.25,
+          backElbow: 0.62,
+          weaponAngleOffset: elapsed * 18,
+        };
+        const slamPose: JointAngles = {
+          ...idle,
+          pelvisY: -56,
+          pelvisX: 24,
+          torsoAngle: 0.66,
+          frontThigh: 1.0,
+          frontShin: 1.24,
+          backThigh: -0.84,
+          backShin: 0.38,
+          frontShoulder: 0.86,
+          frontElbow: 0.1,
+          backShoulder: -0.45,
+          backElbow: 0.56,
+          weaponAngleOffset: 0.48,
+        };
+        if (actionTime < windup) return lerpAngles(idle, coilPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(coilPose, slamPose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(slamPose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'metal') {
+        // Thousand-Fold Blade Storm: crossed hook-sword draw -> lightning-fast multi-slash lunge
+        const windPose: JointAngles = {
+          ...idle,
+          pelvisY: -58,
+          pelvisX: -12,
+          torsoAngle: 0.46,
+          frontShoulder: 0.36,
+          frontElbow: 1.56,
+          backShoulder: -0.14,
+          backElbow: 1.62,
+          weaponAngleOffset: -0.68,
+          backWeaponAngleOffset: 0.68,
+        };
+        const dashSlashPose: JointAngles = {
+          ...idle,
+          pelvisY: -66,
+          pelvisX: 28,
+          torsoAngle: 0.64,
+          frontThigh: 0.94,
+          frontShin: 0.86,
+          backThigh: -0.94,
+          backShin: 0.24,
+          frontShoulder: 1.64,
+          frontElbow: 0.06,
+          backShoulder: 1.72,
+          backElbow: 0.08,
+          weaponAngleOffset: 0.22,
+          backWeaponAngleOffset: -0.22,
+        };
+        if (actionTime < windup) return lerpAngles(idle, windPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(windPose, dashSlashPose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(dashSlashPose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'magma') {
+        // Cataclysmic Magma Fissure: towering double-axe raise -> seismic molten ground rupture
+        const raisePose: JointAngles = {
+          ...idle,
+          pelvisY: -94,
+          pelvisX: -10,
+          torsoAngle: -0.28,
+          frontThigh: 0.5,
+          frontShin: 0.45,
+          backThigh: -0.45,
+          backShin: 0.4,
+          frontShoulder: 2.98,
+          frontElbow: 0.28,
+          backShoulder: 2.8,
+          backElbow: 0.36,
+          weaponAngleOffset: -0.48,
+          backWeaponAngleOffset: 0.48,
+        };
+        const slamPose: JointAngles = {
+          ...idle,
+          pelvisY: -52,
+          pelvisX: 24,
+          torsoAngle: 0.74,
+          frontThigh: 1.06,
+          frontShin: 1.44,
+          backThigh: -0.82,
+          backShin: 0.52,
+          frontShoulder: 0.62,
+          frontElbow: 0.1,
+          backShoulder: 0.54,
+          backElbow: 0.14,
+          weaponAngleOffset: 0.62,
+          backWeaponAngleOffset: -0.58,
+        };
+        if (actionTime < windup) return lerpAngles(idle, raisePose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(raisePose, slamPose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(slamPose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
+      }
+
+      if (style === 'venom') {
+        // Eclipse Viper Dance: coiled low sprint -> airborne twin-fan whirlwind slice
+        const gatherPose: JointAngles = {
+          ...idle,
+          pelvisY: -54,
+          pelvisX: -8,
+          torsoAngle: 0.52,
+          frontShoulder: 0.34,
+          frontElbow: 1.44,
+          backShoulder: 0.34,
+          backElbow: 1.44,
+          weaponAngleOffset: -0.62,
+          backWeaponAngleOffset: 0.62,
+        };
+        const dancePose: JointAngles = {
+          ...idle,
+          pelvisY: -86,
+          pelvisX: 22,
+          torsoAngle: 0.24,
+          frontShoulder: 2.28,
+          frontElbow: 0.12,
+          backShoulder: -1.12,
+          backElbow: 0.18,
+          weaponAngleOffset: 0.28,
+          backWeaponAngleOffset: -0.28,
+        };
+        if (actionTime < windup) return lerpAngles(idle, gatherPose, easeOutCubic(actionTime / windup));
+        if (actionTime < windup + active)
+          return lerpAngles(gatherPose, dancePose, easeOutCubic((actionTime - windup) / active));
+        return lerpAngles(dancePose, idle, easeInOutQuad((actionTime - windup - active) / recovery));
       }
 
       const gatherPose: JointAngles = {
@@ -4143,6 +5213,89 @@ export function getJointAngles(
         return lerpAngles(tucked, bowed, easeOutCubic((actionTime - 0.3) / 0.44));
       }
 
+      if (style === 'wood') {
+        // Ren: Plants three-section staff upright beside him with serene verdant monk poise
+        const plant: JointAngles = {
+          ...idle,
+          pelvisY: -84,
+          torsoAngle: -0.02 + breathe,
+          headTilt: -0.04,
+          frontThigh: 0.32,
+          frontShin: 0.24,
+          backThigh: -0.32,
+          backShin: 0.2,
+          frontShoulder: 1.18,
+          frontElbow: 0.24,
+          backShoulder: -0.28,
+          backElbow: 0.98,
+          weaponAngleOffset: -1.32,
+        };
+        return lerpAngles(idle, plant, easeOutCubic(actionTime / 0.44));
+      }
+
+      if (style === 'metal') {
+        // Jin: Sheathes twin hook swords crossed across shoulders in disciplined samurai stance
+        const salute: JointAngles = {
+          ...idle,
+          pelvisY: -83,
+          torsoAngle: 0.04 + breathe,
+          headTilt: -0.05,
+          frontThigh: 0.36,
+          frontShin: 0.28,
+          backThigh: -0.36,
+          backShin: 0.24,
+          frontShoulder: 0.88,
+          frontElbow: 1.38,
+          backShoulder: -0.36,
+          backElbow: 1.46,
+          weaponAngleOffset: -0.45,
+          backWeaponAngleOffset: 0.55,
+        };
+        return lerpAngles(idle, salute, easeOutCubic(actionTime / 0.42));
+      }
+
+      if (style === 'magma') {
+        // Goro: Crosses twin magma axes aloft in a volcanic triumph roar
+        const roar: JointAngles = {
+          ...idle,
+          pelvisY: -85,
+          torsoAngle: -0.14 + breathe,
+          headTilt: 0.14,
+          frontThigh: 0.46,
+          frontShin: 0.38,
+          backThigh: -0.46,
+          backShin: 0.34,
+          frontShoulder: 2.38,
+          frontElbow: 0.48,
+          backShoulder: 1.98,
+          backElbow: 0.62,
+          weaponAngleOffset: -0.42,
+          backWeaponAngleOffset: 0.42,
+        };
+        return lerpAngles(idle, roar, easeOutCubic(actionTime / 0.46));
+      }
+
+      if (style === 'venom') {
+        // Mei: Folds one fan gracefully at chin height while extending the off-hand fan outward
+        const fanPose: JointAngles = {
+          ...idle,
+          pelvisY: -83,
+          torsoAngle: 0.06 + breathe,
+          headTilt: -0.06,
+          frontThigh: 0.34,
+          frontShin: 0.28,
+          backThigh: -0.34,
+          backShin: 0.22,
+          frontShoulder: 0.72,
+          frontElbow: 1.72,
+          backShoulder: -0.96,
+          backElbow: 0.28,
+          weaponAngleOffset: -0.46,
+          backWeaponAngleOffset: -0.18,
+        };
+        return lerpAngles(idle, fanPose, easeOutCubic(actionTime / 0.4));
+      }
+
       // Kage (Void): Floats slightly above arena floor with Shadow Blade lowered
       const hoverY = -102 + Math.sin(elapsed * 2.5) * 5;
       const tVoid = easeOutCubic(actionTime / 0.52);
@@ -4600,6 +5753,116 @@ export function getJointAngles(
         return lerpAngles(snapOut, idle, easeOutCubic((p - 0.8) / 0.2));
       }
 
+      if (style === 'wood') {
+        // Ren: Steps calmly forward, twirls three-section staff across shoulders, drops into verdant guard
+        const startPose: JointAngles = {
+          ...idle,
+          pelvisX: -54,
+          pelvisY: -84,
+          torsoAngle: 0.04,
+          frontThigh: -0.2,
+          backThigh: 0.2,
+          frontShoulder: 0.62,
+          frontElbow: 1.12,
+          weaponAngleOffset: -0.8,
+        };
+        const whipSpin: JointAngles = {
+          ...idle,
+          pelvisX: 0,
+          pelvisY: -80,
+          frontShoulder: 1.62,
+          frontElbow: 0.28,
+          weaponAngleOffset: p * Math.PI * 4,
+        };
+        if (p < 0.32) return lerpAngles(startPose, idle, easeOutCubic(p / 0.32));
+        if (p < 0.72) return lerpAngles(idle, whipSpin, Math.sin(((p - 0.32) / 0.4) * Math.PI));
+        return lerpAngles(whipSpin, idle, easeOutCubic((p - 0.72) / 0.28));
+      }
+
+      if (style === 'metal') {
+        // Jin: Steps forward out of sparks, locks twin hook swords outward, snaps into samurai guard
+        const stepPose: JointAngles = {
+          ...idle,
+          pelvisX: -62,
+          pelvisY: -84,
+          frontShoulder: 0.4,
+          frontElbow: 1.24,
+          backShoulder: -0.35,
+          backElbow: 1.18,
+          weaponAngleOffset: -0.7,
+          backWeaponAngleOffset: 0.7,
+        };
+        const flarePose: JointAngles = {
+          ...idle,
+          pelvisX: 4,
+          pelvisY: -78,
+          frontShoulder: 1.56,
+          frontElbow: 0.22,
+          backShoulder: -0.92,
+          backElbow: 0.28,
+          weaponAngleOffset: 0.16,
+          backWeaponAngleOffset: -0.16,
+        };
+        if (p < 0.38) return lerpAngles(stepPose, idle, easeOutCubic(p / 0.38));
+        if (p < 0.72) return lerpAngles(idle, flarePose, easeOutCubic((p - 0.38) / 0.34));
+        return lerpAngles(flarePose, idle, easeOutCubic((p - 0.72) / 0.28));
+      }
+
+      if (style === 'magma') {
+        // Goro: Drops heavily with twin magma axes, slams earth, rises into volcanic stance
+        const airPose: JointAngles = {
+          ...idle,
+          pelvisY: -260,
+          frontShoulder: 2.35,
+          frontElbow: 0.55,
+          backShoulder: 2.15,
+          backElbow: 0.6,
+        };
+        const impactPose: JointAngles = {
+          ...idle,
+          pelvisY: -54,
+          torsoAngle: 0.48,
+          frontThigh: 0.96,
+          frontShin: 1.15,
+          frontShoulder: 0.84,
+          frontElbow: 0.24,
+          backShoulder: 0.76,
+          backElbow: 0.26,
+          weaponAngleOffset: 0.52,
+          backWeaponAngleOffset: -0.48,
+        };
+        if (p < 0.3) return lerpAngles(airPose, impactPose, easeInOutQuad(p / 0.3));
+        if (p < 0.58) return impactPose;
+        return lerpAngles(impactPose, idle, easeOutCubic((p - 0.58) / 0.42));
+      }
+
+      if (style === 'venom') {
+        // Mei: Emerges smoothly from toxic violet mist, unfolds twin razor fans in dancer flourish
+        const crouchSlide: JointAngles = {
+          ...idle,
+          pelvisX: -84,
+          pelvisY: -58,
+          torsoAngle: 0.32,
+          frontShoulder: 0.52,
+          frontElbow: 1.28,
+          backShoulder: -0.32,
+          backElbow: 1.32,
+        };
+        const flourish: JointAngles = {
+          ...idle,
+          pelvisY: -78,
+          frontShoulder: 1.88,
+          frontElbow: 0.22,
+          backShoulder: -0.96,
+          backElbow: 0.24,
+          weaponAngleOffset: 0.22,
+          backWeaponAngleOffset: -0.22,
+        };
+        if (p < 0.38) return lerpAngles(crouchSlide, idle, easeOutCubic(p / 0.38));
+        if (p < 0.74) return lerpAngles(idle, flourish, easeOutCubic((p - 0.38) / 0.36));
+        return lerpAngles(flourish, idle, easeOutCubic((p - 0.74) / 0.26));
+      }
+
       // Kage (Void): Descends silently from dark-violet eclipse rift above floor, lands smoothly as tattered scarf settles & eyes flare
       const riftTop: JointAngles = {
         ...idle,
@@ -4742,6 +6005,10 @@ const STYLE_STANCE_FEET: Record<ElementStyle, {frontX: number; backX: number}> =
   ice: {frontX: 26, backX: -24},
   light: {frontX: 27, backX: -25},
   void: {frontX: 26, backX: -25},
+  wood: {frontX: 29, backX: -27},
+  metal: {frontX: 28, backX: -26},
+  magma: {frontX: 32, backX: -30},
+  venom: {frontX: 28, backX: -26},
 };
 
 export function solveWorldPose(
@@ -4813,14 +6080,19 @@ export function solveWorldPose(
       ? 1.09
       : style === 'earth'
         ? 1.06
-        : style === 'water' || style === 'lightning'
-          ? 1.03
-          : style === 'wind'
-            ? 0.97
-            : 1.0;
+        : style === 'magma'
+          ? 1.05
+          : style === 'water' || style === 'lightning'
+            ? 1.03
+            : style === 'wood'
+              ? 1.02
+              : style === 'wind' || style === 'venom'
+                ? 0.97
+                : 1.0;
 
   // Forward center-of-gravity lean on dashes/lunges + coiled martial-arts guard lean in idle
-  const dashLean = action === 'dodge' ? 0.14 : action === 'idle' ? 0.045 : 0;
+  const dashLean =
+    action === 'dodge' ? 0.14 : action === 'dash' ? 0.12 : action === 'idle' ? 0.045 : 0;
   const torsoAngle = a.torsoAngle + dashLean;
 
   // Hip-and-shoulder counter-rotation during strikes & weapon swings
@@ -4835,14 +6107,15 @@ export function solveWorldPose(
     : Math.sin(elapsed * 2.4) * 0.6;
   const hipTwist = isStrikeAction ? -shoulderTwist * 0.45 : 0;
 
-  const legRatio = style === 'water' || style === 'lightning' ? 1.03 : 1.0;
+  const legRatio =
+    style === 'water' || style === 'lightning' || style === 'wood' ? 1.03 : 1.0;
   const thighLen = 47 * scale * legRatio;
   const shinLen = 48 * scale * legRatio;
   const totalLegLen = thighLen + shinLen;
   const footFloorY = y - 4;
 
   // Enforce upright 96%-97% leg-length hip height for all neutral grounded states
-  // across all 8 fighters (Idle, Walk, Block, Victory, Fighter Select Cards, and Movelist Preview)
+  // across all 12 fighters (Idle, Walk, Block, Victory, Fighter Select Cards, and Movelist Preview)
   const isNeutralUprightState =
     action === 'idle' ||
     action === 'walk' ||
@@ -4865,19 +6138,23 @@ export function solveWorldPose(
 
   // Harmonious ~20% taller athletic martial-arts proportions
   const torsoLen =
-    (style === 'earth' ? 53 : style === 'wind' ? 49 : 51) * scale;
+    (style === 'earth' || style === 'magma'
+      ? 53
+      : style === 'wind' || style === 'venom'
+        ? 49
+        : 51) * scale;
   const chest: Vec2 = {
     x: pelvis.x + Math.sin(torsoAngle) * torsoLen * facing,
     y: pelvis.y - Math.cos(torsoAngle) * torsoLen,
   };
 
-  const neckLen = (style === 'earth' ? 18 : 19) * scale;
+  const neckLen = (style === 'earth' || style === 'magma' ? 18 : 19) * scale;
   const head: Vec2 = {
     x: chest.x + Math.sin(torsoAngle + a.headTilt) * neckLen * facing,
     y: chest.y - Math.cos(torsoAngle + a.headTilt) * neckLen,
   };
 
-  const hipSpread = (style === 'earth' ? 6.5 : 5.2) * scale;
+  const hipSpread = (style === 'earth' || style === 'magma' ? 6.5 : 5.2) * scale;
   const frontHip: Vec2 = {
     x: pelvis.x + (hipSpread + hipTwist) * facing,
     y: pelvis.y + 4 * scale,
@@ -4951,10 +6228,22 @@ export function solveWorldPose(
     }
   }
 
-  const armRatio = style === 'earth' ? 1.04 : style === 'water' || style === 'lightning' ? 1.03 : 1.0;
+  const armRatio =
+    style === 'earth' || style === 'magma'
+      ? 1.04
+      : style === 'water' || style === 'lightning' || style === 'wood'
+        ? 1.03
+        : 1.0;
   const upperArmLen = 33 * scale * armRatio;
   const forearmLen = 30.5 * scale * armRatio;
-  const shoulderSpread = (style === 'earth' ? 8.5 : style === 'void' ? 7.5 : style === 'wind' ? 5.8 : 6.8) * scale;
+  const shoulderSpread =
+    (style === 'earth' || style === 'magma'
+      ? 8.5
+      : style === 'void'
+        ? 7.5
+        : style === 'wind' || style === 'venom'
+          ? 5.8
+          : 6.8) * scale;
 
   const frontShoulder: Vec2 = {
     x: chest.x + (shoulderSpread + shoulderTwist) * facing,
@@ -4998,25 +6287,37 @@ export function solveWorldPose(
             ? 124
             : style === 'lightning'
               ? 104
-              : style === 'light'
-                ? 54
-                : style === 'ice'
-                  ? 48
-                  : 44;
+              : style === 'wood'
+                ? 68
+                : style === 'light'
+                  ? 54
+                  : style === 'ice'
+                    ? 48
+                    : style === 'metal'
+                      ? 46
+                      : style === 'magma'
+                        ? 44
+                        : style === 'venom'
+                          ? 34
+                          : 44;
   const backPull =
     style === 'water'
       ? 42
       : style === 'lightning'
         ? 78
-        : style === 'fire'
-          ? isKazanTwoHandGuard
-            ? 28
-            : 18
-          : style === 'wind' || style === 'ice'
-            ? 12
-            : style === 'light'
-              ? 8
-              : 14;
+        : style === 'wood'
+          ? 28
+          : style === 'fire'
+            ? isKazanTwoHandGuard
+              ? 28
+              : 18
+            : style === 'wind' || style === 'ice' || style === 'metal'
+              ? 12
+              : style === 'venom'
+                ? 10
+                : style === 'light'
+                  ? 8
+                  : 14;
   const weaponBase: Vec2 = {
     x: frontHand.x - Math.sin(weaponAngle) * backPull * facing,
     y: frontHand.y - Math.cos(weaponAngle) * backPull,
@@ -5059,7 +6360,13 @@ export function solveWorldPose(
   const backWeaponTip = limbEnd(
     backHand,
     backWeaponAngle,
-    style === 'ice' ? 46 : 44,
+    style === 'ice' || style === 'metal'
+      ? 46
+      : style === 'magma'
+        ? 44
+        : style === 'venom'
+          ? 34
+          : 44,
     facing,
   );
 

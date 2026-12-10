@@ -223,6 +223,10 @@ export function loadFighterPresetStore(): FighterPresetStore {
       'lightning',
       'ice',
       'light',
+      'wood',
+      'metal',
+      'magma',
+      'venom',
       'void',
     ];
     for (const s of styles) {

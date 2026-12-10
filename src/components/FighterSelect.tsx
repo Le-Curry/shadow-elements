@@ -285,20 +285,22 @@ function buildControlsSummary(map: KeybindMap) {
   const heavy = formatKeyCode(map.heavy);
   const kick = formatKeyCode(map.kick);
   const grapple = formatKeyCode(map.grapple);
+  const dodge = formatKeyCode(map.dodge);
   const skill1 = formatKeyCode(map.skill1);
   const skill2 = formatKeyCode(map.skill2);
   const skill3 = formatKeyCode(map.skill3);
   const surge = formatKeyCode(map.surge);
 
   return [
-    {keys: `${left} / ${right}`, action: 'Walk · Block (Away)'},
-    {keys: `2× ${left} / ${right}`, action: 'Shadow-Step Dodge'},
-    {keys: `${up} / ${down}`, action: 'Jump · Crouch'},
+    {keys: `${left} / ${right}`, action: 'Walk · Auto-Guard (Idle/Away)'},
+    {keys: `2× ${left} / ${right}`, action: 'Infinite Dash (Footwork)'},
+    {keys: dodge, action: 'Shadow-Step Dodge (2.5s CD)'},
+    {keys: `${up} / ${down}`, action: 'Jump · Crouch Guard'},
     {keys: `${light} (×3)`, action: '3-Tap Auto-Combo'},
     {keys: heavy, action: 'Heavy (↓ Low Sweep)'},
     {keys: kick, action: 'Kick (↓ Low Sweep)'},
     {keys: grapple, action: 'Close Throw / Tech'},
-    {keys: `${skill1} / ${skill2} / ${skill3}`, action: 'Skills 1·2·3 (5/7/9s)'},
+    {keys: `${skill1} / ${skill2} / ${skill3}`, action: 'Skills 1·2·3 (10/13/16s)'},
     {keys: surge, action: 'Elemental Surge (100%)'},
   ];
 }
@@ -367,6 +369,34 @@ const STYLE_ACCENTS: Record<
     label: 'text-fuchsia-300',
     titleGlow: 'text-fuchsia-300',
     glowBar: 'bg-fuchsia-500',
+  },
+  wood: {
+    selectedCard:
+      'bg-[#09180d]/92 border-green-400/85 shadow-[0_0_22px_rgba(34,197,94,0.26)]',
+    label: 'text-green-300',
+    titleGlow: 'text-lime-300',
+    glowBar: 'bg-green-500',
+  },
+  metal: {
+    selectedCard:
+      'bg-[#12161d]/92 border-slate-300/85 shadow-[0_0_22px_rgba(203,213,225,0.26)]',
+    label: 'text-slate-200',
+    titleGlow: 'text-rose-300',
+    glowBar: 'bg-slate-300',
+  },
+  magma: {
+    selectedCard:
+      'bg-[#1c0a09]/92 border-red-500/85 shadow-[0_0_22px_rgba(239,68,68,0.28)]',
+    label: 'text-red-300',
+    titleGlow: 'text-orange-300',
+    glowBar: 'bg-red-500',
+  },
+  venom: {
+    selectedCard:
+      'bg-[#150a1b]/92 border-purple-400/85 shadow-[0_0_22px_rgba(168,85,247,0.28)]',
+    label: 'text-purple-300',
+    titleGlow: 'text-lime-300',
+    glowBar: 'bg-purple-500',
   },
 };
 
