@@ -1,12 +1,12 @@
 import {
   ElementStyle,
   FighterCosmetics,
+  NameplateStyleId,
   PlayableElementStyle,
   PlayerStats,
   TrailStyleId,
 } from './types';
 import {FIGHTER_SPECS} from './constants';
-import {getDevUnlockAll} from './devMode';
 
 const COSMETICS_STORAGE_KEY = 'shadow_elements_cosmetics_v1';
 
@@ -16,6 +16,7 @@ export type EquippedCosmeticsMap = Partial<
 
 export const DEFAULT_FIGHTER_COSMETICS: FighterCosmetics = {
   trailStyle: 'default',
+  nameplateStyle: 'default',
 };
 
 export interface TrailStyleSpec {
@@ -41,40 +42,87 @@ export const TRAIL_STYLE_SPECS: TrailStyleSpec[] = [
     name: 'Solar Gold',
     shortName: 'Solar Gold',
     swatch: '#fde047',
-    unlockHint: 'Earn 8 Combo Trial Stars',
-    checkUnlocked: (_stats, trialStars) => trialStars >= 8,
+    unlockHint: 'Unlocked by default',
+    checkUnlocked: () => true,
   },
   {
     id: 'shadow_ink',
     name: 'Shadow Ink',
     shortName: 'Shadow Ink',
     swatch: '#475569',
-    unlockHint: 'Earn 3 Arcade Crowns',
-    checkUnlocked: (stats) => stats.arcadeClears.length >= 3,
+    unlockHint: 'Unlocked by default',
+    checkUnlocked: () => true,
   },
   {
     id: 'prismatic',
     name: 'Prismatic Edge',
     shortName: 'Prismatic',
     swatch: '#e879f9',
-    unlockHint: 'Win 3 Tournament Trophies',
-    checkUnlocked: (stats) => stats.tournamentWins >= 3,
+    unlockHint: 'Unlocked by default',
+    checkUnlocked: () => true,
+  },
+];
+
+export interface NameplateStyleSpec {
+  id: NameplateStyleId;
+  name: string;
+  shortName: string;
+  swatch: string;
+  borderClass: string;
+}
+
+export const NAMEPLATE_STYLE_SPECS: NameplateStyleSpec[] = [
+  {
+    id: 'default',
+    name: 'Standard',
+    shortName: 'Standard',
+    swatch: '#94a3b8',
+    borderClass: '',
+  },
+  {
+    id: 'adept',
+    name: 'Adept Jade',
+    shortName: 'Jade',
+    swatch: '#34d399',
+    borderClass: 'ring-1 ring-emerald-400/50 border-emerald-300/70',
+  },
+  {
+    id: 'master',
+    name: 'Master Gold',
+    shortName: 'Gold',
+    swatch: '#fbbf24',
+    borderClass:
+      'ring-1 ring-amber-300/75 border-amber-300/80 shadow-[0_0_10px_rgba(251,191,36,0.28)]',
+  },
+  {
+    id: 'grandmaster',
+    name: 'Grandmaster Void',
+    shortName: 'Violet',
+    swatch: '#f0abfc',
+    borderClass:
+      'ring-1 ring-fuchsia-300/80 border-amber-200/85 shadow-[0_0_14px_rgba(232,121,249,0.34)]',
   },
 ];
 
 export function isTrailStyleUnlocked(
   id: TrailStyleId,
-  stats: PlayerStats,
-  trialStars: number,
-  inTraining = false,
+  _stats?: PlayerStats,
+  _trialStars?: number,
+  _inTraining?: boolean,
 ): boolean {
-  if (inTraining || id === 'default' || getDevUnlockAll()) return true;
-  const spec = TRAIL_STYLE_SPECS.find((s) => s.id === id);
-  return spec ? spec.checkUnlocked(stats, trialStars) : false;
+  return TRAIL_STYLE_SPECS.some((s) => s.id === id);
 }
 
 export function getTrailStyleSpec(id: TrailStyleId): TrailStyleSpec {
   return TRAIL_STYLE_SPECS.find((s) => s.id === id) ?? TRAIL_STYLE_SPECS[0];
+}
+
+export function getNameplateStyleSpec(
+  id?: NameplateStyleId,
+): NameplateStyleSpec {
+  return (
+    NAMEPLATE_STYLE_SPECS.find((s) => s.id === id) ?? NAMEPLATE_STYLE_SPECS[0]
+  );
 }
 
 const VALID_TRAILS = new Set<TrailStyleId>([
@@ -82,6 +130,12 @@ const VALID_TRAILS = new Set<TrailStyleId>([
   'solar_gold',
   'shadow_ink',
   'prismatic',
+]);
+const VALID_NAMEPLATES = new Set<NameplateStyleId>([
+  'default',
+  'adept',
+  'master',
+  'grandmaster',
 ]);
 const VALID_STYLES: PlayableElementStyle[] = [
   'fire',
@@ -95,12 +149,18 @@ const VALID_STYLES: PlayableElementStyle[] = [
   'metal',
   'magma',
   'venom',
-  'void',
 ];
 
 export function sanitizeTrailStyle(raw: unknown): TrailStyleId {
   return typeof raw === 'string' && VALID_TRAILS.has(raw as TrailStyleId)
     ? (raw as TrailStyleId)
+    : 'default';
+}
+
+export function sanitizeNameplateStyle(raw: unknown): NameplateStyleId {
+  return typeof raw === 'string' &&
+    VALID_NAMEPLATES.has(raw as NameplateStyleId)
+    ? (raw as NameplateStyleId)
     : 'default';
 }
 
@@ -112,9 +172,14 @@ export function loadEquippedCosmetics(): EquippedCosmeticsMap {
     if (!parsed || typeof parsed !== 'object') return {};
     const out: EquippedCosmeticsMap = {};
     for (const style of VALID_STYLES) {
-      const entry = parsed[style] as {trailStyle?: string} | undefined;
+      const entry = parsed[style] as
+        | {trailStyle?: string; nameplateStyle?: string}
+        | undefined;
       if (!entry || typeof entry !== 'object') continue;
-      out[style] = {trailStyle: sanitizeTrailStyle(entry.trailStyle)};
+      out[style] = {
+        trailStyle: sanitizeTrailStyle(entry.trailStyle),
+        nameplateStyle: sanitizeNameplateStyle(entry.nameplateStyle),
+      };
     }
     return out;
   } catch {
@@ -128,7 +193,10 @@ export function saveEquippedCosmetics(map: EquippedCosmeticsMap): void {
     for (const style of VALID_STYLES) {
       const entry = map[style];
       if (!entry) continue;
-      clean[style] = {trailStyle: sanitizeTrailStyle(entry.trailStyle)};
+      clean[style] = {
+        trailStyle: sanitizeTrailStyle(entry.trailStyle),
+        nameplateStyle: sanitizeNameplateStyle(entry.nameplateStyle),
+      };
     }
     window.localStorage.setItem(COSMETICS_STORAGE_KEY, JSON.stringify(clean));
   } catch {
@@ -139,19 +207,14 @@ export function saveEquippedCosmetics(map: EquippedCosmeticsMap): void {
 export function getFighterCosmetics(
   map: EquippedCosmeticsMap | undefined,
   style: PlayableElementStyle,
-  stats?: PlayerStats,
-  trialStars = 0,
-  allowPreview = false,
+  _stats?: PlayerStats,
+  _trialStars = 0,
+  _allowPreview = false,
 ): FighterCosmetics {
   const raw = map?.[style] ?? DEFAULT_FIGHTER_COSMETICS;
-  const trailStyle = sanitizeTrailStyle(raw.trailStyle);
-  if (!stats || allowPreview) {
-    return {trailStyle};
-  }
   return {
-    trailStyle: isTrailStyleUnlocked(trailStyle, stats, trialStars, false)
-      ? trailStyle
-      : 'default',
+    trailStyle: sanitizeTrailStyle(raw.trailStyle),
+    nameplateStyle: sanitizeNameplateStyle(raw.nameplateStyle),
   };
 }
 

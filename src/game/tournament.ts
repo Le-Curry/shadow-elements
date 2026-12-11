@@ -9,7 +9,9 @@ import {
   AIDifficultyLevel,
   ArenaStageId,
   MartialPerkId,
+  MatchMutatorId,
   PlayableElementStyle,
+  StageWeatherPreset,
   WeaponEnchantment,
 } from './types';
 
@@ -54,6 +56,8 @@ export interface TournamentState {
   playerDifficulty?: AIDifficultyLevel;
   roundFormat: TournamentRoundFormat;
   loadoutPreset: TournamentLoadoutPreset;
+  mutator?: MatchMutatorId;
+  weatherPreset?: StageWeatherPreset;
   matches: TournamentMatchNode[];
   started: boolean;
   champion: TournamentCompetitor | null;
@@ -86,7 +90,6 @@ const BALANCED_ENCHANTMENT_BY_STYLE: Record<
   metal: 'overcharge',
   magma: 'iron_will',
   venom: 'lifesteal',
-  void: 'lifesteal',
 };
 
 function shuffleArray<T>(items: readonly T[]): T[] {
@@ -137,12 +140,14 @@ export function createTournamentState(options: {
   difficultyPreset?: TournamentDifficultyPreset;
   roundFormat?: TournamentRoundFormat;
   loadoutPreset?: TournamentLoadoutPreset;
+  mutator?: MatchMutatorId;
 } = {}): TournamentState {
   const difficultyPreset = options.difficultyPreset ?? 'master';
   const roundFormat = options.roundFormat ?? 3;
   const loadoutPreset = options.loadoutPreset ?? 'random';
+  const mutator = options.mutator ?? 'standard';
 
-  // Pick 8 shuffled contenders from the full 12-fighter roster (including Kage)
+  // Pick 8 shuffled contenders from the 11 playable elemental fighters
   const shuffledStyles = shuffleArray(PLAYABLE_STYLES).slice(0, 8);
   const mixedTiers = shuffleArray<AIDifficultyLevel>([
     'grandmaster',
@@ -223,6 +228,7 @@ export function createTournamentState(options: {
     difficultyPreset,
     roundFormat,
     loadoutPreset,
+    mutator,
     matches: [...qfMatches, ...sfMatches, finalMatch],
     started: false,
     champion: null,
@@ -236,6 +242,8 @@ export function createPlayerTournamentState(options: {
   playerPerks: [MartialPerkId, MartialPerkId];
   aiDifficulty: AIDifficultyLevel;
   roundFormat: TournamentRoundFormat;
+  mutator?: MatchMutatorId;
+  weatherPreset?: StageWeatherPreset;
 }): TournamentState {
   const {
     playerStyle,
@@ -243,9 +251,11 @@ export function createPlayerTournamentState(options: {
     playerPerks,
     aiDifficulty,
     roundFormat,
+    mutator = 'standard',
+    weatherPreset,
   } = options;
 
-  // Pick 7 shuffled rivals from the remaining 11 fighters (including Kage)
+  // Pick 7 shuffled rivals from the remaining 10 playable fighters
   const rivalStyles = shuffleArray(
     PLAYABLE_STYLES.filter((s) => s !== playerStyle),
   ).slice(0, 7);
@@ -327,6 +337,8 @@ export function createPlayerTournamentState(options: {
     playerDifficulty: aiDifficulty,
     roundFormat,
     loadoutPreset: 'random',
+    mutator,
+    weatherPreset,
     matches: [...qfMatches, ...sfMatches, finalMatch],
     started: false,
     champion: null,

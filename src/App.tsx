@@ -12,7 +12,6 @@ import {ModeSelectScreen} from './components/ModeSelectScreen';
 import {SettingsTabId} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
 import {TournamentBracketScreen} from './components/TournamentBracketScreen';
-import {useDevUnlockAll} from './game/devMode';
 import {
   loadTouchLayoutConfig,
   loadTouchUiPreference,
@@ -49,6 +48,7 @@ import {
 } from './game/raid';
 import type {
   CrewSubMode,
+  ElementStyle,
   FighterCosmetics,
   RaidBossId,
   RaidDifficulty,
@@ -64,7 +64,10 @@ import {
   PLAYABLE_STYLES,
   ROUND_FORMAT_OPTIONS,
 } from './game/constants';
+import {BgmTrackId} from './game/bgm';
+import {getDefaultWeatherForArena} from './game/mutators';
 import {sound} from './game/sound';
+import {useBgmSchedulerRoot, useBgmSync} from './game/useBgmSync';
 import {
   KeybindConfig,
   loadComboHudMode,
@@ -113,10 +116,12 @@ import {
   ComboHudMode,
   MartialPerkId,
   MatchMode,
+  MatchMutatorId,
   PendingStatDeltas,
   PlayableElementStyle,
   PlayerStats,
   RoundFormat,
+  StageWeatherPreset,
   WeaponEnchantment,
 } from './game/types';
 
@@ -126,11 +131,8 @@ const ALL_ENCHANTMENTS: WeaponEnchantment[] = [
   'iron_will',
 ];
 
-function pickRandomStyle(includeVoid = false): PlayableElementStyle {
-  const pool: PlayableElementStyle[] = includeVoid
-    ? PLAYABLE_STYLES
-    : ELEMENTAL_MASTER_STYLES;
-  return pool[Math.floor(Math.random() * pool.length)];
+function pickRandomStyle(): PlayableElementStyle {
+  return PLAYABLE_STYLES[Math.floor(Math.random() * PLAYABLE_STYLES.length)];
 }
 
 function pickRandomEnchantment(): WeaponEnchantment {
@@ -146,10 +148,8 @@ function pickRandomPerks(): [MartialPerkId, MartialPerkId] {
   return [pool[0], pool[1]];
 }
 
-function pickRandomArena(voidUnlocked: boolean): ArenaStageId {
-  const pool: ArenaStageId[] = voidUnlocked
-    ? [...BASE_ARENA_IDS, 'void_eclipse']
-    : [...BASE_ARENA_IDS];
+function pickRandomArena(): ArenaStageId {
+  const pool: ArenaStageId[] = [...BASE_ARENA_IDS, 'void_eclipse'];
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -182,6 +182,8 @@ function buildArcadeStages(playerStyle: PlayableElementStyle): ArcadeStage[] {
 }
 
 export default function App() {
+  useBgmSchedulerRoot();
+  const [titleSettingsOpen, setTitleSettingsOpen] = useState(false);
   const [screen, setScreen] = useState<
     'title' | 'modes' | 'select' | 'tournament' | 'match'
   >('title');
@@ -211,6 +213,9 @@ export default function App() {
   const [arenaSelection, setArenaSelection] =
     useState<ArenaSelection>('sunset');
   const [activeArena, setActiveArena] = useState<ArenaStageId>('sunset');
+  const [matchMutator, setMatchMutator] = useState<MatchMutatorId>('standard');
+  const [weatherPreset, setWeatherPreset] =
+    useState<StageWeatherPreset>('sunset');
   const [roundFormat, setRoundFormat] = useState<RoundFormat>(3);
   const [aiDifficultyLevel, setAiDifficultyLevel] =
     useState<AIDifficultyLevel>('master');
@@ -220,11 +225,9 @@ export default function App() {
     useState<AIDifficultyLevel>('master');
   const [spectatorMatchKey, setSpectatorMatchKey] = useState(0);
   const [activeOpponentStyle, setActiveOpponentStyle] =
-    useState<PlayableElementStyle>('water');
+    useState<ElementStyle>('water');
   const [arcadeRun, setArcadeRun] = useState<ArcadeRunState | null>(null);
   const [stats, setStats] = useState<PlayerStats>(() => loadStats());
-  const [devUnlockAll] = useDevUnlockAll();
-  const effectiveVoidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
   const [keybinds, setKeybinds] = useState<KeybindConfig>(() => loadKeybinds());
   const [sfxVolume, setSfxVolume] = useState<number>(() => sound.getVolume());
   const [musicVolume, setMusicVolume] = useState<number>(() =>
@@ -386,41 +389,12 @@ export default function App() {
     setShowFpsCounter(enabled);
   }, []);
 
-  // Cleanly fall back active loadout selections if Dev Mode is turned OFF without Arcade clear
-  useEffect(() => {
-    if (effectiveVoidUnlocked) return;
-    if (matchMode !== 'training') {
-      setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
-    }
-    setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
-    setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
-    setArenaSelection((prev) => (prev === 'void_eclipse' ? 'sunset' : prev));
-    setP1Crew((prev) =>
-      prev.includes('void')
-        ? prev.map((s) => (s === 'void' ? 'fire' : s))
-        : prev,
-    );
-    setP2Crew((prev) =>
-      prev.includes('void')
-        ? prev.map((s) => (s === 'void' ? 'earth' : s))
-        : prev,
-    );
-  }, [effectiveVoidUnlocked, matchMode]);
-
-  const handleSelectModeFromTitle = useCallback(
-    (mode: MatchMode) => {
-      sound.unlock();
-      if (mode !== 'training' && !effectiveVoidUnlocked) {
-        setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
-        setP2Style((prev) => (prev === 'void' ? 'wind' : prev));
-        setOpponentChoice((prev) => (prev === 'void' ? 'water' : prev));
-      }
-      setTournamentSetupActive(false);
-      setMatchMode(mode);
-      setScreen('select');
-    },
-    [effectiveVoidUnlocked],
-  );
+  const handleSelectModeFromTitle = useCallback((mode: MatchMode) => {
+    sound.unlock();
+    setTournamentSetupActive(false);
+    setMatchMode(mode);
+    setScreen('select');
+  }, []);
 
   const handleRecordMatchStats = useCallback((deltas: PendingStatDeltas) => {
     setStats((prev) => applyMatchStatDeltas(prev, deltas));
@@ -478,29 +452,29 @@ export default function App() {
   const handleOpenPlayerTournamentSetup = useCallback(() => {
     sound.unlock();
     setActiveTournamentMatchId(null);
-    if (!effectiveVoidUnlocked) {
-      setPlayerStyle((prev) => (prev === 'void' ? 'fire' : prev));
-    }
     setMatchMode('versus');
     setTournamentSetupActive(true);
     setScreen('select');
-  }, [effectiveVoidUnlocked]);
+  }, []);
+
+  const handleSelectArena = useCallback((next: ArenaSelection) => {
+    setArenaSelection(next);
+    if (next !== 'random') {
+      setWeatherPreset(getDefaultWeatherForArena(next));
+    }
+  }, []);
 
   const handleGeneratePlayerTournament = useCallback(() => {
     sound.unlock();
-    const voidUnlocked = effectiveVoidUnlocked;
-    const resolvedStyle: PlayableElementStyle =
-      playerStyle === 'void' && !voidUnlocked ? 'fire' : playerStyle;
-    if (resolvedStyle !== playerStyle) {
-      setPlayerStyle(resolvedStyle);
-    }
     setPlayerTournament(
       createPlayerTournamentState({
-        playerStyle: resolvedStyle,
+        playerStyle,
         playerEnchantment,
         playerPerks: p1Perks,
         aiDifficulty: aiDifficultyLevel,
         roundFormat: tournamentRoundFormat,
+        mutator: matchMutator,
+        weatherPreset,
       }),
     );
     setGrandFinalReplay(null);
@@ -511,11 +485,12 @@ export default function App() {
     setScreen('tournament');
   }, [
     aiDifficultyLevel,
-    effectiveVoidUnlocked,
+    matchMutator,
     p1Perks,
     playerEnchantment,
     playerStyle,
     tournamentRoundFormat,
+    weatherPreset,
   ]);
 
   const handleShufflePlayerTournament = useCallback(() => {
@@ -533,9 +508,11 @@ export default function App() {
         playerPerks: human.perks,
         aiDifficulty: prev.playerDifficulty ?? aiDifficultyLevel,
         roundFormat: prev.roundFormat,
+        mutator: prev.mutator ?? matchMutator,
+        weatherPreset: prev.weatherPreset ?? weatherPreset,
       });
     });
-  }, [aiDifficultyLevel]);
+  }, [aiDifficultyLevel, matchMutator, weatherPreset]);
 
   const handleShuffleTournament = useCallback(() => {
     sound.unlock();
@@ -586,8 +563,16 @@ export default function App() {
               difficultyPreset: prev.difficultyPreset,
               roundFormat: prev.roundFormat,
               loadoutPreset: preset,
+              mutator: prev.mutator,
             }),
       );
+    },
+    [],
+  );
+
+  const handleChangeTournamentMutator = useCallback(
+    (mutator: MatchMutatorId) => {
+      setTournament((prev) => (prev.started ? prev : {...prev, mutator}));
     },
     [],
   );
@@ -799,19 +784,11 @@ export default function App() {
 
   const handleStartMatch = () => {
     sound.unlock();
-    const voidUnlocked = effectiveVoidUnlocked;
-    const resolvedPlayerStyle: PlayableElementStyle =
-      matchMode !== 'training' && playerStyle === 'void' && !voidUnlocked
-        ? 'fire'
-        : playerStyle;
-    if (resolvedPlayerStyle !== playerStyle) {
-      setPlayerStyle(resolvedPlayerStyle);
-    }
 
     if (matchMode === 'arcade') {
       setArcadeRun(
         createNewArcadeRun(
-          resolvedPlayerStyle,
+          playerStyle,
           playerEnchantment,
           p1Perks,
           aiDifficultyLevel,
@@ -831,11 +808,7 @@ export default function App() {
     }
 
     const resolvedArena =
-      arenaSelection === 'random'
-        ? pickRandomArena(voidUnlocked)
-        : arenaSelection === 'void_eclipse' && !voidUnlocked
-          ? 'sunset'
-          : arenaSelection;
+      arenaSelection === 'random' ? pickRandomArena() : arenaSelection;
     setActiveArena(resolvedArena);
 
     if (matchMode === 'training') {
@@ -843,19 +816,13 @@ export default function App() {
       return;
     }
     if (matchMode === 'local_pvp' || matchMode === 'ai_vs_ai') {
-      if (p2Style === 'void' && !voidUnlocked) {
-        setP2Style('wind');
-      }
       setScreen('match');
       return;
     }
     if (matchMode === 'survival') {
-      const others = ELEMENTAL_MASTER_STYLES.filter(
-        (s) => s !== resolvedPlayerStyle,
-      );
+      const others = PLAYABLE_STYLES.filter((s) => s !== playerStyle);
       const firstOpponent =
-        others[Math.floor(Math.random() * others.length)] ??
-        pickRandomStyle(false);
+        others[Math.floor(Math.random() * others.length)] ?? pickRandomStyle();
       setActiveOpponentStyle(firstOpponent);
       setAiEnchantment(pickRandomEnchantment());
       setAiPerks(pickRandomPerks());
@@ -863,26 +830,19 @@ export default function App() {
       return;
     }
     const resolved =
-      opponentChoice === 'random'
-        ? pickRandomStyle(voidUnlocked)
-        : opponentChoice === 'void' && !voidUnlocked
-          ? 'water'
-          : opponentChoice;
+      opponentChoice === 'random' ? pickRandomStyle() : opponentChoice;
     setActiveOpponentStyle(resolved);
     setScreen('match');
   };
 
   const handleRandomizeSpectatorRematch = useCallback(() => {
     sound.unlock();
-    const voidUnlocked = effectiveVoidUnlocked;
-    const nextP1 = pickRandomStyle(voidUnlocked);
-    const pool = (voidUnlocked ? PLAYABLE_STYLES : ELEMENTAL_MASTER_STYLES).filter(
-      (s) => s !== nextP1,
-    );
+    const nextP1 = pickRandomStyle();
+    const pool = PLAYABLE_STYLES.filter((s) => s !== nextP1);
     const nextP2 =
       pool.length > 0
         ? pool[Math.floor(Math.random() * pool.length)]
-        : pickRandomStyle(voidUnlocked);
+        : pickRandomStyle();
     setPlayerStyle(nextP1);
     setP2Style(nextP2);
     setPlayerEnchantment(pickRandomEnchantment());
@@ -890,10 +850,10 @@ export default function App() {
     setP1Perks(pickRandomPerks());
     setP2Perks(pickRandomPerks());
     if (arenaSelection === 'random') {
-      setActiveArena(pickRandomArena(voidUnlocked));
+      setActiveArena(pickRandomArena());
     }
     setSpectatorMatchKey((k) => k + 1);
-  }, [arenaSelection, effectiveVoidUnlocked]);
+  }, [arenaSelection]);
 
   const handleExitToSelect = useCallback(() => {
     if (matchMode === 'versus' || matchMode === 'survival') {
@@ -973,6 +933,61 @@ export default function App() {
     playerStyle,
   ]);
 
+  const activeTourneyForBgm =
+    activeTournamentKind === 'player' ? playerTournament : tournament;
+  const activeTourneyMatchForBgm = activeTournamentMatchId
+    ? activeTourneyForBgm?.matches.find((m) => m.id === activeTournamentMatchId)
+    : undefined;
+  const tournamentMatchArenaActive = Boolean(
+    screen === 'match' &&
+      activeTourneyForBgm &&
+      activeTourneyMatchForBgm &&
+      activeTourneyMatchForBgm.p1 &&
+      activeTourneyMatchForBgm.p2,
+  );
+  const arcadeMatchArenaActive = Boolean(
+    screen === 'match' &&
+      matchMode === 'arcade' &&
+      arcadeRun &&
+      arcadeRun.screen !== 'champion' &&
+      arcadeRun.screen !== 'ladder',
+  );
+  const standardMatchArenaActive = Boolean(
+    screen === 'match' &&
+      !activeTournamentMatchId &&
+      !(matchMode === 'arcade' && arcadeRun),
+  );
+  const matchArenaActive = Boolean(
+    activeReplay ||
+      tournamentMatchArenaActive ||
+      arcadeMatchArenaActive ||
+      standardMatchArenaActive,
+  );
+
+  let appBgmTrack: BgmTrackId = 'title';
+  if (
+    screen === 'match' &&
+    matchMode === 'arcade' &&
+    arcadeRun?.screen === 'champion'
+  ) {
+    appBgmTrack = 'victory';
+  } else if (
+    screen === 'match' &&
+    matchMode === 'arcade' &&
+    arcadeRun?.screen === 'ladder'
+  ) {
+    appBgmTrack = 'prep';
+  } else if (screen === 'select' || screen === 'tournament') {
+    appBgmTrack = 'prep';
+  } else if (screen === 'title' && titleSettingsOpen) {
+    appBgmTrack = 'prep';
+  }
+
+  useBgmSync({
+    enabled: !matchArenaActive,
+    track: appBgmTrack,
+  });
+
   // Replay Theater (never writes to Battle Records)
   if (activeReplay) {
     return (
@@ -993,6 +1008,8 @@ export default function App() {
         ai1DifficultyLevel={activeReplay.ai1DifficultyLevel}
         ai2DifficultyLevel={activeReplay.ai2DifficultyLevel}
         roundsToWin={activeReplay.roundsToWin}
+        mutator={activeReplay.mutator}
+        weatherPreset={activeReplay.weatherPreset}
         replayData={activeReplay}
         onExitReplay={handleExitReplay}
         onRecordStats={undefined}
@@ -1082,6 +1099,7 @@ export default function App() {
             onDeleteReplay={handleDeleteReplay}
             onImportReplay={handleImportReplay}
             stageHazardsEnabled={false}
+            p1CosmeticsMap={equippedCosmetics}
             p1MasteryXp={masteryState.xpByFighter[human.style] ?? 0}
             masteryState={masteryState}
             onClaimBounty={handleClaimBounty}
@@ -1161,7 +1179,6 @@ export default function App() {
       <TournamentBracketScreen
         tournament={shownTournament}
         arenaSelection={arenaSelection}
-        voidUnlocked={effectiveVoidUnlocked}
         onBack={() => setScreen('modes')}
         onExitToMenu={() => setScreen('modes')}
         onShuffle={
@@ -1248,6 +1265,7 @@ export default function App() {
         onDeleteReplay={handleDeleteReplay}
         onImportReplay={handleImportReplay}
         stageHazardsEnabled={stageHazardsEnabled}
+        weatherPreset={activeStage.isBoss ? 'eclipse' : 'sunset'}
         p1MasteryXp={masteryState.xpByFighter[arcadeRun.playerStyle] ?? 0}
         masteryState={masteryState}
         onClaimBounty={handleClaimBounty}
@@ -1324,6 +1342,16 @@ export default function App() {
         ai2DifficultyLevel={ai2DifficultyLevel}
         roundsToWin={resolvedRoundsToWin}
         stageHazardsEnabled={stageHazardsEnabled}
+        mutator={
+          matchMode === 'versus' || matchMode === 'local_pvp'
+            ? matchMutator
+            : 'standard'
+        }
+        weatherPreset={
+          matchMode === 'eclipse_raid'
+            ? getDefaultWeatherForArena(activeArena)
+            : weatherPreset
+        }
         raidBossId={matchMode === 'eclipse_raid' ? raidBossId : undefined}
         raidDifficulty={
           matchMode === 'eclipse_raid' ? raidDifficulty : undefined
@@ -1424,6 +1452,7 @@ export default function App() {
         onRefreshBounties={handleRefreshBounties}
         autoOpenSettingsTab={autoOpenSettingsTab}
         onConsumeAutoOpenSettings={handleConsumeAutoOpenSettings}
+        onSettingsOpenChange={setTitleSettingsOpen}
       />
     );
   }
@@ -1451,7 +1480,6 @@ export default function App() {
         }}
         onBack={() => setScreen('title')}
         arenaSelection={arenaSelection}
-        voidUnlocked={effectiveVoidUnlocked}
       />
     );
   }
@@ -1487,7 +1515,11 @@ export default function App() {
       p2Perks={p2Perks}
       onChangeP2Perks={setP2Perks}
       arenaSelection={arenaSelection}
-      onSelectArena={setArenaSelection}
+      onSelectArena={handleSelectArena}
+      matchMutator={matchMutator}
+      onSelectMatchMutator={setMatchMutator}
+      weatherPreset={weatherPreset}
+      onSelectWeatherPreset={setWeatherPreset}
       roundFormat={roundFormat}
       onSelectRoundFormat={setRoundFormat}
       aiDifficultyLevel={aiDifficultyLevel}

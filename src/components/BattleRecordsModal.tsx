@@ -245,7 +245,7 @@ export function BattleRecordsContent({
               <span>Dojo Combo Trial Stars</span>
             </div>
             <div className="mt-0.5 text-[11px] sm:text-xs text-amber-100/58">
-              Complete 4 progressive trials per fighter in Dojo Training · Unlocks Solar Gold (8★) &amp; Celestial Crown (16★)
+              Complete 4 progressive trials per fighter in Dojo Training · Earn ★ Stars &amp; Mastery XP
             </div>
           </div>
           <div className="font-mono-tabular text-stat-value font-bold text-amber-300 whitespace-nowrap">
@@ -359,7 +359,7 @@ export function BattleRecordsContent({
               Fighter Mastery Ranks
             </span>
             <span className="text-[11px] text-amber-100/55">
-              Master (300 XP) &amp; Grandmaster (650 XP) unlock prestige weapons &amp; nameplate borders
+              Earn XP from matches, Combo Trials &amp; Dojo Bounties · All nameplate borders unlocked
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -406,7 +406,7 @@ export function BattleRecordsContent({
             Arcade Gauntlet Mastery
           </span>
           <span className="text-[11px] text-amber-100/55">
-            Defeat Kage, The Void Master · Grandmaster earns Violet Crown
+            Defeat Sovereign Kurai, The Eclipse Shogun · Grandmaster earns Violet Crown
           </span>
         </div>
 
@@ -456,7 +456,7 @@ export function BattleRecordsContent({
                   {grandmasterCleared
                     ? 'Grandmaster Crown'
                     : cleared
-                      ? 'Void Master Slain'
+                      ? 'Eclipse Shogun Slain'
                       : 'Not Yet Cleared'}
                 </div>
               </div>

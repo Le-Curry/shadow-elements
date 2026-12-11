@@ -6,6 +6,7 @@ import {
   FLOOR_Y,
 } from './constants';
 import type {GraphicsSettings} from './graphicsSettings';
+import {getDefaultWeatherForArena} from './mutators';
 import {RAID_BOSS_SPECS} from './raid';
 import {FIGHTER_ANATOMY} from './silhouetteAnatomy';
 import type {
@@ -14,7 +15,73 @@ import type {
   Fighter,
   GameState,
   KOFinisherCamState,
+  StageWeatherPreset,
 } from './types';
+
+const MAX_CACHED_GRADS_PER_CTX = 256;
+const linearGradientCache = new WeakMap<
+  CanvasRenderingContext2D,
+  Map<string, CanvasGradient>
+>();
+const radialGradientCache = new WeakMap<
+  CanvasRenderingContext2D,
+  Map<string, CanvasGradient>
+>();
+
+function getCtxGradMap(
+  cache: WeakMap<CanvasRenderingContext2D, Map<string, CanvasGradient>>,
+  ctx: CanvasRenderingContext2D,
+): Map<string, CanvasGradient> {
+  let map = cache.get(ctx);
+  if (!map) {
+    map = new Map<string, CanvasGradient>();
+    cache.set(ctx, map);
+  } else if (map.size >= MAX_CACHED_GRADS_PER_CTX) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  return map;
+}
+
+export function getCachedLinearGradient(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  buildStops: (g: CanvasGradient) => void,
+): CanvasGradient {
+  const map = getCtxGradMap(linearGradientCache, ctx);
+  let grad = map.get(key);
+  if (!grad) {
+    grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    buildStops(grad);
+    map.set(key, grad);
+  }
+  return grad;
+}
+
+export function getCachedRadialGradient(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  x0: number,
+  y0: number,
+  r0: number,
+  x1: number,
+  y1: number,
+  r1: number,
+  buildStops: (g: CanvasGradient) => void,
+): CanvasGradient {
+  const map = getCtxGradMap(radialGradientCache, ctx);
+  let grad = map.get(key);
+  if (!grad) {
+    grad = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+    buildStops(grad);
+    map.set(key, grad);
+  }
+  return grad;
+}
 
 export interface ArenaRimLightSpec {
   /** Unit-ish offset in px showing which side catches the primary light source */
@@ -93,8 +160,52 @@ export const ARENA_RIM_SPECS: Record<ArenaStageId, ArenaRimLightSpec> = {
   },
 };
 
-// Offscreen static backdrop cache (1 fast drawImage blit per frame!)
-const backdropCache = new Map<ArenaStageId, HTMLCanvasElement>();
+// Offscreen static backdrop cache keyed by stage + time-of-day preset (1 fast drawImage blit per frame!)
+const backdropCache = new Map<string, HTMLCanvasElement>();
+
+function resolveEffectiveRimSpec(
+  theme: ArenaStageId,
+  weatherPreset?: StageWeatherPreset,
+): ArenaRimLightSpec {
+  const base = ARENA_RIM_SPECS[theme];
+  if (!weatherPreset || weatherPreset === getDefaultWeatherForArena(theme)) {
+    return base;
+  }
+  switch (weatherPreset) {
+    case 'dawn':
+      return {
+        ...base,
+        rimColor: '#fde68a',
+        shaftColor: 'rgba(254, 240, 199, 0.095)',
+        floorSheenColor: 'rgba(249, 168, 212, 0.16)',
+        vignetteColor: 'rgba(38, 12, 24, 0.24)',
+      };
+    case 'sunset':
+      return {
+        ...base,
+        rimColor: '#fdba74',
+        shaftColor: 'rgba(251, 146, 60, 0.09)',
+        floorSheenColor: 'rgba(251, 146, 60, 0.17)',
+        vignetteColor: 'rgba(28, 10, 4, 0.28)',
+      };
+    case 'night':
+      return {
+        ...base,
+        rimColor: '#bae6fd',
+        shaftColor: 'rgba(147, 197, 253, 0.075)',
+        floorSheenColor: 'rgba(96, 165, 250, 0.15)',
+        vignetteColor: 'rgba(4, 10, 28, 0.36)',
+      };
+    case 'eclipse':
+      return {
+        ...base,
+        rimColor: '#fda4af',
+        shaftColor: 'rgba(244, 63, 94, 0.09)',
+        floorSheenColor: 'rgba(225, 29, 72, 0.20)',
+        vignetteColor: 'rgba(18, 2, 12, 0.42)',
+      };
+  }
+}
 
 export function getOrBuildStaticBackdropCache(
   theme: ArenaStageId,
@@ -104,10 +215,14 @@ export function getOrBuildStaticBackdropCache(
     w: number,
     h: number,
     arena: ArenaStageId,
+    weatherPreset?: StageWeatherPreset,
   ) => void,
+  weatherPreset?: StageWeatherPreset,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const existing = backdropCache.get(theme);
+  const activeWeather = weatherPreset ?? getDefaultWeatherForArena(theme);
+  const cacheKey = `${theme}:${activeWeather}`;
+  const existing = backdropCache.get(cacheKey);
   if (existing) return existing;
 
   const off = document.createElement('canvas');
@@ -117,8 +232,8 @@ export function getOrBuildStaticBackdropCache(
   if (!octx) return null;
 
   // Bake static stage backdrop at a scenic neutral timestamp
-  renderBaseFn(octx, 2.4, ARENA_WIDTH, ARENA_HEIGHT, theme);
-  backdropCache.set(theme, off);
+  renderBaseFn(octx, 2.4, ARENA_WIDTH, ARENA_HEIGHT, theme, activeWeather);
+  backdropCache.set(cacheKey, off);
   return off;
 }
 
@@ -138,13 +253,22 @@ export function drawCachedParallaxBackdrop(
     w: number,
     h: number,
     arena: ArenaStageId,
+    weatherPreset?: StageWeatherPreset,
   ) => void,
+  weatherPreset?: StageWeatherPreset,
 ): void {
-  const cached = getOrBuildStaticBackdropCache(theme, renderBaseFn);
+  const activeWeather = weatherPreset ?? getDefaultWeatherForArena(theme);
+  const cached = getOrBuildStaticBackdropCache(
+    theme,
+    renderBaseFn,
+    activeWeather,
+  );
   if (!cached) {
-    renderBaseFn(ctx, elapsed, ARENA_WIDTH, ARENA_HEIGHT, theme);
+    renderBaseFn(ctx, elapsed, ARENA_WIDTH, ARENA_HEIGHT, theme, activeWeather);
     return;
   }
+
+  const rim = resolveEffectiveRimSpec(theme, activeWeather);
 
   if (gfx.parallaxWeather) {
     // Subtle overscan (1.05x) allows smooth horizontal parallax without exposing canvas borders
@@ -163,28 +287,39 @@ export function drawCachedParallaxBackdrop(
     );
 
     // Volumetric warm/cool angled light shafts across midground
-    const rim = ARENA_RIM_SPECS[theme];
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const shimmer = 0.85 + Math.sin(elapsed * 0.9) * 0.15;
+    const skew = rim.shaftAngle * FLOOR_Y;
+    const shaftGrad = getCachedLinearGradient(
+      ctx,
+      `shaft:${theme}:${activeWeather}:${Math.round(skew)}`,
+      0,
+      0,
+      skew,
+      FLOOR_Y,
+      (g) => {
+        g.addColorStop(0, rim.shaftColor);
+        g.addColorStop(0.65, rim.shaftColor);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+      },
+    );
+    ctx.fillStyle = shaftGrad;
     for (let i = 0; i < 3; i++) {
       const baseX = 280 + i * 360 + shiftX * 1.6 + Math.sin(elapsed * 0.4 + i) * 18;
       const topW = 68 + (i % 2) * 32;
       const botW = topW * 2.15;
-      const skew = rim.shaftAngle * FLOOR_Y;
-      const grad = ctx.createLinearGradient(baseX, 0, baseX + skew, FLOOR_Y);
-      grad.addColorStop(0, rim.shaftColor);
-      grad.addColorStop(0.65, rim.shaftColor);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.translate(baseX, 0);
       ctx.globalAlpha = (i === 1 ? 0.95 : 0.62) * shimmer;
-      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(baseX - topW * 0.5, -10);
-      ctx.lineTo(baseX + topW * 0.5, -10);
-      ctx.lineTo(baseX + skew + botW * 0.5, FLOOR_Y + 8);
-      ctx.lineTo(baseX + skew - botW * 0.5, FLOOR_Y + 8);
+      ctx.moveTo(-topW * 0.5, -10);
+      ctx.lineTo(topW * 0.5, -10);
+      ctx.lineTo(skew + botW * 0.5, FLOOR_Y + 8);
+      ctx.lineTo(skew - botW * 0.5, FLOOR_Y + 8);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   } else {
@@ -194,12 +329,20 @@ export function drawCachedParallaxBackdrop(
 
   // Grounded specular horizon floor sheen (only when Rim Lighting & Floor Reflections ON)
   if (gfx.rimLighting) {
-    const rim = ARENA_RIM_SPECS[theme];
     ctx.save();
-    const fg = ctx.createLinearGradient(0, FLOOR_Y, 0, ARENA_HEIGHT);
-    fg.addColorStop(0, rim.floorSheenColor);
-    fg.addColorStop(0.38, 'rgba(0, 0, 0, 0)');
-    fg.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+    const fg = getCachedLinearGradient(
+      ctx,
+      `floorSheen:${theme}:${activeWeather}`,
+      0,
+      FLOOR_Y,
+      0,
+      ARENA_HEIGHT,
+      (g) => {
+        g.addColorStop(0, rim.floorSheenColor);
+        g.addColorStop(0.38, 'rgba(0, 0, 0, 0)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+      },
+    );
     ctx.fillStyle = fg;
     ctx.fillRect(0, FLOOR_Y, ARENA_WIDTH, ARENA_HEIGHT - FLOOR_Y);
 
@@ -220,17 +363,19 @@ export function drawForegroundParallaxFraming(
   theme: ArenaStageId,
   elapsed: number,
   cameraFocusX: number,
+  weatherPreset?: StageWeatherPreset,
 ): void {
+  const activeWeather = weatherPreset ?? getDefaultWeatherForArena(theme);
   const shift = (ARENA_WIDTH * 0.5 - cameraFocusX) * 0.16;
   const sway = Math.sin(elapsed * 1.4) * 5;
   ctx.save();
   ctx.fillStyle =
-    theme === 'void_eclipse'
-      ? 'rgba(8, 2, 16, 0.72)'
-      : theme === 'bamboo'
-        ? 'rgba(3, 12, 11, 0.68)'
-        : theme === 'pagoda'
-          ? 'rgba(6, 10, 22, 0.68)'
+    activeWeather === 'eclipse' || theme === 'void_eclipse'
+      ? 'rgba(10, 2, 12, 0.74)'
+      : activeWeather === 'night' || theme === 'pagoda'
+        ? 'rgba(6, 10, 24, 0.70)'
+        : theme === 'bamboo'
+          ? 'rgba(3, 12, 11, 0.68)'
           : 'rgba(10, 4, 6, 0.72)';
 
   // Left lower/upper corner silhouette accents
@@ -277,17 +422,21 @@ export function drawForegroundParallaxFraming(
   }
 
   // Subtle radial edge vignette for dramatic theater contrast
-  const rim = ARENA_RIM_SPECS[theme];
-  const vg = ctx.createRadialGradient(
+  const rim = resolveEffectiveRimSpec(theme, activeWeather);
+  const vg = getCachedRadialGradient(
+    ctx,
+    `vignette:${theme}:${activeWeather}`,
     ARENA_WIDTH * 0.5,
     ARENA_HEIGHT * 0.48,
     ARENA_WIDTH * 0.34,
     ARENA_WIDTH * 0.5,
     ARENA_HEIGHT * 0.5,
     ARENA_WIDTH * 0.68,
+    (g) => {
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, rim.vignetteColor);
+    },
   );
-  vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, rim.vignetteColor);
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
   ctx.restore();
@@ -614,6 +763,7 @@ export function drawCrystallineRaidShield2D(
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(f.x, cy);
 
   // Faceted hexagonal crystalline shell
   const sides = 8;
@@ -624,8 +774,8 @@ export function drawCrystallineRaidShield2D(
   ctx.beginPath();
   for (let i = 0; i <= sides; i++) {
     const a = rot + (i / sides) * Math.PI * 2;
-    const vx = f.x + Math.cos(a) * rx;
-    const vy = cy + Math.sin(a) * ry;
+    const vx = Math.cos(a) * rx;
+    const vy = Math.sin(a) * ry;
     if (i === 0) ctx.moveTo(vx, vy);
     else ctx.lineTo(vx, vy);
   }
@@ -633,12 +783,29 @@ export function drawCrystallineRaidShield2D(
   ctx.stroke();
 
   // Translucent crystalline radial fill
-  const sg = ctx.createRadialGradient(f.x, cy, rx * 0.2, f.x, cy, ry);
-  sg.addColorStop(0, 'rgba(0,0,0,0)');
-  sg.addColorStop(0.75, 'rgba(0,0,0,0)');
-  sg.addColorStop(1, lowShield ? 'rgba(244,63,94,0.22)' : `${rSpec.accentPrimary}33`);
+  const qRx = Math.round(rx);
+  const qRy = Math.round(ry);
+  const sg = getCachedRadialGradient(
+    ctx,
+    `raidShield:${rSpec.accentPrimary}:${lowShield ? 1 : 0}:${qRx}:${qRy}`,
+    0,
+    0,
+    qRx * 0.2,
+    0,
+    0,
+    qRy,
+    (g) => {
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.75, 'rgba(0,0,0,0)');
+      g.addColorStop(1, lowShield ? 'rgba(244,63,94,0.22)' : `${rSpec.accentPrimary}33`);
+    },
+  );
   ctx.fillStyle = sg;
   ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
 
   // Bold shield HP progress arc
   ctx.strokeStyle = lowShield ? '#f43f5e' : rSpec.accentPrimary;
@@ -748,32 +915,53 @@ export function drawMagicEnergyPillar2D(
   ) => {
     if (intensity <= 0.02) return;
     const beamHalfW = (54 + Math.sin(elapsed * 34) * 8) * widthScale;
+    const qBeamHalfW = Math.max(8, Math.round(beamHalfW / 4) * 4);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(x, 0);
 
     // Outer elemental aura column
-    const outerGrad = ctx.createLinearGradient(x - beamHalfW * 2.1, 0, x + beamHalfW * 2.1, 0);
-    outerGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    outerGrad.addColorStop(0.28, primary);
-    outerGrad.addColorStop(0.5, secondary);
-    outerGrad.addColorStop(0.72, primary);
-    outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    const outerGrad = getCachedLinearGradient(
+      ctx,
+      `pillarOuter:${primary}:${secondary}:${qBeamHalfW}`,
+      -qBeamHalfW * 2.1,
+      0,
+      qBeamHalfW * 2.1,
+      0,
+      (g) => {
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(0.28, primary);
+        g.addColorStop(0.5, secondary);
+        g.addColorStop(0.72, primary);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+      },
+    );
     ctx.globalAlpha = intensity * 0.42;
     ctx.fillStyle = outerGrad;
-    ctx.fillRect(x - beamHalfW * 2.1, -40, beamHalfW * 4.2, floorY + 52);
+    ctx.fillRect(-beamHalfW * 2.1, -40, beamHalfW * 4.2, floorY + 52);
 
     // White-hot inner core beam
     const coreHalfW = beamHalfW * 0.44;
-    const coreGrad = ctx.createLinearGradient(x - coreHalfW, 0, x + coreHalfW, 0);
-    coreGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    coreGrad.addColorStop(0.35, secondary);
-    coreGrad.addColorStop(0.5, '#ffffff');
-    coreGrad.addColorStop(0.65, secondary);
-    coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    const qCoreHalfW = Math.max(4, Math.round(qBeamHalfW * 0.44));
+    const coreGrad = getCachedLinearGradient(
+      ctx,
+      `pillarCore:${secondary}:${qCoreHalfW}`,
+      -qCoreHalfW,
+      0,
+      qCoreHalfW,
+      0,
+      (g) => {
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.35, secondary);
+        g.addColorStop(0.5, '#ffffff');
+        g.addColorStop(0.65, secondary);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+      },
+    );
     ctx.globalAlpha = intensity * 0.85;
     ctx.fillStyle = coreGrad;
-    ctx.fillRect(x - coreHalfW, -40, coreHalfW * 2, floorY + 46);
+    ctx.fillRect(-coreHalfW, -40, coreHalfW * 2, floorY + 46);
 
     // Jagged inner lightning filament coursing vertically through the pillar
     ctx.strokeStyle = '#ffffff';
@@ -787,22 +975,34 @@ export function drawMagicEnergyPillar2D(
         i === 0 || i === segs
           ? 0
           : Math.sin(elapsed * 42 + i * 2.9 + x * 0.05) * (beamHalfW * 0.48);
-      if (i === 0) ctx.moveTo(x + jitter, sy);
-      else ctx.lineTo(x + jitter, sy);
+      if (i === 0) ctx.moveTo(jitter, sy);
+      else ctx.lineTo(jitter, sy);
     }
     ctx.stroke();
 
     // Ground impact radial burst & expanding shockwave dome
     const burstR = (88 + (1 - intensity) * 48) * widthScale;
-    const burstGrad = ctx.createRadialGradient(x, floorY - 6, 4, x, floorY - 6, burstR);
-    burstGrad.addColorStop(0, '#ffffff');
-    burstGrad.addColorStop(0.32, secondary);
-    burstGrad.addColorStop(0.68, primary);
-    burstGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    const qBurstR = Math.max(12, Math.round(burstR / 4) * 4);
+    const burstGrad = getCachedRadialGradient(
+      ctx,
+      `pillarBurst:${primary}:${secondary}:${Math.round(floorY)}:${qBurstR}`,
+      0,
+      floorY - 6,
+      4,
+      0,
+      floorY - 6,
+      qBurstR,
+      (g) => {
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.32, secondary);
+        g.addColorStop(0.68, primary);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+      },
+    );
     ctx.globalAlpha = intensity * 0.72;
     ctx.fillStyle = burstGrad;
     ctx.beginPath();
-    ctx.arc(x, floorY - 6, burstR, Math.PI, Math.PI * 2);
+    ctx.arc(0, floorY - 6, burstR, Math.PI, Math.PI * 2);
     ctx.closePath();
     ctx.fill();
 
@@ -811,7 +1011,7 @@ export function drawMagicEnergyPillar2D(
     ctx.lineWidth = 3 * intensity;
     ctx.globalAlpha = intensity * 0.75;
     ctx.beginPath();
-    ctx.ellipse(x, floorY, burstR * 1.18, 16 * widthScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, floorY, burstR * 1.18, 16 * widthScale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.restore();

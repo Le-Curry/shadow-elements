@@ -821,6 +821,22 @@ export function computeAIInput(
       }
     }
 
+    if (
+      aiFighter.isBoss &&
+      aiFighter.style === 'void' &&
+      state.bossPhase2Awakened &&
+      !state.raid?.active &&
+      aiFighter.grounded &&
+      absDx >= 155 &&
+      absDx <= 540 &&
+      state.kuraiWaveCooldown <= 0 &&
+      Math.random() < 0.42
+    ) {
+      input.heavyPressed = true;
+      ai.moveDir = 0;
+      return input;
+    }
+
     if (absDx > idealRange + 42) {
       const gapSkill = pickReadySkillForRange(absDx, true);
       const gapSkillProb = isNovice ? 0.14 : isGrandmaster ? 0.46 : 0.3;

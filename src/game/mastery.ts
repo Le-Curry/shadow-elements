@@ -1,4 +1,3 @@
-import {getDevUnlockAll} from './devMode';
 import {PlayableElementStyle} from './types';
 
 const MASTERY_STORAGE_KEY = 'shadow_elements_mastery_v1';
@@ -60,24 +59,8 @@ export const MASTERY_THRESHOLDS: Array<{
   },
 ];
 
-export function getMasteryRankInfo(
-  xpRaw: number,
-  respectDevUnlock = true,
-): MasteryRankInfo {
+export function getMasteryRankInfo(xpRaw: number): MasteryRankInfo {
   const xp = Math.max(0, Math.floor(xpRaw || 0));
-  if (respectDevUnlock && getDevUnlockAll()) {
-    const gm = MASTERY_THRESHOLDS[MASTERY_THRESHOLDS.length - 1];
-    return {
-      id: gm.id,
-      label: gm.label,
-      minXp: gm.minXp,
-      nextXp: null,
-      progressPct: 100,
-      badgeClass: gm.badgeClass,
-      nameplateBorderClass: gm.nameplateBorderClass,
-      accent: gm.accent,
-    };
-  }
   let tierIdx = 0;
   for (let i = MASTERY_THRESHOLDS.length - 1; i >= 0; i--) {
     if (xp >= MASTERY_THRESHOLDS[i].minXp) {
@@ -163,7 +146,7 @@ export const DOJO_BOUNTY_POOL: DojoBountyTemplate[] = [
   {
     kind: 'raid_or_boss_win',
     title: 'Titan Slayer',
-    description: 'Defeat an Eclipse Raid Titan or Void Master Kage.',
+    description: 'Defeat an Eclipse Raid Titan or Sovereign Kurai.',
     target: 1,
     xpReward: 110,
   },
@@ -237,7 +220,6 @@ const ALL_STYLES: PlayableElementStyle[] = [
   'metal',
   'magma',
   'venom',
-  'void',
 ];
 
 function getTodayKey(): string {
@@ -262,7 +244,6 @@ function emptyXpMap(): Record<PlayableElementStyle, number> {
     metal: 0,
     magma: 0,
     venom: 0,
-    void: 0,
   };
 }
 
@@ -501,7 +482,6 @@ export function hasAnyMasteryRank(
   state: MasteryAndBountiesState | undefined,
   minRank: 'master' | 'grandmaster',
 ): boolean {
-  if (getDevUnlockAll()) return true;
   if (!state) return false;
   const threshold = minRank === 'grandmaster' ? 650 : 300;
   return Object.values(state.xpByFighter).some((xp) => xp >= threshold);

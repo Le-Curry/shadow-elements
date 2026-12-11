@@ -219,11 +219,6 @@ export function getFighterMovesForKeybinds(
       `2. Reverse Chain Figure-Eight (${spec.light2.damage} dmg)`,
       `3. Radiant Solar Whirl Finisher (${spec.light3.damage} dmg · High Surge flow & launch)`,
     ],
-    void: [
-      `1. Eclipse Blade Slash (${spec.light.damage} dmg)`,
-      `2. Reverse Shadow Cut (${spec.light2.damage} dmg)`,
-      `3. Void Crescent Finisher (${spec.light3.damage} dmg · High knockback & Head Hit threat)`,
-    ],
     wood: [
       `1. Extended Ironwood Whip (${spec.light.damage} dmg)`,
       `2. Sweeping Mid-Section Snap (${spec.light2.damage} dmg)`,
@@ -254,7 +249,6 @@ export function getFighterMovesForKeybinds(
     lightning: `${spec.surgeSummary} Pierces standard guards and delivers heavy electric stun.`,
     ice: `${spec.surgeSummary} Pierces standard guards and chills rivals for 2.5s.`,
     light: `${spec.surgeSummary} Wide solar beam that pierces standard guards.`,
-    void: `${spec.surgeSummary} Dual-sided rift shockwaves pierce standard guards.`,
     wood: `${spec.surgeSummary} Entangles foes and pierces standard guards.`,
     metal: `${spec.surgeSummary} Multi-slash steel barrage that pierces standard guards.`,
     magma: `${spec.surgeSummary} Erupting lava geyser that pierces standard guards.`,
@@ -405,11 +399,6 @@ export const FIGHTER_MOVELIST: Record<
     style: 'light',
     stats: {speed: 4, reach: 3, power: 3},
     moves: getFighterMovesForKeybinds('light'),
-  },
-  void: {
-    style: 'void',
-    stats: {speed: 4, reach: 4, power: 4},
-    moves: getFighterMovesForKeybinds('void'),
   },
   wood: {
     style: 'wood',

@@ -1,4 +1,8 @@
-import {ElementalResonanceId, PlayableElementStyle} from './types';
+import {
+  ElementalResonanceId,
+  ElementStyle,
+  PlayableElementStyle,
+} from './types';
 
 export interface ElementalResonanceSpec {
   id: ElementalResonanceId;
@@ -82,7 +86,9 @@ export function computeTeamResonanceIds(
   if (set.has('fire') && set.has('wind')) out.push('blazing_gale');
   if (set.has('water') && set.has('lightning')) out.push('tempest_surge');
   if (set.has('earth') && set.has('ice')) out.push('glacial_bastion');
-  if (set.has('light') && set.has('void')) out.push('eclipse_harmony');
+  if (set.has('light') && (set as Set<ElementStyle>).has('void')) {
+    out.push('eclipse_harmony');
+  }
   if (team.length >= 3 && set.size >= 3) out.push('tri_unity');
   return out;
 }

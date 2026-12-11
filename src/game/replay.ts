@@ -1,3 +1,4 @@
+import {sanitizeMatchMutator, STAGE_WEATHER_LIST} from './mutators';
 import {
   AIDifficultyLevel,
   ArenaStageId,
@@ -7,9 +8,11 @@ import {
   InputState,
   MartialPerkId,
   MatchMode,
+  MatchMutatorId,
   PlayableElementStyle,
   RaidBossId,
   RaidDifficulty,
+  StageWeatherPreset,
   WeaponEnchantment,
 } from './types';
 
@@ -41,6 +44,8 @@ export interface SavedReplay {
   arcadeStage?: number;
   isBoss?: boolean;
   stageHazardsEnabled?: boolean;
+  mutator?: MatchMutatorId;
+  weatherPreset?: StageWeatherPreset;
   raidBossId?: RaidBossId;
   raidDifficulty?: RaidDifficulty;
   aiDifficulty?: number;
@@ -437,6 +442,10 @@ export function encodeReplayCode(replay: SavedReplay): string {
     ...(replay.stageHazardsEnabled !== undefined
       ? {sh: replay.stageHazardsEnabled}
       : {}),
+    ...(replay.mutator && replay.mutator !== 'standard'
+      ? {mu: replay.mutator}
+      : {}),
+    ...(replay.weatherPreset ? {wp: replay.weatherPreset} : {}),
     ...(replay.raidBossId ? {rb: replay.raidBossId} : {}),
     ...(replay.raidDifficulty ? {rd: replay.raidDifficulty} : {}),
   };
@@ -592,6 +601,12 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
           : undefined,
       stageHazardsEnabled:
         typeof obj.sh === 'boolean' ? obj.sh : undefined,
+      mutator: obj.mu ? sanitizeMatchMutator(obj.mu) : undefined,
+      weatherPreset:
+        typeof obj.wp === 'string' &&
+        STAGE_WEATHER_LIST.includes(obj.wp as StageWeatherPreset)
+          ? (obj.wp as StageWeatherPreset)
+          : undefined,
       raidBossId:
         obj.rb === 'magma_colossus' ||
         obj.rb === 'storm_leviathan' ||

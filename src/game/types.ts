@@ -1,3 +1,5 @@
+import type {VfxObjectPools} from './vfxPools';
+
 export type ElementalMasterStyle =
   | 'fire'
   | 'earth'
@@ -11,9 +13,19 @@ export type ElementalMasterStyle =
   | 'magma'
   | 'venom';
 
-export type PlayableElementStyle = ElementalMasterStyle | 'void';
+export type PlayableElementStyle = ElementalMasterStyle;
 
-export type ElementStyle = PlayableElementStyle;
+export type ElementStyle = PlayableElementStyle | 'void';
+
+export type MatchMutatorId =
+  | 'standard'
+  | 'sudden_death'
+  | 'bare_knuckle'
+  | 'hyper_surge'
+  | 'low_gravity'
+  | 'titans_scale';
+
+export type StageWeatherPreset = 'dawn' | 'sunset' | 'night' | 'eclipse';
 
 export type VoidStance = 'fire' | 'earth' | 'water' | 'wind';
 
@@ -33,8 +45,15 @@ export type TrailStyleId =
   | 'shadow_ink'
   | 'prismatic';
 
+export type NameplateStyleId =
+  | 'default'
+  | 'adept'
+  | 'master'
+  | 'grandmaster';
+
 export interface FighterCosmetics {
   trailStyle: TrailStyleId;
+  nameplateStyle?: NameplateStyleId;
 }
 
 export type ElementalResonanceId =
@@ -495,6 +514,7 @@ export type ShockwaveKind =
   | 'cinder_axe'
   | 'magma_geyser'
   | 'venom_wave'
+  | 'astral_crescent'
   | 'throw_projectile';
 
 export interface Shockwave {
@@ -796,6 +816,11 @@ export interface HUDStateSnapshot {
   ai1DifficultyLevel: AIDifficultyLevel;
   ai2DifficultyLevel: AIDifficultyLevel;
   isBossMatch: boolean;
+  mutator: MatchMutatorId;
+  weatherPreset: StageWeatherPreset;
+  bossPhase2Awakened: boolean;
+  bossPhase2Timer: number;
+  victoryQuote: string;
   bannerText: string;
   bannerSubtext: string;
   isPerfectRoundBanner: boolean;
@@ -949,6 +974,17 @@ export interface GameState {
   ai2DifficultyLevel: AIDifficultyLevel;
   roundsToWin: number;
   isBossMatch: boolean;
+  mutator: MatchMutatorId;
+  weatherPreset: StageWeatherPreset;
+  bossPhase2Awakened: boolean;
+  bossPhase2Timer: number;
+  kuraiWaveCooldown: number;
+  kuraiAmbushCooldown: number;
+  kuraiAmbushTimer: number;
+  kuraiAmbushDir: 1 | -1;
+  banterP1: string;
+  banterP2: string;
+  victoryQuote: string;
   phase: MatchPhase;
   roundNumber: number;
   roundTimer: number;
@@ -1040,4 +1076,5 @@ export interface GameState {
   afterimages: Afterimage[];
   floatingTexts: FloatingText[];
   nextEntityId: number;
+  vfxPools?: VfxObjectPools;
 }

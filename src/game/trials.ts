@@ -169,10 +169,9 @@ export const COMBO_TRIALS_BY_FIGHTER: Record<
   metal: buildFighterTrials('metal', 'Blade Storm Finale'),
   magma: buildFighterTrials('magma', 'Magma Fissure Finale'),
   venom: buildFighterTrials('venom', 'Viper Dance Finale'),
-  void: buildFighterTrials('void', 'Event Horizon Finale'),
 };
 
-export const TOTAL_COMBO_TRIALS = 48;
+export const TOTAL_COMBO_TRIALS = 44;
 
 export function loadTrialProgress(): TrialProgressMap {
   try {

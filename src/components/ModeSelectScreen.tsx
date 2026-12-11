@@ -23,7 +23,6 @@ interface ModeSelectScreenProps {
   onOpenTournament: () => void;
   onBack: () => void;
   arenaSelection: ArenaSelection;
-  voidUnlocked: boolean;
 }
 
 const MODE_CARDS: Array<{
@@ -58,7 +57,7 @@ const MODE_CARDS: Array<{
   {
     id: 'arcade',
     label: 'Arcade Gauntlet',
-    subtitle: 'Defeat 4 rivals and Void Master Kage',
+    subtitle: 'Defeat 4 rivals and Sovereign Kurai',
     icon: Crown,
     accentBorder:
       'hover:border-fuchsia-400/75 hover:bg-[#170b1a]/92 hover:shadow-[0_0_28px_rgba(192,38,211,0.24)]',
@@ -104,16 +103,11 @@ export function ModeSelectScreen({
   onOpenTournament,
   onBack,
   arenaSelection,
-  voidUnlocked,
 }: ModeSelectScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const backdropTheme: ArenaStageId =
-    arenaSelection === 'random'
-      ? 'sunset'
-      : arenaSelection === 'void_eclipse' && !voidUnlocked
-        ? 'sunset'
-        : arenaSelection;
+    arenaSelection === 'random' ? 'sunset' : arenaSelection;
 
   useEffect(() => {
     const canvas = bgCanvasRef.current;

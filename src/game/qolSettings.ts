@@ -183,10 +183,16 @@ function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {
       ? (obj.cosmetics as Record<string, unknown>)
       : {};
   const validTrails = new Set(['default', 'solar_gold', 'shadow_ink', 'prismatic']);
+  const validNameplates = new Set(['default', 'adept', 'master', 'grandmaster']);
   const cosmetics: FighterCosmetics = {
     trailStyle:
       typeof rawCos.trailStyle === 'string' && validTrails.has(rawCos.trailStyle)
         ? (rawCos.trailStyle as FighterCosmetics['trailStyle'])
+        : 'default',
+    nameplateStyle:
+      typeof rawCos.nameplateStyle === 'string' &&
+      validNameplates.has(rawCos.nameplateStyle)
+        ? (rawCos.nameplateStyle as FighterCosmetics['nameplateStyle'])
         : 'default',
   };
   return {
@@ -227,7 +233,6 @@ export function loadFighterPresetStore(): FighterPresetStore {
       'metal',
       'magma',
       'venom',
-      'void',
     ];
     for (const s of styles) {
       const a = rawActive[s];

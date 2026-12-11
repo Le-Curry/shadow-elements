@@ -11,6 +11,7 @@ import {
   formatKeyCode,
   KeybindConfig,
 } from '../game/keybinds';
+import {getNameplateStyleSpec} from '../game/cosmetics';
 import {getMasteryRankInfo} from '../game/mastery';
 import {RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from '../game/raid';
 import {ELEMENTAL_RESONANCES} from '../game/resonance';
@@ -24,6 +25,7 @@ import {
   ComboTracker,
   ElementStyle,
   HUDStateSnapshot,
+  NameplateStyleId,
   VoidStance,
   WeaponEnchantment,
 } from '../game/types';
@@ -96,6 +98,7 @@ interface MatchHUDProps {
   showFpsCounter?: boolean;
   isReplayMode?: boolean;
   p1MasteryXp?: number;
+  p1NameplateStyle?: NameplateStyleId;
   liveRefs?: MutableRefObject<MatchHUDLiveRefs>;
   onPause?: () => void;
 }
@@ -561,7 +564,7 @@ function getHpGradient(style: ElementStyle, dir: 'left' | 'right'): string {
     case 'light':
       return `${d} from-amber-600 via-yellow-400 to-yellow-100`;
     case 'void':
-      return `${d} from-purple-900 via-fuchsia-600 to-fuchsia-300`;
+      return `${d} from-rose-900 via-fuchsia-700 to-purple-400`;
     case 'wood':
       return `${d} from-emerald-800 via-green-500 to-lime-300`;
     case 'metal':
@@ -673,6 +676,7 @@ export const MatchHUD = memo(function MatchHUD({
   showFpsCounter = false,
   isReplayMode = false,
   p1MasteryXp = 0,
+  p1NameplateStyle = 'default',
   liveRefs,
   onPause,
 }: MatchHUDProps) {
@@ -691,8 +695,15 @@ export const MatchHUD = memo(function MatchHUD({
     dummyBehavior: hud.training?.dummyBehavior,
   });
   const p1Mastery = getMasteryRankInfo(p1MasteryXp);
+  const customNameplate = getNameplateStyleSpec(p1NameplateStyle);
+  const hasCustomNameplate = customNameplate.id !== 'default';
+  const hasMasteryPrestige =
+    p1Mastery.id === 'master' || p1Mastery.id === 'grandmaster';
   const showPrestigeFrame =
-    !isAiVsAi && (p1Mastery.id === 'master' || p1Mastery.id === 'grandmaster');
+    !isAiVsAi && (hasCustomNameplate || hasMasteryPrestige);
+  const activeNameplateBorderClass = hasCustomNameplate
+    ? customNameplate.borderClass
+    : p1Mastery.nameplateBorderClass;
   const kb = keybinds ?? DEFAULT_KEYBINDS;
   const p1Map = isLocalPvP ? kb.p1 : kb.single;
   const p1SurgeKey = formatKeyCode(p1Map.surge);
@@ -759,13 +770,13 @@ export const MatchHUD = memo(function MatchHUD({
                 <span
                   className={`font-display text-hud-name font-extrabold tracking-wider uppercase text-amber-50 whitespace-nowrap truncate ${
                     showPrestigeFrame
-                      ? `px-1.5 py-0.5 rounded-sm border bg-black/55 ${p1Mastery.nameplateBorderClass}`
+                      ? `px-1.5 py-0.5 rounded-sm border bg-black/55 ${activeNameplateBorderClass}`
                       : ''
                   }`}
                 >
                   {hud.p1.name}
                 </span>
-                {showPrestigeFrame && (
+                {!isAiVsAi && hasMasteryPrestige && (
                   <span
                     className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-sm border text-[9px] font-bold uppercase tracking-wider whitespace-nowrap ${p1Mastery.badgeClass}`}
                   >
@@ -1039,7 +1050,7 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
             )}
 
-            {onPause && !isReplayMode && (
+            {onPause && !isReplayMode && hud.phase !== 'MATCH_END' && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -1051,6 +1062,10 @@ export const MatchHUD = memo(function MatchHUD({
               >
                 <Pause className="w-3.5 h-3.5 fill-current" />
               </button>
+            )}
+
+            {!isReplayMode && !isTraining && hud.phase === 'MATCH_END' && showFpsCounter && (
+              <div className="h-[46px]" aria-hidden="true" />
             )}
 
             {showFpsCounter && (
@@ -1095,7 +1110,7 @@ export const MatchHUD = memo(function MatchHUD({
                     : hud.raid?.active
                       ? `${RAID_DIFFICULTY_META[hud.raid.difficulty].label} Titan · Phase ${hud.raid.phase}/3`
                       : hud.p2.isBoss
-                        ? `Void Master · ${p2Spec.weaponName}`
+                        ? `Eclipse Shogun · ${p2Spec.weaponName}`
                         : p2Spec.weaponName}
                 </span>
               </div>

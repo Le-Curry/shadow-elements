@@ -36,18 +36,24 @@ import {
   TournamentRoundFormat,
   TournamentState,
 } from '../game/tournament';
-import {AIDifficultyLevel, ArenaSelection, ArenaStageId} from '../game/types';
+import {MATCH_MUTATOR_LIST, MATCH_MUTATOR_SPECS} from '../game/mutators';
+import {
+  AIDifficultyLevel,
+  ArenaSelection,
+  ArenaStageId,
+  MatchMutatorId,
+} from '../game/types';
 
 interface TournamentBracketScreenProps {
   tournament: TournamentState;
   arenaSelection: ArenaSelection;
-  voidUnlocked: boolean;
   onBack: () => void;
   onShuffle: () => void;
   onNewTournament: () => void;
   onChangeDifficultyPreset: (preset: TournamentDifficultyPreset) => void;
   onChangeRoundFormat: (format: TournamentRoundFormat) => void;
   onChangeLoadoutPreset: (preset: TournamentLoadoutPreset) => void;
+  onChangeMutator?: (mutator: MatchMutatorId) => void;
   onWatchMatch: (match: TournamentMatchNode) => void;
   onQuickSimulate: (match: TournamentMatchNode) => void;
   onPlayMatch?: (match: TournamentMatchNode) => void;
@@ -512,13 +518,13 @@ function BracketMatchCard({
 export function TournamentBracketScreen({
   tournament,
   arenaSelection,
-  voidUnlocked,
   onBack,
   onShuffle,
   onNewTournament,
   onChangeDifficultyPreset,
   onChangeRoundFormat,
   onChangeLoadoutPreset,
+  onChangeMutator,
   onWatchMatch,
   onQuickSimulate,
   onPlayMatch,
@@ -532,11 +538,7 @@ export function TournamentBracketScreen({
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const backdropTheme: ArenaStageId =
-    arenaSelection === 'random'
-      ? 'sunset'
-      : arenaSelection === 'void_eclipse' && !voidUnlocked
-        ? 'sunset'
-        : arenaSelection;
+    arenaSelection === 'random' ? 'sunset' : arenaSelection;
 
   useEffect(() => {
     const canvas = bgCanvasRef.current;
@@ -662,6 +664,14 @@ export function TournamentBracketScreen({
               <span className="font-mono-tabular text-amber-100/75">
                 Best of {tournament.roundFormat}
               </span>
+              {tournament.mutator && tournament.mutator !== 'standard' && (
+                <>
+                  <span className="text-amber-100/30">·</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/18 border border-amber-300/40 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    {MATCH_MUTATOR_SPECS[tournament.mutator].shortName}
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -770,6 +780,34 @@ export function TournamentBracketScreen({
                   ))}
                 </div>
               </div>
+
+              {onChangeMutator && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/70 whitespace-nowrap">
+                    Rules:
+                  </span>
+                  <div className="inline-flex flex-wrap p-0.5 rounded-lg bg-black/55 border border-amber-100/12">
+                    {MATCH_MUTATOR_LIST.map((mId) => {
+                      const active = (tournament.mutator ?? 'standard') === mId;
+                      return (
+                        <button
+                          key={mId}
+                          type="button"
+                          disabled={setupLocked}
+                          onClick={() => onChangeMutator(mId)}
+                          className={`min-h-[32px] px-2 py-1 rounded-md text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-amber-500/28 text-amber-100 border border-amber-400/55'
+                              : 'text-amber-100/60 hover:text-amber-50 border border-transparent'
+                          } ${setupLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'}`}
+                        >
+                          {MATCH_MUTATOR_SPECS[mId].shortName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

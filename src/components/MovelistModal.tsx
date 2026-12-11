@@ -91,7 +91,7 @@ function toPlayableStyle(
   style?: ElementStyle | MovelistTabId,
   fallback: PlayableElementStyle = 'fire',
 ): PlayableElementStyle {
-  if (!style || style === 'universal') return fallback;
+  if (!style || style === 'universal' || style === 'void') return fallback;
   return style;
 }
 
@@ -156,14 +156,6 @@ const TAB_ACCENTS: Record<
     barFill: 'bg-gradient-to-r from-yellow-400 to-amber-200',
     signatureCard:
       'bg-gradient-to-br from-yellow-950/55 via-[#181409]/95 to-amber-950/40 border-yellow-300/50',
-  },
-  void: {
-    text: 'text-fuchsia-300',
-    activeTab:
-      'bg-fuchsia-500/22 border-fuchsia-400/65 text-fuchsia-100 shadow-sm',
-    barFill: 'bg-gradient-to-r from-fuchsia-500 to-purple-300',
-    signatureCard:
-      'bg-gradient-to-br from-fuchsia-950/60 via-[#150819]/95 to-purple-950/45 border-fuchsia-400/55',
   },
   wood: {
     text: 'text-green-300',
@@ -535,7 +527,7 @@ function PlayerMovelistPane({
     let frameCount = 0;
 
     const frame = (now: number) => {
-      const rawDt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      const rawDt = Math.min(0.033, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
       elapsedRef.current += rawDt * (slowMoRef.current ? 0.5 : 1);
 

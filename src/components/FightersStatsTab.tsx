@@ -5,7 +5,6 @@ import {
   Flame,
   Hand,
   Heart,
-  Lock,
   Ruler,
   Shield,
   Sparkles,
@@ -16,11 +15,11 @@ import {
 import {FIGHTER_SPECS} from '../game/constants';
 import {
   getFighterCosmetics,
+  getNameplateStyleSpec,
   loadEquippedCosmetics,
 } from '../game/cosmetics';
-import {useDevUnlockAll} from '../game/devMode';
+import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {ELEMENTAL_STYLE_EFFECTS} from '../game/elementalEffects';
-import {getActiveGraphicsSettings} from '../game/graphicsSettings';
 import {
   getMasteryRankInfo,
   MasteryAndBountiesState,
@@ -31,7 +30,6 @@ import {
 } from '../game/renderer';
 import {getFighterComboSkillList} from '../game/skills';
 import {sound} from '../game/sound';
-import {countTotalTrialStars, loadTrialProgress} from '../game/trials';
 import {
   ElementStyle,
   FighterCosmetics,
@@ -47,7 +45,6 @@ const PLAYABLE_FIGHTERS: PlayableElementStyle[] = [
   'lightning',
   'ice',
   'light',
-  'void',
   'wood',
   'metal',
   'magma',
@@ -195,8 +192,6 @@ export function FightersStatsTab({
     startTime: performance.now(),
   });
 
-  const [devUnlockAll] = useDevUnlockAll();
-  const kageUnlocked = (stats.arcadeClears?.length ?? 0) > 0 || devUnlockAll;
   const spec = FIGHTER_SPECS[selectedStyle];
   const skills = useMemo(
     () => getFighterComboSkillList(selectedStyle),
@@ -204,21 +199,11 @@ export function FightersStatsTab({
   );
 
   const equippedMap = useMemo(() => loadEquippedCosmetics(), []);
-  const totalTrialStars = useMemo(
-    () => countTotalTrialStars(loadTrialProgress()),
-    [],
-  );
   const cosmetics = useMemo(
-    () =>
-      getFighterCosmetics(
-        equippedMap,
-        selectedStyle,
-        stats,
-        totalTrialStars,
-        false,
-      ),
-    [devUnlockAll, equippedMap, selectedStyle, stats, totalTrialStars],
+    () => getFighterCosmetics(equippedMap, selectedStyle),
+    [equippedMap, selectedStyle],
   );
+  const nameplateSpec = getNameplateStyleSpec(cosmetics.nameplateStyle);
 
   // Sync preview ref without recreating RAF loop
   useEffect(() => {
@@ -249,8 +234,7 @@ export function FightersStatsTab({
       const rect = container.getBoundingClientRect();
       cssW = Math.max(120, Math.floor(rect.width));
       cssH = Math.max(120, Math.floor(rect.height));
-      const gfx = getActiveGraphicsSettings();
-      const dpr = Math.min(window.devicePixelRatio || 1, gfx.dprScale || 1.25);
+      const dpr = Math.min(window.devicePixelRatio || 1, getEffectiveCanvasDprCap());
       const nextW = Math.max(1, Math.round(cssW * dpr));
       const nextH = Math.max(1, Math.round(cssH * dpr));
       if (canvas.width !== nextW || canvas.height !== nextH) {
@@ -291,7 +275,7 @@ export function FightersStatsTab({
   const masteryXp = masteryState?.xpByFighter?.[selectedStyle] ?? 0;
   const masteryInfo = useMemo(
     () => getMasteryRankInfo(masteryXp),
-    [devUnlockAll, masteryXp],
+    [masteryXp],
   );
 
   // Derived exact combat stats from FIGHTER_SPECS
@@ -329,7 +313,6 @@ export function FightersStatsTab({
     STAT_BOUNDS.energy[1],
   );
 
-  const isLockedKage = selectedStyle === 'void' && !kageUnlocked;
   const hasCosmeticBadge =
     Boolean(cosmetics.trailStyle && cosmetics.trailStyle !== 'default');
 
@@ -344,8 +327,6 @@ export function FightersStatsTab({
         {PLAYABLE_FIGHTERS.map((style) => {
           const f = FIGHTER_SPECS[style];
           const active = selectedStyle === style;
-          const isKage = style === 'void';
-          const locked = isKage && !kageUnlocked;
           return (
             <button
               key={style}
@@ -375,12 +356,6 @@ export function FightersStatsTab({
                 style={{backgroundColor: f.accentPrimary}}
               />
               <span>{f.name}</span>
-              {locked && (
-                <Lock
-                  className="w-3 h-3 text-fuchsia-300/80 shrink-0"
-                  aria-label="Dojo Preview"
-                />
-              )}
             </button>
           );
         })}
@@ -499,29 +474,16 @@ export function FightersStatsTab({
           style={{touchAction: 'pan-y'}}
         >
           {/* 1. Identity & Mastery Header */}
-          <section className="rounded-xl border border-amber-100/14 bg-black/45 p-3.5 sm:p-4 space-y-3">
+          <section className={`rounded-xl border border-amber-100/14 bg-black/45 p-3.5 sm:p-4 space-y-3 ${nameplateSpec.borderClass || masteryInfo.nameplateBorderClass}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wider text-amber-50 leading-none">
                     {spec.name}
                   </h3>
-                  {selectedStyle === 'void' && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${
-                        isLockedKage
-                          ? 'border-fuchsia-400/45 bg-fuchsia-950/60 text-fuchsia-200'
-                          : 'border-emerald-400/45 bg-emerald-950/50 text-emerald-200'
-                      }`}
-                    >
-                      {isLockedKage ? (
-                        <>
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>Dojo Preview · Clear Arcade</span>
-                        </>
-                      ) : (
-                        <span>Unlocked</span>
-                      )}
+                  {nameplateSpec.id !== 'default' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300/40 bg-amber-500/15 text-[10px] font-bold uppercase tracking-wider text-amber-100">
+                      {nameplateSpec.name}
                     </span>
                   )}
                 </div>
@@ -552,11 +514,9 @@ export function FightersStatsTab({
                   <span>Mastery: {masteryInfo.label}</span>
                 </span>
                 <span className="font-mono-tabular font-semibold text-amber-200/80">
-                  {devUnlockAll && masteryXp < 650
-                    ? `${masteryXp} XP (Dev Max)`
-                    : masteryInfo.nextXp !== null
-                      ? `${masteryXp} / ${masteryInfo.nextXp} XP`
-                      : `${masteryXp} XP (MAX)`}
+                  {masteryInfo.nextXp !== null
+                    ? `${masteryXp} / ${masteryInfo.nextXp} XP`
+                    : `${masteryXp} XP (MAX)`}
                 </span>
               </div>
               <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">

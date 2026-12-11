@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BookOpen,
   Bot,
-  Code2,
   Film,
   Flame,
   Gamepad2,
@@ -24,7 +23,6 @@ import {
   setOverheadTagMode,
   type OverheadTagMode,
 } from '../game/controllerTags';
-import {useDevUnlockAll} from '../game/devMode';
 import {
   formatGamepadButton,
   GAMEPAD_ACTION_LABELS,
@@ -307,7 +305,6 @@ export function SettingsModal({
   const [overheadTagMode, setOverheadTagModeState] = useState<OverheadTagMode>(() =>
     getOverheadTagMode(),
   );
-  const [devUnlockAll, setDevUnlockAll] = useDevUnlockAll();
   const [hapticsEnabled, setHapticsEnabled] = useHapticsEnabled();
   const [highContrastOutlines, setHighContrastOutlines] =
     useHighContrastOutlines();
@@ -315,57 +312,6 @@ export function SettingsModal({
   const [listeningGamepadAction, setListeningGamepadAction] =
     useState<GamepadActionId | null>(null);
   const [connectedPadCount, setConnectedPadCount] = useState(0);
-  const [devToast, setDevToast] = useState<string | null>(null);
-  const devTapCountRef = useRef(0);
-  const devTapTimerRef = useRef<number | null>(null);
-  const devToastTimerRef = useRef<number | null>(null);
-
-  const showDevToast = (msg: string) => {
-    setDevToast(msg);
-    if (devToastTimerRef.current !== null) {
-      window.clearTimeout(devToastTimerRef.current);
-    }
-    devToastTimerRef.current = window.setTimeout(() => {
-      setDevToast(null);
-      devToastTimerRef.current = null;
-    }, 2400);
-  };
-
-  const handleToggleDevUnlock = (next: boolean) => {
-    sound.unlock();
-    setDevUnlockAll(next);
-    showDevToast(
-      next ? 'Dev Mode: All Content Unlocked' : 'Dev Mode: Disabled',
-    );
-  };
-
-  const handleBrandSecretTap = () => {
-    devTapCountRef.current += 1;
-    if (devTapTimerRef.current !== null) {
-      window.clearTimeout(devTapTimerRef.current);
-    }
-    if (devTapCountRef.current >= 5) {
-      devTapCountRef.current = 0;
-      devTapTimerRef.current = null;
-      handleToggleDevUnlock(!devUnlockAll);
-      return;
-    }
-    devTapTimerRef.current = window.setTimeout(() => {
-      devTapCountRef.current = 0;
-      devTapTimerRef.current = null;
-    }, 1800);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (devTapTimerRef.current !== null) {
-        window.clearTimeout(devTapTimerRef.current);
-      }
-      if (devToastTimerRef.current !== null) {
-        window.clearTimeout(devToastTimerRef.current);
-      }
-    };
-  }, []);
 
   // Poll connected gamepad count & capture button press when remapping a gamepad action
   useEffect(() => {
@@ -580,20 +526,10 @@ export function SettingsModal({
         <div className="modal-header-compact px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-amber-100/12 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="modal-eyebrow flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-amber-300/85">
-              <button
-                type="button"
-                onClick={handleBrandSecretTap}
-                className="inline-flex items-center gap-2 uppercase tracking-[0.2em] text-left cursor-pointer select-none hover:text-amber-200 transition-colors"
-                title="Shadow Elements"
-              >
+              <span className="inline-flex items-center gap-2 uppercase tracking-[0.2em]">
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span>Shadow Elements</span>
-              </button>
-              {devUnlockAll && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 text-[9.5px] font-extrabold tracking-wider uppercase text-amber-200 whitespace-nowrap">
-                  DEV UNLOCK ACTIVE
-                </span>
-              )}
+              </span>
             </div>
             <h2
               id="settings-modal-title" className="mt-0.5 font-display text-modal-heading font-extrabold tracking-wider uppercase text-amber-50 text-balance"
@@ -613,17 +549,6 @@ export function SettingsModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-
-        {/* Subtle confirmation toast for Dev Mode toggle / 5-tap gesture */}
-        {devToast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full border border-amber-300/65 bg-[#1a110b] text-amber-100 text-[11px] font-bold tracking-wider uppercase shadow-lg whitespace-nowrap"
-          >
-            {devToast}
-          </div>
-        )}
 
         {/* 5 Unified Top Tabs (Horizontally scrollable on narrow screens) */}
         <div
@@ -1287,59 +1212,6 @@ export function SettingsModal({
                   </div>
                 </div>
               </section>
-
-              {/* Developer Options (Non-Destructive Unlock Everything) */}
-              <section className="rounded-xl border border-amber-300/22 bg-black/45 p-4 sm:p-5 space-y-3">
-                <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <div className="min-w-0">
-                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
-                      <Code2 className="w-4 h-4 text-amber-300 shrink-0" />
-                      <span>Developer Options</span>
-                    </h3>
-                    <p className="text-xs text-amber-100/65 mt-0.5">
-                      {devUnlockAll
-                        ? 'Unlock Everything (Dev Mode) is ON — Kage, Void Eclipse arena, all Motion Trail & Aura styles & Grandmaster prestige are unlocked without altering real save data.'
-                        : 'Unlock Everything (Dev Mode) — temporarily unlocks all fighters, Void Eclipse arena, Motion Trail & Aura styles & Grandmaster rank without overwriting real progression.'}
-                    </p>
-                  </div>
-                  {devUnlockAll && (
-                    <span className="px-2 py-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 whitespace-nowrap shrink-0">
-                      DEV UNLOCK ACTIVE
-                    </span>
-                  )}
-                </div>
-
-                <div
-                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12"
-                  role="radiogroup"
-                  aria-label="Unlock Everything (Dev Mode)"
-                >
-                  {[
-                    {id: false, label: 'OFF'},
-                    {id: true, label: 'ON'},
-                  ].map((opt) => {
-                    const active = devUnlockAll === opt.id;
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => handleToggleDevUnlock(opt.id)}
-                        className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
-                          active
-                            ? opt.id
-                              ? 'bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] shadow-sm'
-                              : 'bg-white/14 text-amber-50 border border-amber-100/25'
-                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
-                        }`}
-                      >
-                        Unlock Everything: {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
             </>
           )}
 
@@ -1854,7 +1726,11 @@ export function SettingsModal({
               mode={mode}
               p1Style={p1Style}
               p2Style={p2Style}
-              initialTab={movelistOverrideTab ?? initialMovelistTab ?? p1Style}
+              initialTab={
+                movelistOverrideTab ??
+                initialMovelistTab ??
+                (p1Style === 'void' ? 'universal' : p1Style)
+              }
               keybinds={keybinds}
               touchUiMode={touchUiMode}
               onSplitViewChange={setMovelistSplitView}

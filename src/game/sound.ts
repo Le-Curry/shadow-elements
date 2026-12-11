@@ -1,43 +1,36 @@
+import {
+  BGM_CROSSFADE_SEC,
+  BGM_TRACK_SPECS,
+  BgmSyncOptions,
+  BgmTrackId,
+  scheduleBgmStep,
+  scheduleVictoryIntro,
+} from './bgm';
 import {ElementStyle} from './types';
 
 const VOLUME_STORAGE_KEY = 'shadow_elements_sfx_volume_v1';
 const MUSIC_VOLUME_STORAGE_KEY = 'shadow_elements_music_volume_v1';
 const MUTED_STORAGE_KEY = 'shadow_elements_sfx_muted_v1';
 
-// Japanese In-sen / Hirajoshi pentatonic frequencies (D minor pentatonic flavor)
-const DOJO_SHAMISEN_PATTERN: Array<number | null> = [
-  293.66, null, 311.13, 392.0, null, 440.0, 392.0, null,
-  466.16, null, 440.0, 392.0, 311.13, null, 293.66, null,
-  293.66, 392.0, null, 440.0, 587.33, null, 466.16, 440.0,
-  392.0, null, 440.0, 392.0, 311.13, 293.66, null, 220.0,
-];
-
-const DOJO_FLUTE_NOTES: Record<number, {freq: number; dur: number}> = {
-  0: {freq: 587.33, dur: 1.15},
-  16: {freq: 622.25, dur: 0.75},
-  24: {freq: 523.25, dur: 0.95},
-};
-
-// Dark Void Master (Kage) Phrygian motif (C2 / Db / G / Ab)
-const BOSS_BASS_PATTERN: Array<number | null> = [
-  65.41, null, 65.41, null, 69.3, null, 65.41, null,
-  65.41, null, 98.0, null, 103.83, null, 69.3, null,
-  65.41, null, 65.41, null, 69.3, null, 77.78, null,
-  65.41, 69.3, 65.41, null, 98.0, null, 103.83, 69.3,
-];
-
-const BOSS_LEAD_PATTERN: Array<number | null> = [
-  261.63, null, null, 277.18, null, 392.0, null, 415.3,
-  392.0, null, 277.18, null, 261.63, null, null, null,
-  523.25, null, 415.3, null, 392.0, null, 277.18, null,
-  311.13, null, 277.18, 261.63, null, 196.0, 261.63, null,
-];
+interface TrackBus {
+  id: BgmTrackId;
+  gain: GainNode;
+  fadeStartLevel: number;
+  fadeTargetLevel: number;
+  fadeStartTime: number;
+  fadeEndTime: number;
+  stepIndex: number;
+  nextNoteTime: number;
+  currentTempoMult: number;
+  introPending: boolean;
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterMuteGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private bgmDuckGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private silentUnlocked = false;
   private volume = 0.85;
@@ -46,16 +39,29 @@ class SoundEngine {
   private lastNonZeroMusicVolume = 0.55;
   public muted = false;
 
-  // Procedural background music scheduler state
-  private musicPlaying = false;
-  private musicPaused = false;
-  private musicIsBoss = false;
-  private musicTargetTempoMult = 1.0;
-  private musicCurrentTempoMult = 1.0;
-  private musicStepIndex = 0;
-  private nextNoteTime = 0;
-  private musicTimerId: number | null = null;
+  // Procedural multi-track BGM state
+  private trackBuses = new Map<BgmTrackId, TrackBus>();
+  private bgmTargetTrack: BgmTrackId | null = null;
+  private bgmDucked = false;
+  private bgmTargetTempoMult = 1.0;
   private musicDuckUntil = 0;
+  private tabHidden = false;
+  private externalSchedulerActive = false;
+  private musicTimerId: number | null = null;
+  private unlockListenersAttached = false;
+  private visibilityListenerAttached = false;
+  private readonly handleGestureUnlock = () => {
+    this.unlock();
+  };
+  private readonly handleVisibilityChange = () => {
+    this.onVisibilityChange();
+  };
+  private readonly getNoiseBufferBound = (ctx: AudioContext) =>
+    this.getNoiseBuffer(ctx);
+  private readonly bindAutoDisconnectBound = (
+    src: AudioScheduledSourceNode,
+    ...nodes: AudioNode[]
+  ) => this.bindAutoDisconnect(src, ...nodes);
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -91,7 +97,127 @@ class SoundEngine {
       } catch {
         // Ignore storage read errors
       }
+      this.attachUnlockListeners();
+      this.attachVisibilityListener();
     }
+  }
+
+  private attachUnlockListeners() {
+    if (typeof window === 'undefined' || this.unlockListenersAttached) return;
+    this.unlockListenersAttached = true;
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'pointerup',
+      'touchstart',
+      'touchend',
+      'click',
+      'keydown',
+    ];
+    for (let i = 0; i < events.length; i++) {
+      window.addEventListener(events[i], this.handleGestureUnlock, {
+        capture: true,
+        passive: true,
+      });
+    }
+  }
+
+  private detachUnlockListeners() {
+    if (typeof window === 'undefined' || !this.unlockListenersAttached) return;
+    this.unlockListenersAttached = false;
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'pointerup',
+      'touchstart',
+      'touchend',
+      'click',
+      'keydown',
+    ];
+    for (let i = 0; i < events.length; i++) {
+      window.removeEventListener(events[i], this.handleGestureUnlock, {
+        capture: true,
+      });
+    }
+  }
+
+  private attachVisibilityListener() {
+    if (typeof document === 'undefined' || this.visibilityListenerAttached) {
+      return;
+    }
+    this.visibilityListenerAttached = true;
+    this.tabHidden = document.visibilityState === 'hidden';
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private onVisibilityChange() {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      this.tabHidden = true;
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        if (this.bgmDuckGain) {
+          this.bgmDuckGain.gain.cancelScheduledValues(now);
+          this.bgmDuckGain.gain.setTargetAtTime(0, now, 0.02);
+        }
+        if (this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+      }
+      return;
+    }
+
+    this.tabHidden = false;
+    if (!this.ctx) return;
+    const ctxRef = this.ctx;
+    if ((ctxRef.state as string) !== 'running') {
+      ctxRef
+        .resume()
+        .then(() => {
+          this.resyncBgmAfterResume();
+        })
+        .catch(() => {});
+    } else {
+      this.resyncBgmAfterResume();
+    }
+  }
+
+  private resyncBgmAfterResume() {
+    if (!this.ctx || this.tabHidden) return;
+    const now = this.ctx.currentTime;
+    for (const bus of this.trackBuses.values()) {
+      if (bus.nextNoteTime < now + 0.03) {
+        bus.nextNoteTime = now + 0.045;
+      }
+    }
+    this.syncBuses();
+    if (!this.externalSchedulerActive && this.bgmTargetTrack) {
+      this.ensureFallbackScheduler();
+    }
+  }
+
+  private bindAutoDisconnect(
+    src: AudioScheduledSourceNode,
+    ...nodes: AudioNode[]
+  ) {
+    src.onended = () => {
+      src.onended = null;
+      try {
+        src.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      for (let i = 0; i < nodes.length; i++) {
+        try {
+          nodes[i].disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      }
+    };
+  }
+
+  private getTargetDuckMultiplier(): number {
+    if (this.tabHidden || !this.bgmTargetTrack) return 0;
+    return this.bgmDucked ? 0.28 : 1.0;
   }
 
   private syncBuses() {
@@ -107,16 +233,27 @@ class SoundEngine {
     }
     if (this.musicGain) {
       this.musicGain.gain.cancelScheduledValues(now);
-      if (!this.musicPlaying || this.musicPaused) {
+      this.musicGain.gain.setTargetAtTime(this.musicVolume, now, 0.035);
+    }
+    if (this.bgmDuckGain) {
+      this.bgmDuckGain.gain.cancelScheduledValues(now);
+      const normalDuck = this.getTargetDuckMultiplier();
+      if (this.tabHidden || !this.bgmTargetTrack) {
         this.musicDuckUntil = 0;
-        this.musicGain.gain.setTargetAtTime(0, now, 0.04);
+        this.bgmDuckGain.gain.setTargetAtTime(0, now, 0.04);
       } else if (now < this.musicDuckUntil) {
-        const duckTarget = this.musicVolume * 0.14;
-        this.musicGain.gain.setTargetAtTime(duckTarget, now, 0.02);
-        this.musicGain.gain.setValueAtTime(duckTarget, Math.max(now + 0.01, this.musicDuckUntil - 0.18));
-        this.musicGain.gain.linearRampToValueAtTime(this.musicVolume, this.musicDuckUntil);
+        const superFreezeDuck = Math.min(normalDuck, 0.14);
+        this.bgmDuckGain.gain.setTargetAtTime(superFreezeDuck, now, 0.02);
+        this.bgmDuckGain.gain.setValueAtTime(
+          superFreezeDuck,
+          Math.max(now + 0.01, this.musicDuckUntil - 0.18),
+        );
+        this.bgmDuckGain.gain.linearRampToValueAtTime(
+          normalDuck,
+          this.musicDuckUntil,
+        );
       } else {
-        this.musicGain.gain.setTargetAtTime(this.musicVolume, now, 0.04);
+        this.bgmDuckGain.gain.setTargetAtTime(normalDuck, now, 0.055);
       }
     }
   }
@@ -205,41 +342,55 @@ class SoundEngine {
           this.sfxGain.connect(this.masterMuteGain);
 
           this.musicGain = this.ctx.createGain();
-          this.musicGain.gain.setValueAtTime(
-            this.musicPlaying && !this.musicPaused ? this.musicVolume : 0,
-            now,
-          );
+          this.musicGain.gain.setValueAtTime(this.musicVolume, now);
           this.musicGain.connect(this.masterMuteGain);
+
+          this.bgmDuckGain = this.ctx.createGain();
+          this.bgmDuckGain.gain.setValueAtTime(this.getTargetDuckMultiplier(), now);
+          this.bgmDuckGain.connect(this.musicGain);
         } catch {
           this.ctx = null;
         }
       }
     }
     if (!this.ctx) return;
-    const playSilentUnlock = (ctx: AudioContext) => {
-      if (this.silentUnlocked || ctx.state !== 'running') return;
-      try {
-        const buf = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(ctx.destination);
-        src.start(0);
-        this.silentUnlocked = true;
-      } catch {
-        // Ignore if context cannot start yet
+    const finishUnlock = (ctx: AudioContext) => {
+      if (ctx.state !== 'running') return;
+      if (!this.silentUnlocked) {
+        try {
+          const buf = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          this.bindAutoDisconnect(src);
+          src.connect(ctx.destination);
+          src.start(0);
+          this.silentUnlocked = true;
+          this.detachUnlockListeners();
+        } catch {
+          // Ignore if context cannot start yet
+        }
+      } else {
+        this.detachUnlockListeners();
+      }
+      if (this.bgmTargetTrack && !this.trackBuses.has(this.bgmTargetTrack)) {
+        this.crossfadeToTrack(this.bgmTargetTrack, BGM_CROSSFADE_SEC);
+      }
+      this.syncBuses();
+      if (!this.externalSchedulerActive && this.bgmTargetTrack) {
+        this.ensureFallbackScheduler();
       }
     };
-    if (this.ctx.state === 'suspended') {
+
+    if ((this.ctx.state as string) !== 'running') {
       const ctxRef = this.ctx;
       this.ctx
         .resume()
         .then(() => {
-          playSilentUnlock(ctxRef);
-          this.syncBuses();
+          finishUnlock(ctxRef);
         })
         .catch(() => {});
     } else {
-      playSilentUnlock(this.ctx);
+      finishUnlock(this.ctx);
     }
   }
 
@@ -363,6 +514,7 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(isFinisher ? 0.22 : 0.14, now + 0.018);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -388,6 +540,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(heavy ? 0.36 : 0.24, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.24 : 0.13));
 
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -450,6 +603,7 @@ class SoundEngine {
       texGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     }
 
+    this.bindAutoDisconnect(texNoise, texFilter, texGain);
     texNoise.connect(texFilter);
     texFilter.connect(texGain);
     texGain.connect(out);
@@ -479,6 +633,7 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(heavy ? 0.19 : 0.13, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -503,6 +658,7 @@ class SoundEngine {
     crackOsc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
     crackGain.gain.setValueAtTime(0.22, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    this.bindAutoDisconnect(crackOsc, crackGain);
     crackOsc.connect(crackGain);
     crackGain.connect(out);
     crackOsc.start(now);
@@ -516,6 +672,7 @@ class SoundEngine {
       ring.frequency.exponentialRampToValueAtTime(freq * 0.94, now + 0.24);
       ringGain.gain.setValueAtTime(idx === 0 ? 0.14 : 0.09, now);
       ringGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      this.bindAutoDisconnect(ring, ringGain);
       ring.connect(ringGain);
       ringGain.connect(out);
       ring.start(now);
@@ -551,6 +708,7 @@ class SoundEngine {
         const amp = (idx === 0 ? 0.22 : 0.14 / idx) * gainScale;
         gain.gain.setValueAtTime(amp, t);
         gain.gain.exponentialRampToValueAtTime(0.001, t + decay);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(t);
@@ -566,6 +724,7 @@ class SoundEngine {
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.16 * gainScale, t);
       nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      this.bindAutoDisconnect(clatterNoise, filter, nGain);
       clatterNoise.connect(filter);
       filter.connect(nGain);
       nGain.connect(out);
@@ -609,6 +768,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.001, now + idx * 0.05);
       gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.05 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.05 + 0.28);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now + idx * 0.05);
@@ -637,6 +797,7 @@ class SoundEngine {
     slideGain.gain.setValueAtTime(0.001, slideTime);
     slideGain.gain.linearRampToValueAtTime(0.11, slideTime + 0.025);
     slideGain.gain.exponentialRampToValueAtTime(0.001, slideTime + 0.15);
+    this.bindAutoDisconnect(slideNoise, slideFilter, slideGain);
     slideNoise.connect(slideFilter);
     slideFilter.connect(slideGain);
     slideGain.connect(out);
@@ -653,6 +814,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.001, lockTime);
       gain.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.08, lockTime + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.24);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(lockTime);
@@ -666,6 +828,7 @@ class SoundEngine {
     clickOsc.frequency.exponentialRampToValueAtTime(190, lockTime + 0.045);
     clickGain.gain.setValueAtTime(0.16, lockTime);
     clickGain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.05);
+    this.bindAutoDisconnect(clickOsc, clickGain);
     clickOsc.connect(clickGain);
     clickGain.connect(out);
     clickOsc.start(lockTime);
@@ -694,6 +857,7 @@ class SoundEngine {
       emberGain.gain.setValueAtTime(0.001, now);
       emberGain.gain.linearRampToValueAtTime(0.09 * s, now + 0.14);
       emberGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      this.bindAutoDisconnect(emberNoise, emberFilter, emberGain);
       emberNoise.connect(emberFilter);
       emberFilter.connect(emberGain);
       emberGain.connect(out);
@@ -711,6 +875,7 @@ class SoundEngine {
       slideGain.gain.setValueAtTime(0.001, drawTime);
       slideGain.gain.linearRampToValueAtTime(0.13 * s, drawTime + 0.03);
       slideGain.gain.exponentialRampToValueAtTime(0.001, drawTime + 0.22);
+      this.bindAutoDisconnect(slide, slideFilter, slideGain);
       slide.connect(slideFilter);
       slideFilter.connect(slideGain);
       slideGain.connect(out);
@@ -726,6 +891,7 @@ class SoundEngine {
         gain.gain.setValueAtTime(0.001, drawTime + 0.08);
         gain.gain.linearRampToValueAtTime((idx === 0 ? 0.11 : 0.065) * s, drawTime + 0.09);
         gain.gain.exponentialRampToValueAtTime(0.001, drawTime + 0.38);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(drawTime + 0.08);
@@ -745,6 +911,7 @@ class SoundEngine {
       thudGain.gain.setValueAtTime(0.001, impactTime);
       thudGain.gain.linearRampToValueAtTime(0.32 * s, impactTime + 0.01);
       thudGain.gain.exponentialRampToValueAtTime(0.001, impactTime + 0.34);
+      this.bindAutoDisconnect(thud, thudGain);
       thud.connect(thudGain);
       thudGain.connect(out);
       thud.start(impactTime);
@@ -760,6 +927,7 @@ class SoundEngine {
       rg.gain.setValueAtTime(0.001, impactTime);
       rg.gain.linearRampToValueAtTime(0.18 * s, impactTime + 0.02);
       rg.gain.exponentialRampToValueAtTime(0.001, impactTime + 0.36);
+      this.bindAutoDisconnect(rumble, rf, rg);
       rumble.connect(rf);
       rf.connect(rg);
       rg.connect(out);
@@ -783,6 +951,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(0.095 * s, t + 0.05);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        this.bindAutoDisconnect(n, f, g);
         n.connect(f);
         f.connect(g);
         g.connect(out);
@@ -798,6 +967,7 @@ class SoundEngine {
       dg.gain.setValueAtTime(0.001, now + 0.08);
       dg.gain.linearRampToValueAtTime(0.08 * s, now + 0.11);
       dg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      this.bindAutoDisconnect(drop, dg);
       drop.connect(dg);
       dg.connect(out);
       drop.start(now + 0.08);
@@ -819,6 +989,7 @@ class SoundEngine {
       gg.gain.setValueAtTime(0.001, now);
       gg.gain.linearRampToValueAtTime(0.14 * s, now + 0.12);
       gg.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      this.bindAutoDisconnect(gust, gf, gg);
       gust.connect(gf);
       gf.connect(gg);
       gg.connect(out);
@@ -835,6 +1006,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(0.09 * s, t + 0.006);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+        this.bindAutoDisconnect(osc, g);
         osc.connect(g);
         g.connect(out);
         osc.start(t);
@@ -855,6 +1027,7 @@ class SoundEngine {
       cg.gain.setValueAtTime(0.001, boltTime);
       cg.gain.linearRampToValueAtTime(0.22 * s, boltTime + 0.008);
       cg.gain.exponentialRampToValueAtTime(0.001, boltTime + 0.24);
+      this.bindAutoDisconnect(crack, cf, cg);
       crack.connect(cf);
       cf.connect(cg);
       cg.connect(out);
@@ -868,6 +1041,7 @@ class SoundEngine {
       zap.frequency.exponentialRampToValueAtTime(140, boltTime + 0.2);
       zg.gain.setValueAtTime(0.11 * s, boltTime);
       zg.gain.exponentialRampToValueAtTime(0.001, boltTime + 0.22);
+      this.bindAutoDisconnect(zap, zg);
       zap.connect(zg);
       zg.connect(out);
       zap.start(boltTime);
@@ -880,6 +1054,7 @@ class SoundEngine {
       plant.frequency.exponentialRampToValueAtTime(95, now + 1.28);
       pg.gain.setValueAtTime(0.13 * s, now + 1.15);
       pg.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+      this.bindAutoDisconnect(plant, pg);
       plant.connect(pg);
       pg.connect(out);
       plant.start(now + 1.15);
@@ -898,6 +1073,7 @@ class SoundEngine {
       gg.gain.setValueAtTime(0.001, now);
       gg.gain.linearRampToValueAtTime(0.075 * s, now + 0.14);
       gg.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+      this.bindAutoDisconnect(glide, gf, gg);
       glide.connect(gf);
       gf.connect(gg);
       gg.connect(out);
@@ -913,6 +1089,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(0.065 * s, t + 0.015);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+        this.bindAutoDisconnect(osc, g);
         osc.connect(g);
         g.connect(out);
         osc.start(t);
@@ -932,6 +1109,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime((idx === 0 ? 0.095 : 0.055) * s, t + 0.04);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+        this.bindAutoDisconnect(osc, g);
         osc.connect(g);
         g.connect(out);
         osc.start(t);
@@ -946,6 +1124,7 @@ class SoundEngine {
       snap.frequency.exponentialRampToValueAtTime(280, snapTime + 0.06);
       sg.gain.setValueAtTime(0.14 * s, snapTime);
       sg.gain.exponentialRampToValueAtTime(0.001, snapTime + 0.075);
+      this.bindAutoDisconnect(snap, sg);
       snap.connect(sg);
       sg.connect(out);
       snap.start(snapTime);
@@ -964,6 +1143,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(0.1 * s, t + 0.01);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        this.bindAutoDisconnect(osc, g);
         osc.connect(g);
         g.connect(out);
         osc.start(t);
@@ -981,6 +1161,7 @@ class SoundEngine {
       rg.gain.setValueAtTime(0.001, now + 0.3);
       rg.gain.linearRampToValueAtTime(0.32 * s, now + 0.34);
       rg.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+      this.bindAutoDisconnect(rumble, rg);
       rumble.connect(rg);
       rg.connect(out);
       rumble.start(now + 0.3);
@@ -998,6 +1179,7 @@ class SoundEngine {
       sg.gain.setValueAtTime(0.001, now + 0.14);
       sg.gain.linearRampToValueAtTime(0.11 * s, now + 0.24);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+      this.bindAutoDisconnect(sweep, sg);
       sweep.connect(sg);
       sg.connect(out);
       sweep.start(now + 0.14);
@@ -1019,6 +1201,7 @@ class SoundEngine {
     dg.gain.setValueAtTime(0.001, now);
     dg.gain.linearRampToValueAtTime(0.12 * s, now + 0.2);
     dg.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+    this.bindAutoDisconnect(drone, df, dg);
     drone.connect(df);
     df.connect(dg);
     dg.connect(out);
@@ -1034,6 +1217,7 @@ class SoundEngine {
     fg.gain.setValueAtTime(0.001, flareTime);
     fg.gain.linearRampToValueAtTime(0.085 * s, flareTime + 0.03);
     fg.gain.exponentialRampToValueAtTime(0.001, flareTime + 0.34);
+    this.bindAutoDisconnect(flare, fg);
     flare.connect(fg);
     fg.connect(out);
     flare.start(flareTime);
@@ -1067,6 +1251,7 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.18, now + 0.014);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -1091,6 +1276,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(heavyKick ? 0.34 : 0.27, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavyKick ? 0.17 : 0.125));
 
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -1107,6 +1293,7 @@ class SoundEngine {
     snapGain.gain.setValueAtTime(heavyKick ? 0.2 : 0.15, now);
     snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
 
+    this.bindAutoDisconnect(snap, snapFilter, snapGain);
     snap.connect(snapFilter);
     snapFilter.connect(snapGain);
     snapGain.connect(out);
@@ -1133,6 +1320,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(amp, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
 
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now);
@@ -1162,6 +1350,7 @@ class SoundEngine {
         gain.gain.setValueAtTime(amp, t);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
 
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(t);
@@ -1186,6 +1375,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.1, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
 
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now);
@@ -1212,6 +1402,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -1236,6 +1427,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -1262,6 +1454,7 @@ class SoundEngine {
     const noiseGain = ctx.createGain();
     noiseGain.gain.setValueAtTime(0.22, now);
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    this.bindAutoDisconnect(noise, filter, noiseGain);
     noise.connect(filter);
     filter.connect(noiseGain);
     noiseGain.connect(out);
@@ -1323,6 +1516,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.16, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     }
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -1335,20 +1529,21 @@ class SoundEngine {
       this.unlock();
       if (
         this.ctx &&
-        this.musicGain &&
-        this.musicPlaying &&
-        !this.musicPaused &&
+        this.bgmDuckGain &&
+        this.bgmTargetTrack &&
+        !this.tabHidden &&
         !this.muted &&
         this.musicVolume > 0
       ) {
         const mNow = this.ctx.currentTime;
-        const duckVol = this.musicVolume * 0.14;
+        const restoreLevel = this.getTargetDuckMultiplier();
+        const duckLevel = Math.min(restoreLevel, 0.14);
         this.musicDuckUntil = mNow + 0.98;
-        this.musicGain.gain.cancelScheduledValues(mNow);
-        this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, mNow);
-        this.musicGain.gain.linearRampToValueAtTime(duckVol, mNow + 0.05);
-        this.musicGain.gain.setValueAtTime(duckVol, mNow + 0.8);
-        this.musicGain.gain.linearRampToValueAtTime(this.musicVolume, mNow + 0.98);
+        this.bgmDuckGain.gain.cancelScheduledValues(mNow);
+        this.bgmDuckGain.gain.setValueAtTime(this.bgmDuckGain.gain.value, mNow);
+        this.bgmDuckGain.gain.linearRampToValueAtTime(duckLevel, mNow + 0.05);
+        this.bgmDuckGain.gain.setValueAtTime(duckLevel, mNow + 0.8);
+        this.bgmDuckGain.gain.linearRampToValueAtTime(restoreLevel, mNow + 0.98);
       }
     }
 
@@ -1367,6 +1562,7 @@ class SoundEngine {
     subGain.gain.setValueAtTime(0.001, now);
     subGain.gain.linearRampToValueAtTime(0.42, now + 0.012);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+    this.bindAutoDisconnect(subOsc, subGain);
     subOsc.connect(subGain);
     subGain.connect(out);
     subOsc.start(now);
@@ -1380,6 +1576,7 @@ class SoundEngine {
     punchOsc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
     punchGain.gain.setValueAtTime(0.28, now);
     punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    this.bindAutoDisconnect(punchOsc, punchGain);
     punchOsc.connect(punchGain);
     punchGain.connect(out);
     punchOsc.start(now);
@@ -1396,6 +1593,7 @@ class SoundEngine {
     const vacGain = ctx.createGain();
     vacGain.gain.setValueAtTime(0.22, now);
     vacGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    this.bindAutoDisconnect(vacNoise, vacFilter, vacGain);
     vacNoise.connect(vacFilter);
     vacFilter.connect(vacGain);
     vacGain.connect(out);
@@ -1413,6 +1611,7 @@ class SoundEngine {
     riseGain.gain.setValueAtTime(0.001, now + 0.22);
     riseGain.gain.linearRampToValueAtTime(0.16, now + 0.78);
     riseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.94);
+    this.bindAutoDisconnect(riseNoise, riseFilter, riseGain);
     riseNoise.connect(riseFilter);
     riseFilter.connect(riseGain);
     riseGain.connect(out);
@@ -1472,6 +1671,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(peakAmp * 0.95, now + 0.78);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.94);
 
+      this.bindAutoDisconnect(osc, filter, gain);
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(out);
@@ -1507,6 +1707,7 @@ class SoundEngine {
       );
       gain.gain.exponentialRampToValueAtTime(0.001, now + decay + 0.04);
 
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now);
@@ -1544,6 +1745,7 @@ class SoundEngine {
         t + 0.015,
       );
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(t);
@@ -1576,6 +1778,7 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
+    this.bindAutoDisconnect(noise, filter, gain);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(out);
@@ -1590,6 +1793,7 @@ class SoundEngine {
     ping.frequency.exponentialRampToValueAtTime(420, now + 0.08);
     pGain.gain.setValueAtTime(0.08, now);
     pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    this.bindAutoDisconnect(ping, pGain);
     ping.connect(pGain);
     pGain.connect(out);
     ping.start(now);
@@ -1610,6 +1814,7 @@ class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(freq * 1.04, now + 0.24);
       gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.12 / idx, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now);
@@ -1632,6 +1837,7 @@ class SoundEngine {
       chime.frequency.exponentialRampToValueAtTime(1320, now + 0.14);
       cGain.gain.setValueAtTime(0.18, now);
       cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      this.bindAutoDisconnect(chime, cGain);
       chime.connect(cGain);
       cGain.connect(out);
       chime.start(now);
@@ -1646,6 +1852,7 @@ class SoundEngine {
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.16, now);
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      this.bindAutoDisconnect(noise, hp, nGain);
       noise.connect(hp);
       hp.connect(nGain);
       nGain.connect(out);
@@ -1660,6 +1867,7 @@ class SoundEngine {
       sub.frequency.exponentialRampToValueAtTime(42, now + 0.28);
       sGain.gain.setValueAtTime(0.32, now);
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      this.bindAutoDisconnect(sub, sGain);
       sub.connect(sGain);
       sGain.connect(out);
       sub.start(now);
@@ -1672,6 +1880,7 @@ class SoundEngine {
       crunch.frequency.exponentialRampToValueAtTime(180, now + 0.16);
       crGain.gain.setValueAtTime(0.18, now);
       crGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      this.bindAutoDisconnect(crunch, crGain);
       crunch.connect(crGain);
       crGain.connect(out);
       crunch.start(now);
@@ -1686,6 +1895,7 @@ class SoundEngine {
       sweep.frequency.exponentialRampToValueAtTime(720, now + 0.22);
       gain.gain.setValueAtTime(0.19, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      this.bindAutoDisconnect(sweep, gain);
       sweep.connect(gain);
       gain.connect(out);
       sweep.start(now);
@@ -1701,6 +1911,7 @@ class SoundEngine {
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.15, now);
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      this.bindAutoDisconnect(noise, bp, nGain);
       noise.connect(bp);
       bp.connect(nGain);
       nGain.connect(out);
@@ -1718,6 +1929,7 @@ class SoundEngine {
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.22, now);
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      this.bindAutoDisconnect(noise, bp, nGain);
       noise.connect(bp);
       bp.connect(nGain);
       nGain.connect(out);
@@ -1731,6 +1943,7 @@ class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(980, now + 0.2);
       gain.gain.setValueAtTime(0.13, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now);
@@ -1744,6 +1957,7 @@ class SoundEngine {
       bolt.frequency.exponentialRampToValueAtTime(340, now + 0.16);
       bGain.gain.setValueAtTime(0.18, now);
       bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      this.bindAutoDisconnect(bolt, bGain);
       bolt.connect(bGain);
       bGain.connect(out);
       bolt.start(now);
@@ -1758,6 +1972,7 @@ class SoundEngine {
       const cGain = ctx.createGain();
       cGain.gain.setValueAtTime(0.18, now);
       cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      this.bindAutoDisconnect(crack, hp, cGain);
       crack.connect(hp);
       hp.connect(cGain);
       cGain.connect(out);
@@ -1772,6 +1987,7 @@ class SoundEngine {
         osc.frequency.setValueAtTime(freq, now + idx * 0.02);
         gain.gain.setValueAtTime(0.12 / (idx + 1), now + idx * 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(now + idx * 0.02);
@@ -1788,6 +2004,7 @@ class SoundEngine {
         osc.frequency.exponentialRampToValueAtTime(f * 1.12, now + 0.2);
         gain.gain.setValueAtTime(0.14 / (idx + 1), now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(now);
@@ -1802,6 +2019,7 @@ class SoundEngine {
         osc.frequency.exponentialRampToValueAtTime(freq * 0.94, now + 0.22);
         gain.gain.setValueAtTime(0.13 / (idx + 1), now + idx * 0.015);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(now + idx * 0.015);
@@ -1815,6 +2033,7 @@ class SoundEngine {
       sub.frequency.exponentialRampToValueAtTime(38, now + 0.26);
       sGain.gain.setValueAtTime(0.3, now);
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      this.bindAutoDisconnect(sub, sGain);
       sub.connect(sGain);
       sGain.connect(out);
       sub.start(now);
@@ -1828,6 +2047,7 @@ class SoundEngine {
       sweep.frequency.exponentialRampToValueAtTime(520, now + 0.24);
       gain.gain.setValueAtTime(0.16, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      this.bindAutoDisconnect(sweep, gain);
       sweep.connect(gain);
       gain.connect(out);
       sweep.start(now);
@@ -1844,6 +2064,7 @@ class SoundEngine {
       lp.frequency.setValueAtTime(1200, now);
       gain.gain.setValueAtTime(0.17, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      this.bindAutoDisconnect(osc, lp, gain);
       osc.connect(lp);
       lp.connect(gain);
       gain.connect(out);
@@ -1865,6 +2086,7 @@ class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.24);
       gain.gain.setValueAtTime(0.15 / (idx + 1), now + idx * 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now + idx * 0.012);
@@ -1886,6 +2108,7 @@ class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(freq * 1.16, now + idx * 0.025 + 0.16);
       gain.gain.setValueAtTime(0.15, now + idx * 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.025 + 0.18);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(now + idx * 0.025);
@@ -1907,6 +2130,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(0.14, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      this.bindAutoDisconnect(osc, gain);
       osc.connect(gain);
       gain.connect(out);
       osc.start(t);
@@ -1926,6 +2150,7 @@ class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(980, now + 0.14);
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -1944,6 +2169,7 @@ class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
     gain.gain.setValueAtTime(0.2, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -1968,6 +2194,7 @@ class SoundEngine {
     nGain.gain.setValueAtTime(0.001, now);
     nGain.gain.linearRampToValueAtTime(0.2, now + 0.01);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    this.bindAutoDisconnect(noise, bp, nGain);
     noise.connect(bp);
     bp.connect(nGain);
     nGain.connect(out);
@@ -1981,6 +2208,7 @@ class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(68, now + 0.11);
     gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    this.bindAutoDisconnect(osc, gain);
     osc.connect(gain);
     gain.connect(out);
     osc.start(now);
@@ -2005,6 +2233,7 @@ class SoundEngine {
         osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t + 0.22);
         gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.11 / idx, t);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        this.bindAutoDisconnect(osc, gain);
         osc.connect(gain);
         gain.connect(out);
         osc.start(t);
@@ -2027,6 +2256,7 @@ class SoundEngine {
     sub.frequency.exponentialRampToValueAtTime(34, now + 0.28);
     subGain.gain.setValueAtTime(0.4, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    this.bindAutoDisconnect(sub, subGain);
     sub.connect(subGain);
     subGain.connect(out);
     sub.start(now);
@@ -2045,6 +2275,7 @@ class SoundEngine {
     const cGain = ctx.createGain();
     cGain.gain.setValueAtTime(0.28, now);
     cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    this.bindAutoDisconnect(crack, filter, cGain);
     crack.connect(filter);
     filter.connect(cGain);
     cGain.connect(out);
@@ -2067,6 +2298,7 @@ class SoundEngine {
     subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.26);
     subGain.gain.setValueAtTime(0.42, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    this.bindAutoDisconnect(subOsc, subGain);
     subOsc.connect(subGain);
     subGain.connect(out);
     subOsc.start(now);
@@ -2080,6 +2312,7 @@ class SoundEngine {
     plankOsc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
     plankGain.gain.setValueAtTime(0.24, now);
     plankGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    this.bindAutoDisconnect(plankOsc, plankGain);
     plankOsc.connect(plankGain);
     plankGain.connect(out);
     plankOsc.start(now);
@@ -2096,6 +2329,7 @@ class SoundEngine {
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.22, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    this.bindAutoDisconnect(noise, bp, nGain);
     noise.connect(bp);
     bp.connect(nGain);
     nGain.connect(out);
@@ -2124,6 +2358,7 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
 
+    this.bindAutoDisconnect(noise, bp, gain);
     noise.connect(bp);
     bp.connect(gain);
     gain.connect(out);
@@ -2131,48 +2366,68 @@ class SoundEngine {
     noise.stop(now + 0.25);
   }
 
-  public updateMusicState(opts: {
-    playing: boolean;
-    paused: boolean;
-    isBoss: boolean;
-    lowHpTension: boolean;
-  }) {
-    if (typeof window === 'undefined') return;
-    const wasActive = this.musicPlaying && !this.musicPaused;
-    this.musicPlaying = opts.playing;
-    this.musicPaused = opts.paused;
-    this.musicIsBoss = opts.isBoss;
-    this.musicTargetTempoMult = opts.lowHpTension ? 1.2 : 1.0;
-
-    if (opts.playing && !opts.paused) {
-      if (!wasActive) {
-        if (this.ctx) {
-          this.nextNoteTime = Math.max(
-            this.ctx.currentTime + 0.05,
-            this.nextNoteTime,
-          );
-        }
-        if (!opts.isBoss && this.musicStepIndex >= 32) {
-          this.musicStepIndex = 0;
-        }
-      }
-      this.ensureMusicScheduler();
-    } else if (!opts.playing) {
-      this.stopMusic();
-    } else if (this.musicTimerId !== null) {
+  public setExternalBgmSchedulerActive(active: boolean) {
+    this.externalSchedulerActive = active;
+    if (active && this.musicTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.musicTimerId);
       this.musicTimerId = null;
+    } else if (!active && this.bgmTargetTrack) {
+      this.ensureFallbackScheduler();
     }
-    this.syncBuses();
+  }
+
+  private bgmIntensified = false;
+
+  public setBgmState(opts: BgmSyncOptions) {
+    if (typeof window === 'undefined') return;
+    const prevTrack = this.bgmTargetTrack;
+    const nextTrack = opts.track;
+    const nextDucked = Boolean(opts.ducked);
+    const nextIntensified = Boolean(opts.bossIntensified);
+    const nextTempoMult =
+      opts.lowHpTension && nextIntensified
+        ? 1.22
+        : nextIntensified
+          ? 1.12
+          : opts.lowHpTension
+            ? 1.18
+            : 1.0;
+
+    this.bgmTargetTrack = nextTrack;
+    this.bgmDucked = nextDucked;
+    this.bgmIntensified = nextIntensified;
+    this.bgmTargetTempoMult = nextTempoMult;
+
+    if (this.ctx && this.bgmDuckGain) {
+      if (prevTrack !== nextTrack || !this.trackBuses.has(nextTrack)) {
+        this.crossfadeToTrack(nextTrack, BGM_CROSSFADE_SEC);
+      }
+      this.syncBuses();
+    }
+    if (!this.externalSchedulerActive) {
+      this.ensureFallbackScheduler();
+    }
   }
 
   public stopMusic() {
-    this.musicPlaying = false;
-    this.musicPaused = false;
-    this.musicStepIndex = 0;
-    this.musicCurrentTempoMult = 1.0;
-    this.musicTargetTempoMult = 1.0;
+    this.bgmTargetTrack = null;
+    this.bgmDucked = false;
+    this.bgmIntensified = false;
+    this.bgmTargetTempoMult = 1.0;
     this.musicDuckUntil = 0;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      for (const bus of this.trackBuses.values()) {
+        const cur = this.computeBusLevel(bus, now);
+        bus.gain.gain.cancelScheduledValues(now);
+        bus.gain.gain.setValueAtTime(cur, now);
+        bus.gain.gain.linearRampToValueAtTime(0, now + BGM_CROSSFADE_SEC);
+        bus.fadeStartLevel = cur;
+        bus.fadeTargetLevel = 0;
+        bus.fadeStartTime = now;
+        bus.fadeEndTime = now + BGM_CROSSFADE_SEC;
+      }
+    }
     if (this.musicTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.musicTimerId);
       this.musicTimerId = null;
@@ -2180,237 +2435,165 @@ class SoundEngine {
     this.syncBuses();
   }
 
-  private ensureMusicScheduler() {
-    if (typeof window === 'undefined') return;
+  private ensureFallbackScheduler() {
+    if (typeof window === 'undefined' || this.externalSchedulerActive) return;
     if (this.musicTimerId !== null) return;
     this.musicTimerId = window.setInterval(() => {
-      this.tickMusicScheduler();
-    }, 45);
+      this.tickBgmScheduler();
+    }, 40);
   }
 
-  private tickMusicScheduler() {
-    if (!this.musicPlaying || this.musicPaused) return;
+  private computeBusLevel(bus: TrackBus, now: number): number {
+    const dur = bus.fadeEndTime - bus.fadeStartTime;
+    if (dur <= 0 || now >= bus.fadeEndTime) return bus.fadeTargetLevel;
+    if (now <= bus.fadeStartTime) return bus.fadeStartLevel;
+    const t = (now - bus.fadeStartTime) / dur;
+    return bus.fadeStartLevel + (bus.fadeTargetLevel - bus.fadeStartLevel) * t;
+  }
+
+  private getOrCreateTrackBus(trackId: BgmTrackId): TrackBus | null {
+    if (!this.ctx || !this.bgmDuckGain) return null;
+    const existing = this.trackBuses.get(trackId);
+    if (existing) return existing;
+
+    const now = this.ctx.currentTime;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.connect(this.bgmDuckGain);
+
+    const bus: TrackBus = {
+      id: trackId,
+      gain,
+      fadeStartLevel: 0,
+      fadeTargetLevel: 0,
+      fadeStartTime: now,
+      fadeEndTime: now,
+      stepIndex: 0,
+      nextNoteTime: now + 0.04,
+      currentTempoMult: 1.0,
+      introPending: trackId === 'victory',
+    };
+    this.trackBuses.set(trackId, bus);
+    return bus;
+  }
+
+  private crossfadeToTrack(trackId: BgmTrackId, fadeSec = BGM_CROSSFADE_SEC) {
+    if (!this.ctx || !this.bgmDuckGain) return;
+    const now = this.ctx.currentTime;
+    const targetBus = this.getOrCreateTrackBus(trackId);
+    if (!targetBus) return;
+
+    const curIn = this.computeBusLevel(targetBus, now);
+    if (curIn <= 0.005) {
+      targetBus.stepIndex = 0;
+      targetBus.nextNoteTime = now + 0.04;
+      targetBus.currentTempoMult = 1.0;
+      targetBus.introPending = trackId === 'victory';
+    }
+    targetBus.gain.gain.cancelScheduledValues(now);
+    targetBus.gain.gain.setValueAtTime(curIn, now);
+    targetBus.gain.gain.linearRampToValueAtTime(1, now + fadeSec);
+    targetBus.fadeStartLevel = curIn;
+    targetBus.fadeTargetLevel = 1;
+    targetBus.fadeStartTime = now;
+    targetBus.fadeEndTime = now + fadeSec;
+
+    for (const [id, otherBus] of this.trackBuses.entries()) {
+      if (id === trackId) continue;
+      const curOut = this.computeBusLevel(otherBus, now);
+      if (curOut > 0.001 || otherBus.fadeTargetLevel > 0) {
+        otherBus.gain.gain.cancelScheduledValues(now);
+        otherBus.gain.gain.setValueAtTime(curOut, now);
+        otherBus.gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+        otherBus.fadeStartLevel = curOut;
+        otherBus.fadeTargetLevel = 0;
+        otherBus.fadeStartTime = now;
+        otherBus.fadeEndTime = now + fadeSec;
+      }
+    }
+  }
+
+  public tickBgmScheduler() {
+    if (!this.bgmTargetTrack) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    if (this.tabHidden) return;
     if (this.muted || this.musicVolume <= 0) {
       if (this.ctx) {
-        this.nextNoteTime = this.ctx.currentTime + 0.06;
+        const now = this.ctx.currentTime;
+        for (const bus of this.trackBuses.values()) {
+          bus.nextNoteTime = now + 0.05;
+        }
       }
       return;
     }
-    if (!this.ctx || !this.musicGain) return;
+    if (!this.ctx || !this.musicGain || !this.bgmDuckGain) return;
     if (this.ctx.state !== 'running') {
-      this.nextNoteTime = this.ctx.currentTime + 0.06;
+      const now = this.ctx.currentTime;
+      for (const bus of this.trackBuses.values()) {
+        bus.nextNoteTime = now + 0.05;
+      }
       return;
+    }
+
+    if (!this.trackBuses.has(this.bgmTargetTrack)) {
+      this.crossfadeToTrack(this.bgmTargetTrack, BGM_CROSSFADE_SEC);
     }
 
     const now = this.ctx.currentTime;
-    if (this.nextNoteTime < now - 0.12) {
-      this.nextNoteTime = now + 0.04;
-    }
+    for (const bus of this.trackBuses.values()) {
+      const isTarget = bus.id === this.bgmTargetTrack;
+      const isFadingOut = bus.fadeTargetLevel === 0 && now < bus.fadeEndTime;
+      if (!isTarget && !isFadingOut) continue;
 
-    // Smoothly approach target tempo multiplier (+20% during low-HP tension)
-    this.musicCurrentTempoMult +=
-      (this.musicTargetTempoMult - this.musicCurrentTempoMult) * 0.25;
-
-    const baseBpm = this.musicIsBoss ? 118 : 102;
-    const effectiveBpm = baseBpm * this.musicCurrentTempoMult;
-    const sixteenthDur = 60 / effectiveBpm / 4;
-
-    while (this.nextNoteTime < now + 0.14) {
-      this.scheduleMusicStep(this.musicStepIndex, this.nextNoteTime, sixteenthDur);
-      this.nextNoteTime += sixteenthDur;
-      this.musicStepIndex = (this.musicStepIndex + 1) % 32;
-    }
-  }
-
-  private scheduleMusicStep(step: number, time: number, stepDur: number) {
-    if (!this.ctx || !this.musicGain) return;
-    const ctx = this.ctx;
-    const out = this.musicGain;
-
-    if (this.musicIsBoss) {
-      // Kage Boss Theme: relentless faster taiko + dark bass pulse + sharp lead
-      const localStep = step % 16;
-      const isHeavyTaiko = localStep === 0 || localStep === 6 || localStep === 8 || localStep === 12;
-      const isRimTaiko = localStep === 3 || localStep === 10 || localStep === 14 || localStep === 15;
-      if (isHeavyTaiko) {
-        this.scheduleTaiko(ctx, out, time, true, 0.28);
-      } else if (isRimTaiko) {
-        this.scheduleTaiko(ctx, out, time, false, 0.13);
+      if (bus.nextNoteTime < now - 0.12) {
+        bus.nextNoteTime = now + 0.04;
       }
 
-      const bassFreq = BOSS_BASS_PATTERN[step];
-      if (bassFreq) {
-        this.scheduleBossBass(ctx, out, time, bassFreq, stepDur * 1.9);
+      if (bus.introPending && isTarget) {
+        bus.introPending = false;
+        scheduleVictoryIntro(
+          {
+            ctx: this.ctx,
+            out: bus.gain,
+            getNoiseBuffer: this.getNoiseBufferBound,
+            bindAutoDisconnect: this.bindAutoDisconnectBound,
+          },
+          bus.nextNoteTime,
+        );
+        bus.nextNoteTime += 0.36;
+        bus.stepIndex = 0;
       }
 
-      const leadFreq = BOSS_LEAD_PATTERN[step];
-      if (leadFreq) {
-        this.scheduleShamisen(ctx, out, time, leadFreq, 0.12, true);
+      const spec = BGM_TRACK_SPECS[bus.id];
+      const targetMult = spec.supportsTension ? this.bgmTargetTempoMult : 1.0;
+      bus.currentTempoMult += (targetMult - bus.currentTempoMult) * 0.25;
+      const effectiveBpm = spec.baseBpm * bus.currentTempoMult;
+      const sixteenthDur = 60 / effectiveBpm / 4;
+
+      const lookaheadEnd = isFadingOut
+        ? Math.min(now + 0.12, bus.fadeEndTime)
+        : now + 0.135;
+
+      while (bus.nextNoteTime < lookaheadEnd) {
+        scheduleBgmStep(
+          {
+            ctx: this.ctx,
+            out: bus.gain,
+            getNoiseBuffer: this.getNoiseBufferBound,
+            bindAutoDisconnect: this.bindAutoDisconnectBound,
+          },
+          bus.id,
+          bus.stepIndex,
+          bus.nextNoteTime,
+          sixteenthDur,
+          this.bgmIntensified,
+        );
+        bus.nextNoteTime += sixteenthDur;
+        bus.stepIndex = (bus.stepIndex + 1) % spec.totalSteps;
       }
-      return;
     }
-
-    // Standard Dojo Theme: steady taiko + shamisen plucks + subtle shakuhachi flute
-    const localStep = step % 16;
-    if (localStep === 0 || localStep === 8) {
-      this.scheduleTaiko(ctx, out, time, true, 0.24);
-    } else if (localStep === 6 || localStep === 14) {
-      this.scheduleTaiko(ctx, out, time, false, 0.15);
-    } else if (localStep === 3 || localStep === 11) {
-      this.scheduleWoodClack(ctx, out, time, 0.065);
-    }
-
-    const shamisenFreq = DOJO_SHAMISEN_PATTERN[step];
-    if (shamisenFreq) {
-      this.scheduleShamisen(ctx, out, time, shamisenFreq, 0.11, false);
-    }
-
-    const flute = DOJO_FLUTE_NOTES[step];
-    if (flute) {
-      this.scheduleShakuhachi(ctx, out, time, flute.freq, flute.dur);
-    }
-  }
-
-  private scheduleTaiko(
-    ctx: AudioContext,
-    out: AudioNode,
-    time: number,
-    deep: boolean,
-    amp: number,
-  ) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(deep ? 112 : 148, time);
-    osc.frequency.exponentialRampToValueAtTime(deep ? 40 : 58, time + 0.18);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(amp, time + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + (deep ? 0.26 : 0.16));
-
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(time);
-    osc.stop(time + 0.28);
-  }
-
-  private scheduleWoodClack(
-    ctx: AudioContext,
-    out: AudioNode,
-    time: number,
-    amp: number,
-  ) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(920, time);
-    osc.frequency.exponentialRampToValueAtTime(480, time + 0.035);
-    gain.gain.setValueAtTime(amp, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(time);
-    osc.stop(time + 0.06);
-  }
-
-  private scheduleShamisen(
-    ctx: AudioContext,
-    out: AudioNode,
-    time: number,
-    freq: number,
-    amp: number,
-    darkBoss: boolean,
-  ) {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-
-    osc.type = darkBoss ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(freq * 1.015, time);
-    osc.frequency.exponentialRampToValueAtTime(freq, time + 0.035);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(darkBoss ? 2200 : 1850, time);
-    filter.frequency.exponentialRampToValueAtTime(420, time + 0.22);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(amp, time + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.24);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(out);
-    osc.start(time);
-    osc.stop(time + 0.26);
-  }
-
-  private scheduleShakuhachi(
-    ctx: AudioContext,
-    out: AudioNode,
-    time: number,
-    freq: number,
-    dur: number,
-  ) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq * 0.98, time);
-    osc.frequency.linearRampToValueAtTime(freq, time + 0.12);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.055, time + 0.14);
-    gain.gain.setValueAtTime(0.048, time + dur * 0.65);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(time);
-    osc.stop(time + dur + 0.04);
-
-    // Soft breath air layer
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(freq * 1.5, time);
-    bp.Q.value = 5.0;
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.001, time);
-    nGain.gain.linearRampToValueAtTime(0.016, time + 0.12);
-    nGain.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.85);
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(out);
-    noise.start(time);
-    noise.stop(time + Math.min(0.58, dur));
-  }
-
-  private scheduleBossBass(
-    ctx: AudioContext,
-    out: AudioNode,
-    time: number,
-    freq: number,
-    dur: number,
-  ) {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(freq, time);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(340, time);
-    filter.frequency.exponentialRampToValueAtTime(110, time + dur);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.18, time + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(out);
-    osc.start(time);
-    osc.stop(time + dur + 0.02);
   }
 }
 

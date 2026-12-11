@@ -1693,20 +1693,20 @@ export const FIGHTER_COMBO_SKILLS: Record<
     },
   },
 
-  // 8. KAGE (Void • Eclipse Blade)
+  // BOSS. SOVEREIGN KURAI (Void • Twin Astral-Eclipse Odachi)
   void: {
     1: {
       slot: 1,
       id: 'void_s1',
-      name: 'Shadow Step Strike',
-      shortLabel: 'Shadow Strike',
+      name: 'Shadow Lunge Odachi',
+      shortLabel: 'Shadow Lunge',
       cooldown: 10,
       hitCount: 2,
-      totalRawDamage: 19,
-      summary: 'Vanishes into dark mist and reappears with a 2-hit crescent slash.',
-      accent: '#c026d3',
+      totalRawDamage: 20,
+      summary: 'Vanishes in crimson-violet mist and sweeps behind the foe with dual Astral-Eclipse Odachi.',
+      accent: '#e11d48',
       aiMinRange: 90,
-      aiMaxRange: 390,
+      aiMaxRange: 400,
       steps: [
         {
           visualAction: 'attack_light',
@@ -1748,15 +1748,15 @@ export const FIGHTER_COMBO_SKILLS: Record<
     2: {
       slot: 2,
       id: 'void_s2',
-      name: 'Abyssal Grasp Combo',
-      shortLabel: 'Abyssal Grasp',
+      name: 'Rising Crescent Execution',
+      shortLabel: 'Crescent Slash',
       cooldown: 13,
       hitCount: 2,
-      totalRawDamage: 26,
-      summary: 'Void tendril snare into a heavy spinning eclipse cleave.',
+      totalRawDamage: 27,
+      summary: 'Wide astral-eclipse odachi pull into a soaring dual-blade crescent launcher.',
       accent: '#a855f7',
       aiMinRange: 90,
-      aiMaxRange: 330,
+      aiMaxRange: 350,
       steps: [
         {
           visualAction: 'attack_light',
@@ -1800,15 +1800,15 @@ export const FIGHTER_COMBO_SKILLS: Record<
     3: {
       slot: 3,
       id: 'void_s3',
-      name: 'Nightfall Execution',
-      shortLabel: 'Nightfall',
+      name: 'Shogun Eclipse Dominion',
+      shortLabel: 'Dominion',
       cooldown: 16,
       hitCount: 4,
-      totalRawDamage: 34,
-      summary: '4-hit teleporting shadow-clone assault ending in a dark shockwave.',
-      accent: '#e879f9',
+      totalRawDamage: 35,
+      summary: '4-hit sweeping dual-odachi shadow ambush culminating in an eclipse shockwave.',
+      accent: '#fb7185',
       aiMinRange: 60,
-      aiMaxRange: 340,
+      aiMaxRange: 360,
       steps: [
         {
           visualAction: 'attack_light',

@@ -149,7 +149,6 @@ export const SIGNATURE_COMBO_TOUCH_COMMANDS: Record<
   lightning: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   ice: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   light: [btn('LIGHT'), op('→'), btn('SKILL 1')],
-  void: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   wood: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   metal: [btn('LIGHT'), op('→'), btn('SKILL 1')],
   magma: [btn('LIGHT'), op('→'), btn('SKILL 1')],

@@ -227,8 +227,8 @@ export const FIGHTER_ANATOMY: Record<ElementStyle, FighterBuildSpec> = {
     garment: 'monk',
   },
   void: {
-    // Kage: tall, lean imposing Void Master with sleek jagged mantle
-    shoulderW: 14.8,
+    // Sovereign Kurai (The Eclipse Shogun): imposing tall shogun silhouette with sode pauldrons & war-cape
+    shoulderW: 15.2,
     chestW: 13.0,
     waistW: 8.1,
     hipW: 10.5,
@@ -1084,37 +1084,67 @@ export function drawSculptedTorso(
     ctx.fill();
     ctx.fillStyle = baseFill;
   } else if (st === 'void' || build.garment === 'void_cloak') {
-    // Kage: tattered void-cloak spiked collar with faint amethyst-violet outer edge glint
+    // Sovereign Kurai: Shogun high armored collar & layered samurai shoulder sode pauldrons
     ctx.beginPath();
-    ctx.moveTo(pose.chest.x - fx * (sw + 9.2), pose.chest.y - 8.2);
+    ctx.moveTo(pose.chest.x - fx * (sw + 10.5), pose.chest.y - 9.0);
     ctx.quadraticCurveTo(
-      pose.head.x - fx * 13.0,
+      pose.head.x - fx * 13.5,
       pose.head.y + 6.5,
-      pose.head.x - fx * 11.2,
-      pose.head.y + 1.2,
+      pose.head.x - fx * 11.4,
+      pose.head.y + 0.5,
     );
-    ctx.lineTo(pose.chest.x - fx * (sw * 0.28), pose.chest.y + 0.5);
-    ctx.lineTo(pose.chest.x + fx * (sw * 0.28), pose.chest.y + 0.5);
-    ctx.lineTo(pose.head.x + fx * 7.8, pose.head.y + 4.2);
-    ctx.lineTo(pose.chest.x + fx * (sw + 8.0), pose.chest.y - 7.0);
-    ctx.lineTo(pose.chest.x + fx * (sw + 2), pose.chest.y + 7.6);
-    ctx.lineTo(pose.chest.x - fx * (sw + 2), pose.chest.y + 7.6);
+    ctx.lineTo(pose.chest.x - fx * (sw * 0.30), pose.chest.y + 0.5);
+    ctx.lineTo(pose.chest.x + fx * (sw * 0.30), pose.chest.y + 0.5);
+    ctx.lineTo(pose.head.x + fx * 8.2, pose.head.y + 4.0);
+    ctx.lineTo(pose.chest.x + fx * (sw + 9.2), pose.chest.y - 7.8);
+    ctx.lineTo(pose.chest.x + fx * (sw + 3), pose.chest.y + 8.5);
+    ctx.lineTo(pose.chest.x - fx * (sw + 3), pose.chest.y + 8.5);
     ctx.closePath();
     ctx.fill();
+
+    // Layered samurai shoulder sode armor plates on back and front shoulders
+    for (const [sh, dirSign] of [
+      [pose.backShoulder, -facing],
+      [pose.frontShoulder, facing],
+    ] as const) {
+      for (let tier = 0; tier < 2; tier++) {
+        const ty = tier * 7.2;
+        const wPlate = (12.8 - tier * 1.4) * dirSign;
+        ctx.beginPath();
+        ctx.moveTo(sh.x - 4.2 * dirSign, sh.y - 7.5 + ty);
+        ctx.lineTo(sh.x + wPlate, sh.y - 5.2 + ty);
+        ctx.lineTo(sh.x + wPlate * 1.08, sh.y + 1.8 + ty);
+        ctx.lineTo(sh.x - 3.0 * dirSign, sh.y + 2.8 + ty);
+        ctx.closePath();
+        ctx.fill();
+        if (colored) {
+          ctx.save();
+          ctx.strokeStyle = tier === 0 ? '#e11d48' : '#a855f7';
+          ctx.lineWidth = 1.45;
+          ctx.beginPath();
+          ctx.moveTo(sh.x - 3.6 * dirSign, sh.y - 7.0 + ty);
+          ctx.lineTo(sh.x + wPlate, sh.y - 5.2 + ty);
+          ctx.lineTo(sh.x + wPlate * 1.06, sh.y + 1.6 + ty);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
     if (colored) {
       ctx.save();
-      ctx.strokeStyle = '#a855f7';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 1.45;
       ctx.beginPath();
-      ctx.moveTo(pose.chest.x - fx * (sw + 9.2), pose.chest.y - 8.2);
+      ctx.moveTo(pose.chest.x - fx * (sw + 10.5), pose.chest.y - 9.0);
       ctx.quadraticCurveTo(
-        pose.head.x - fx * 13.0,
+        pose.head.x - fx * 13.5,
         pose.head.y + 6.5,
-        pose.head.x - fx * 11.2,
-        pose.head.y + 1.2,
+        pose.head.x - fx * 11.4,
+        pose.head.y + 0.5,
       );
-      ctx.moveTo(pose.head.x + fx * 7.8, pose.head.y + 4.2);
-      ctx.lineTo(pose.chest.x + fx * (sw + 8.0), pose.chest.y - 7.0);
+      ctx.moveTo(pose.head.x + fx * 8.2, pose.head.y + 4.0);
+      ctx.lineTo(pose.chest.x + fx * (sw + 9.2), pose.chest.y - 7.8);
       ctx.stroke();
       ctx.restore();
     }
@@ -1288,12 +1318,25 @@ export function drawFighterLimbAccents(
       ctx.stroke();
     }
   } else if (style === 'void') {
-    // Kage: razor-sharp clawed gauntlet tips with faint amethyst-violet glint
+    // Sovereign Kurai: armored shogun wrist plates & clawed gauntlet tips with crimson-violet glints
     for (const [el, ha] of [
       [pose.frontElbow, pose.frontHand],
       [pose.backElbow, pose.backHand],
     ]) {
-      const ang = Math.atan2(ha.y - el.y, ha.x - el.x);
+      const dx = ha.x - el.x;
+      const dy = ha.y - el.y;
+      const ang = Math.atan2(dy, dx);
+      if (colored) {
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * 5.2 * facing;
+        const ny = (dx / len) * 5.2 * facing;
+        ctx.strokeStyle = '#e11d48';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(el.x + dx * 0.45 + nx, el.y + dy * 0.45 + ny);
+        ctx.lineTo(el.x + dx * 0.86 + nx, el.y + dy * 0.86 + ny);
+        ctx.stroke();
+      }
       for (const spread of [-0.34, 0, 0.34]) {
         const ca = ang + spread;
         const px = -Math.sin(ca) * 1.1;
@@ -1301,16 +1344,39 @@ export function drawFighterLimbAccents(
         ctx.fillStyle = fill;
         ctx.beginPath();
         ctx.moveTo(ha.x + Math.cos(ca) * 2.5 - px, ha.y + Math.sin(ca) * 2.5 - py);
-        ctx.lineTo(ha.x + Math.cos(ca) * 10.4, ha.y + Math.sin(ca) * 10.4);
+        ctx.lineTo(ha.x + Math.cos(ca) * 10.6, ha.y + Math.sin(ca) * 10.6);
         ctx.lineTo(ha.x + Math.cos(ca) * 2.5 + px, ha.y + Math.sin(ca) * 2.5 + py);
         ctx.closePath();
         ctx.fill();
         if (colored) {
-          ctx.strokeStyle = '#c084fc';
-          ctx.lineWidth = 1.0;
+          ctx.strokeStyle = '#a855f7';
+          ctx.lineWidth = 1.05;
           ctx.beginPath();
           ctx.moveTo(ha.x + Math.cos(ca) * 5.2, ha.y + Math.sin(ca) * 5.2);
-          ctx.lineTo(ha.x + Math.cos(ca) * 10.4, ha.y + Math.sin(ca) * 10.4);
+          ctx.lineTo(ha.x + Math.cos(ca) * 10.6, ha.y + Math.sin(ca) * 10.6);
+          ctx.stroke();
+        }
+      }
+    }
+    if (colored) {
+      // Shogun shin greave trim
+      for (const [kn, ft] of [
+        [pose.frontKnee, pose.frontFoot],
+        [pose.backKnee, pose.backFoot],
+      ]) {
+        const dx = ft.x - kn.x;
+        const dy = ft.y - kn.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * 5.5;
+        const ny = (dx / len) * 5.5;
+        for (const t of [0.46, 0.78]) {
+          const cx = kn.x + dx * t;
+          const cy = kn.y + dy * t;
+          ctx.strokeStyle = t === 0.46 ? '#e11d48' : '#a855f7';
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          ctx.moveTo(cx - nx, cy - ny);
+          ctx.lineTo(cx + nx, cy + ny);
           ctx.stroke();
         }
       }
@@ -1499,52 +1565,53 @@ export function drawFighterBackGarments(
   ctx.fillStyle = fill;
 
   if (style === 'void') {
+    // Sovereign Kurai: imposing billowing 4-node spring Shogun war-cape with crimson-violet hem accent
     const ck = opts.clothKey;
     if (ck && !opts.isLowGfx && !opts.isTinted) {
-      // Dual 4-node Verlet void-cloak tails for dramatic billowing flow
-      const tailOuter = stepClothChain(
+      const capeOuter = stepClothChain(
         `${ck}_void_cloak_a`,
-        pose.chest.x - 10 * facing,
-        pose.chest.y + 2,
+        pose.chest.x - 11 * facing,
+        pose.chest.y + 1,
         facing,
         elapsed,
         {
           nodes: 4,
-          segLen: 26,
+          segLen: 28,
           gravity: 195,
           windX: windX * 2.1,
-          flutterAmp: 230,
-          flutterFreq: 7.4,
-          restDirY: 0.72,
+          flutterAmp: 235,
+          flutterFreq: 7.2,
+          restDirY: 0.74,
         },
       );
-      const tailInner = stepClothChain(
+      const capeInner = stepClothChain(
         `${ck}_void_cloak_b`,
         pose.pelvis.x - 8 * facing,
-        pose.pelvis.y + 4,
+        pose.pelvis.y + 3,
         facing,
         elapsed,
         {
           nodes: 4,
-          segLen: 21,
+          segLen: 22.5,
           gravity: 215,
           windX: windX * 1.9,
-          flutterAmp: 250,
-          flutterFreq: 8.8,
+          flutterAmp: 255,
+          flutterFreq: 8.6,
           phaseOffset: 1.5,
-          restDirY: 0.85,
+          restDirY: 0.86,
         },
       );
-      drawTaperedClothRibbon(ctx, tailOuter, 10.8, 1.8, fill);
-      drawTaperedClothRibbon(ctx, tailInner, 7.6, 1.4, fill);
-      // Faint amethyst-violet hem wisp glints along cloak tips
+      drawTaperedClothRibbon(ctx, capeOuter, 13.6, 2.2, fill);
+      drawTaperedClothRibbon(ctx, capeInner, 9.2, 1.6, fill);
+      // Crimson-to-violet war-cape hem edge accent
       ctx.save();
-      ctx.strokeStyle = '#a855f7';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.6;
       ctx.lineCap = 'round';
-      for (const tail of [tailOuter, tailInner]) {
+      for (let ti = 0; ti < 2; ti++) {
+        const tail = ti === 0 ? capeOuter : capeInner;
         const nLast = tail[tail.length - 1];
         const nPrev = tail[tail.length - 2];
+        ctx.strokeStyle = ti === 0 ? '#e11d48' : '#a855f7';
         ctx.beginPath();
         ctx.moveTo(nPrev.x, nPrev.y);
         ctx.lineTo(nLast.x, nLast.y);
@@ -1555,17 +1622,17 @@ export function drawFighterBackGarments(
       const capeWave = Math.sin(elapsed * 6.5) * 8;
       const capeWave2 = Math.cos(elapsed * 8.2) * 10;
       ctx.beginPath();
-      ctx.moveTo(pose.chest.x - 8 * facing, pose.chest.y - 4);
+      ctx.moveTo(pose.chest.x - 9 * facing, pose.chest.y - 4);
       ctx.quadraticCurveTo(
-        pose.chest.x - 42 * facing,
-        pose.chest.y + 18 + capeWave * 0.4,
-        pose.pelvis.x - 66 * facing,
-        pose.pelvis.y + 62 + capeWave,
+        pose.chest.x - 46 * facing,
+        pose.chest.y + 20 + capeWave * 0.4,
+        pose.pelvis.x - 72 * facing,
+        pose.pelvis.y + 66 + capeWave,
       );
-      ctx.lineTo(pose.pelvis.x - 48 * facing, pose.pelvis.y + 48 + capeWave2 * 0.5);
-      ctx.lineTo(pose.pelvis.x - 54 * facing, pose.pelvis.y + 74 + capeWave2);
-      ctx.lineTo(pose.pelvis.x - 28 * facing, pose.pelvis.y + 52 + capeWave * 0.4);
-      ctx.lineTo(pose.pelvis.x - 32 * facing, pose.pelvis.y + 72 - capeWave * 0.6);
+      ctx.lineTo(pose.pelvis.x - 52 * facing, pose.pelvis.y + 52 + capeWave2 * 0.5);
+      ctx.lineTo(pose.pelvis.x - 58 * facing, pose.pelvis.y + 78 + capeWave2);
+      ctx.lineTo(pose.pelvis.x - 30 * facing, pose.pelvis.y + 56 + capeWave * 0.4);
+      ctx.lineTo(pose.pelvis.x - 34 * facing, pose.pelvis.y + 76 - capeWave * 0.6);
       ctx.quadraticCurveTo(
         pose.pelvis.x - 14 * facing,
         pose.pelvis.y + 24,
@@ -1576,15 +1643,15 @@ export function drawFighterBackGarments(
       ctx.fill();
       if (!opts.isTinted) {
         ctx.save();
-        ctx.strokeStyle = '#a855f7';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#e11d48';
+        ctx.lineWidth = 1.6;
         ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(pose.pelvis.x - 66 * facing, pose.pelvis.y + 62 + capeWave);
-        ctx.lineTo(pose.pelvis.x - 48 * facing, pose.pelvis.y + 48 + capeWave2 * 0.5);
-        ctx.lineTo(pose.pelvis.x - 54 * facing, pose.pelvis.y + 74 + capeWave2);
-        ctx.lineTo(pose.pelvis.x - 28 * facing, pose.pelvis.y + 52 + capeWave * 0.4);
-        ctx.lineTo(pose.pelvis.x - 32 * facing, pose.pelvis.y + 72 - capeWave * 0.6);
+        ctx.moveTo(pose.pelvis.x - 72 * facing, pose.pelvis.y + 66 + capeWave);
+        ctx.lineTo(pose.pelvis.x - 52 * facing, pose.pelvis.y + 52 + capeWave2 * 0.5);
+        ctx.lineTo(pose.pelvis.x - 58 * facing, pose.pelvis.y + 78 + capeWave2);
+        ctx.lineTo(pose.pelvis.x - 30 * facing, pose.pelvis.y + 56 + capeWave * 0.4);
+        ctx.lineTo(pose.pelvis.x - 34 * facing, pose.pelvis.y + 76 - capeWave * 0.6);
         ctx.stroke();
         ctx.restore();
       }
@@ -1887,17 +1954,31 @@ export function drawFrontWaistTare(
     ctx.closePath();
     ctx.fill();
   } else {
-    // Kage: jagged tattered dual eclipse-cloak front wisps
-    const len = Math.min(48, kneeDy * 1.04);
-    ctx.beginPath();
-    ctx.moveTo(px - 8 * facing, py);
-    ctx.lineTo(px + 9 * facing, py);
-    ctx.lineTo(px + 7 * facing + swayA * 1.3, py + len * 0.86);
-    ctx.lineTo(px + 2 * facing + swayA, py + len * 0.56);
-    ctx.lineTo(px - 1 * facing + swayB * 1.2, py + len);
-    ctx.lineTo(px - 7 * facing + swayB, py + len * 0.72);
-    ctx.closePath();
-    ctx.fill();
+    // Sovereign Kurai: layered samurai kusazuri waist tassets with crimson-violet rim trim
+    const len = Math.min(46, kneeDy * 1.0);
+    for (const [x0, x1, off] of [
+      [-10.5, -2.0, -1.2],
+      [-2.0, 5.0, 0.2],
+      [4.5, 11.2, 1.4],
+    ] as const) {
+      const s = off > 0 ? swayA * 0.7 : swayB * 0.7;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(px + x0 * facing, py);
+      ctx.lineTo(px + x1 * facing, py + 0.5);
+      ctx.lineTo(px + (x1 + off * 1.3) * facing + s, py + len);
+      ctx.lineTo(px + (x0 + off * 0.5) * facing + s, py + len - 2.5);
+      ctx.closePath();
+      ctx.fill();
+      if (fill === '#070505') {
+        ctx.strokeStyle = off === 0.2 ? '#a855f7' : '#e11d48';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(px + (x0 + off * 0.5) * facing + s, py + len - 2.5);
+        ctx.lineTo(px + (x1 + off * 1.3) * facing + s, py + len);
+        ctx.stroke();
+      }
+    }
   }
 
   ctx.restore();

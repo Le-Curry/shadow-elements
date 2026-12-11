@@ -93,7 +93,7 @@ export function ArcadeChampion({
       {/* Top Audio Control */}
       <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 flex flex-wrap items-center justify-between gap-2.5">
         <span className="text-[11px] sm:text-xs tracking-wider text-amber-200/75">
-          Arcade Gauntlet Complete · {difficultyLabel} AI · Void Master Defeated
+          Arcade Gauntlet Complete · {difficultyLabel} AI · Eclipse Shogun Defeated
         </span>
         <button
           type="button" onClick={onToggleMute}
@@ -134,7 +134,7 @@ export function ArcadeChampion({
             </div>
           )}
           <p className="mt-1.5 text-xs sm:text-sm text-amber-100/75">
-            Kage, The Void Master has fallen and the Void Eclipse fades into dawn.
+            Sovereign Kurai, The Eclipse Shogun has fallen and the Crimson Eclipse fades into dawn.
           </p>
 
           <div className="my-4">

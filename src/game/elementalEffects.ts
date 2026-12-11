@@ -183,13 +183,13 @@ export const ELEMENTAL_STYLE_EFFECTS: Record<
     title: 'Eclipse • Void Siphon',
     badgeLabel: 'SIPHON',
     duration: ELEMENTAL_STATUS_DURATIONS.siphon,
-    color: '#c084fc',
-    bgColor: 'rgba(59, 7, 100, 0.76)',
-    borderColor: 'rgba(192, 132, 252, 0.82)',
+    color: '#e11d48',
+    bgColor: 'rgba(69, 10, 36, 0.80)',
+    borderColor: 'rgba(225, 29, 72, 0.85)',
     triggerLabel: 'Signature Skills, Heavy Finishers & Surge',
     summary:
-      'Corrupts the opponent with void tendrils that continuously drain their Elemental Surge meter directly into Kage’s gauge.',
-    numbersLine: 'Drains 4% Surge/sec to Kage • 3.5s',
+      'Corrupts the opponent with eclipse tendrils that drain Elemental Surge energy directly into Sovereign Kurai’s gauge.',
+    numbersLine: 'Drains 4% Surge/sec & -2% on blocked Heavy • 3.5s',
   },
   wood: {
     style: 'wood',

@@ -2,13 +2,19 @@
 // Designed for a single static bake per stage (1 drawImage blit per frame)
 // with zero ctx.shadowBlur for locked 60 FPS Android performance.
 
+import {getDefaultWeatherForArena} from './mutators';
+import type {ArenaStageId, StageWeatherPreset} from './types';
+
 export function drawPainterlyArenaBackdrop(
   ctx: CanvasRenderingContext2D,
   theme: string,
   w: number,
   h: number,
   floorY: number,
+  weatherPreset?: StageWeatherPreset,
 ): void {
+  const activeWeather =
+    weatherPreset ?? getDefaultWeatherForArena(theme as ArenaStageId);
   ctx.save();
   switch (theme) {
     case 'bamboo':
@@ -28,6 +34,152 @@ export function drawPainterlyArenaBackdrop(
       drawDesertShipwreckArena(ctx, w, h, floorY);
       break;
   }
+  applyWeatherLightingVariant(ctx, theme, w, h, floorY, activeWeather);
+  ctx.restore();
+}
+
+function applyWeatherLightingVariant(
+  ctx: CanvasRenderingContext2D,
+  theme: string,
+  w: number,
+  h: number,
+  floorY: number,
+  weather: StageWeatherPreset,
+): void {
+  const defaultWeather = getDefaultWeatherForArena(theme as ArenaStageId);
+  if (weather === defaultWeather) {
+    // Even on matching defaults, ensure Blood Eclipse & Dawn keep distinct atmospheric punch
+    if (weather === 'eclipse') {
+      const eMist = ctx.createLinearGradient(0, floorY * 0.65, 0, floorY);
+      eMist.addColorStop(0, 'rgba(225, 29, 72, 0)');
+      eMist.addColorStop(1, 'rgba(225, 29, 72, 0.22)');
+      ctx.fillStyle = eMist;
+      ctx.fillRect(0, floorY * 0.65, w, floorY * 0.35);
+    }
+    return;
+  }
+
+  ctx.save();
+  if (weather === 'dawn') {
+    // Temple Dawn: rose-gold morning sky glaze + warm bright horizon mist so silhouettes stay razor sharp
+    const skyTint = ctx.createLinearGradient(0, 0, 0, floorY);
+    skyTint.addColorStop(0, 'rgba(88, 28, 86, 0.34)');
+    skyTint.addColorStop(0.45, 'rgba(244, 114, 182, 0.26)');
+    skyTint.addColorStop(0.82, 'rgba(253, 186, 116, 0.34)');
+    skyTint.addColorStop(1, 'rgba(254, 240, 199, 0.46)');
+    ctx.fillStyle = skyTint;
+    ctx.fillRect(0, 0, w, floorY + 2);
+
+    const sunBloom = ctx.createRadialGradient(
+      w * 0.30, floorY * 0.28, 8,
+      w * 0.30, floorY * 0.30, w * 0.42,
+    );
+    sunBloom.addColorStop(0, 'rgba(255, 248, 220, 0.68)');
+    sunBloom.addColorStop(0.35, 'rgba(251, 191, 36, 0.32)');
+    sunBloom.addColorStop(1, 'rgba(244, 114, 182, 0)');
+    ctx.fillStyle = sunBloom;
+    ctx.fillRect(0, 0, w, floorY);
+  } else if (weather === 'sunset') {
+    // Golden Sunset: fiery crimson-amber dusk wash + warm horizon haze
+    const skyTint = ctx.createLinearGradient(0, 0, 0, floorY);
+    skyTint.addColorStop(0, 'rgba(69, 10, 10, 0.34)');
+    skyTint.addColorStop(0.45, 'rgba(194, 65, 12, 0.32)');
+    skyTint.addColorStop(0.84, 'rgba(245, 158, 11, 0.36)');
+    skyTint.addColorStop(1, 'rgba(254, 215, 170, 0.44)');
+    ctx.fillStyle = skyTint;
+    ctx.fillRect(0, 0, w, floorY + 2);
+
+    const duskGlow = ctx.createRadialGradient(
+      w * 0.72, floorY * 0.44, 10,
+      w * 0.72, floorY * 0.46, w * 0.42,
+    );
+    duskGlow.addColorStop(0, 'rgba(254, 240, 138, 0.56)');
+    duskGlow.addColorStop(0.42, 'rgba(249, 115, 22, 0.28)');
+    duskGlow.addColorStop(1, 'rgba(124, 45, 18, 0)');
+    ctx.fillStyle = duskGlow;
+    ctx.fillRect(0, 0, w, floorY);
+  } else if (weather === 'night') {
+    // Starlit Night: deep indigo-navy nocturnal canopy + bright moonlight horizon mist
+    const nightTint = ctx.createLinearGradient(0, 0, 0, floorY);
+    nightTint.addColorStop(0, 'rgba(5, 10, 34, 0.66)');
+    nightTint.addColorStop(0.5, 'rgba(17, 34, 84, 0.48)');
+    nightTint.addColorStop(0.86, 'rgba(59, 130, 246, 0.24)');
+    nightTint.addColorStop(1, 'rgba(186, 230, 253, 0.34)');
+    ctx.fillStyle = nightTint;
+    ctx.fillRect(0, 0, w, floorY + 2);
+
+    // Silver-blue moon halo & crisp disc in upper-right sky
+    const mx = w * 0.76;
+    const my = floorY * 0.24;
+    const mr = Math.min(w, h) * 0.085;
+    const moonGlow = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 3.4);
+    moonGlow.addColorStop(0, 'rgba(224, 242, 254, 0.84)');
+    moonGlow.addColorStop(0.35, 'rgba(147, 197, 253, 0.34)');
+    moonGlow.addColorStop(1, 'rgba(30, 58, 138, 0)');
+    ctx.fillStyle = moonGlow;
+    ctx.fillRect(0, 0, w, floorY);
+
+    ctx.fillStyle = 'rgba(239, 246, 255, 0.88)';
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp static starfield pinpricks
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+    for (let i = 0; i < 32; i++) {
+      const sx = (((i * 197.7 + 43) % 100) / 100) * w;
+      const sy = (((i * 73.3 + 11) % 48) / 100) * floorY;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 0.8 + (i % 3) * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Blood Eclipse: ominous crimson sky veil + blazing scarlet eclipse solar corona + bright crimson horizon rim
+    const eclipseTint = ctx.createLinearGradient(0, 0, 0, floorY);
+    eclipseTint.addColorStop(0, 'rgba(12, 2, 16, 0.68)');
+    eclipseTint.addColorStop(0.45, 'rgba(127, 13, 38, 0.52)');
+    eclipseTint.addColorStop(0.85, 'rgba(225, 29, 72, 0.38)');
+    eclipseTint.addColorStop(1, 'rgba(253, 164, 175, 0.42)');
+    ctx.fillStyle = eclipseTint;
+    ctx.fillRect(0, 0, w, floorY + 2);
+
+    const ex = w * 0.5;
+    const ey = floorY * 0.30;
+    const er = Math.min(w, h) * 0.115;
+    const corona = ctx.createRadialGradient(ex, ey, er * 0.82, ex, ey, er * 3.8);
+    corona.addColorStop(0, 'rgba(255, 228, 230, 0.94)');
+    corona.addColorStop(0.24, 'rgba(244, 63, 94, 0.64)');
+    corona.addColorStop(0.58, 'rgba(168, 85, 247, 0.24)');
+    corona.addColorStop(1, 'rgba(30, 4, 24, 0)');
+    ctx.fillStyle = corona;
+    ctx.fillRect(0, 0, w, floorY);
+
+    ctx.fillStyle = '#060208';
+    ctx.beginPath();
+    ctx.arc(ex, ey, er, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(254, 205, 211, 0.94)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er + 1, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Re-anchor crisp dark foreground silhouette edge along floorY
+  drawGroundSilhouette(
+    ctx,
+    w,
+    h,
+    floorY,
+    weather === 'eclipse'
+      ? 'rgba(244, 63, 94, 0.44)'
+      : weather === 'night'
+        ? 'rgba(147, 197, 253, 0.38)'
+        : weather === 'dawn'
+          ? 'rgba(253, 186, 116, 0.42)'
+          : 'rgba(251, 146, 60, 0.40)',
+    '#050307',
+  );
   ctx.restore();
 }
 

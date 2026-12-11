@@ -26,13 +26,14 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DUMMY_BEHAVIOR_OPTIONS,
-  ELEMENTAL_MASTER_STYLES,
+  PLAYABLE_STYLES,
 } from '../game/constants';
 import {
   createMatchState,
   drainPendingStats,
   extractHUDSnapshot,
   isCinematicMoment,
+  loadTrainingSpotState,
   resetTrainingPositions,
   skipRound1Intro,
   stepGame,
@@ -59,6 +60,7 @@ import {
   DEFAULT_P2_PERKS,
 } from '../game/constants';
 import {getCanvasTextScale, syncCanvasDpr} from '../game/canvas';
+import {createVfxObjectPools, type VfxObjectPools} from '../game/vfxPools';
 import {
   createGamepadPollTracker,
   createInputHistoryBuffer,
@@ -81,7 +83,10 @@ import {
 } from '../game/replay';
 import {renderGameFrame} from '../game/renderer';
 import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
+import {BgmTrackId} from '../game/bgm';
 import {sound} from '../game/sound';
+import {useBgmSync} from '../game/useBgmSync';
+import {STAGE_WEATHER_LIST, STAGE_WEATHER_SPECS} from '../game/mutators';
 import {
   AIDifficultyLevel,
   AnnouncerKind,
@@ -96,12 +101,14 @@ import {
   InputState,
   MartialPerkId,
   MatchMode,
+  MatchMutatorId,
   PendingStatDeltas,
   PlayableElementStyle,
   PlayerStats,
   RaidBossId,
   RaidDifficulty,
   SpectatorSpeed,
+  StageWeatherPreset,
   WeaponEnchantment,
 } from '../game/types';
 import {
@@ -189,6 +196,8 @@ interface MatchArenaProps {
   trialProgress?: TrialProgressMap;
   onCompleteTrial?: (trialId: string) => void;
   stageHazardsEnabled?: boolean;
+  mutator?: MatchMutatorId;
+  weatherPreset?: StageWeatherPreset;
   raidBossId?: RaidBossId;
   raidDifficulty?: RaidDifficulty;
   p1MasteryXp?: number;
@@ -296,6 +305,8 @@ export function MatchArena({
   trialProgress = {},
   onCompleteTrial,
   stageHazardsEnabled,
+  mutator = 'standard',
+  weatherPreset,
   raidBossId,
   raidDifficulty,
   p1MasteryXp,
@@ -328,6 +339,10 @@ export function MatchArena({
   }
   const replayFrameRef = useRef(0);
   const simAccumRef = useRef(0);
+  const vfxPoolsRef = useRef<VfxObjectPools | null>(null);
+  if (!vfxPoolsRef.current) {
+    vfxPoolsRef.current = createVfxObjectPools();
+  }
 
   const gameRef = useRef<GameState>(null as unknown as GameState);
   if (!gameRef.current) {
@@ -351,8 +366,11 @@ export function MatchArena({
         p2CosmeticsMap: replayData?.p2CosmeticsMap ?? p2CosmeticsMap,
         stageHazardsEnabled:
           replayData?.stageHazardsEnabled ?? stageHazardsEnabled,
+        mutator: replayData?.mutator ?? mutator,
+        weatherPreset: replayData?.weatherPreset ?? weatherPreset,
         raidBossId: replayData?.raidBossId ?? raidBossId,
         raidDifficulty: replayData?.raidDifficulty ?? raidDifficulty,
+        vfxPools: vfxPoolsRef.current ?? undefined,
       }),
     );
   }
@@ -706,7 +724,7 @@ export function MatchArena({
     let nextP2Style = p2Style;
     let nextP2Enchantment = p2Enchantment;
     if (mode === 'survival') {
-      const others = ELEMENTAL_MASTER_STYLES.filter((s) => s !== p1Style);
+      const others = PLAYABLE_STYLES.filter((s) => s !== p1Style);
       nextP2Style =
         others[Math.floor(Math.random() * others.length)] ?? p2Style;
       const enchList: WeaponEnchantment[] = [
@@ -751,8 +769,11 @@ export function MatchArena({
           p1CosmeticsMap,
           p2CosmeticsMap,
           stageHazardsEnabled,
+          mutator,
+          weatherPreset,
           raidBossId,
           raidDifficulty,
+          vfxPools: vfxPoolsRef.current ?? undefined,
         },
       ),
     );
@@ -787,8 +808,11 @@ export function MatchArena({
         p1CosmeticsMap: replayData.p1CosmeticsMap,
         p2CosmeticsMap: replayData.p2CosmeticsMap,
         stageHazardsEnabled: replayData.stageHazardsEnabled,
+        mutator: replayData.mutator,
+        weatherPreset: replayData.weatherPreset,
         raidBossId: replayData.raidBossId,
         raidDifficulty: replayData.raidDifficulty,
+        vfxPools: vfxPoolsRef.current ?? undefined,
       }),
     );
     replayPlayingRef.current = true;
@@ -836,6 +860,8 @@ export function MatchArena({
       totalFrames: rec.frame,
       skipIntroFrame: rec.skipIntroFrame,
       stageHazardsEnabled: state.stageHazardsEnabled,
+      mutator: state.mutator !== 'standard' ? state.mutator : undefined,
+      weatherPreset: state.weatherPreset,
       raidBossId: state.raid?.bossId ?? raidBossId,
       raidDifficulty: state.raid?.difficulty ?? raidDifficulty,
       events: rec.snapshotEvents(),
@@ -964,32 +990,7 @@ export function MatchArena({
     const snap = savedSpotRef.current;
     if (!snap) return;
     const state = gameRef.current;
-    state.p1.x = snap.p1X;
-    state.p1.y = snap.p1Y;
-    state.p1.vx = 0;
-    state.p1.vy = 0;
-    state.p1.facing = snap.p1Facing;
-    state.p1.hp = snap.p1Hp;
-    state.p1.displayHp = snap.p1Hp;
-    state.p1.energy = snap.p1Energy;
-    state.p1.skillCooldowns = [...snap.p1Cooldowns] as [number, number, number];
-    state.p1.action = 'idle';
-    state.p1.actionTime = 0;
-    state.p1.attackPhase = 'none';
-    state.p2.x = snap.p2X;
-    state.p2.y = snap.p2Y;
-    state.p2.vx = 0;
-    state.p2.vy = 0;
-    state.p2.facing = snap.p2Facing;
-    state.p2.hp = snap.p2Hp;
-    state.p2.displayHp = snap.p2Hp;
-    state.p2.energy = snap.p2Energy;
-    state.p2.skillCooldowns = [...snap.p2Cooldowns] as [number, number, number];
-    state.p2.action = 'idle';
-    state.p2.actionTime = 0;
-    state.p2.attackPhase = 'none';
-    state.p1Combo.isActive = false;
-    state.p2Combo.isActive = false;
+    loadTrainingSpotState(state, snap);
     setHud(extractHUDSnapshot(state));
   };
 
@@ -1468,10 +1469,19 @@ export function MatchArena({
     const updateCachedTextScale = () => {
       cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        lastTimeRef.current = performance.now();
+        simAccumRef.current = 0;
+      } else {
+        keysHeldRef.current.clear();
+      }
+    };
     window.addEventListener('resize', updateCachedTextScale, {passive: true});
     window.addEventListener('orientationchange', updateCachedTextScale, {
       passive: true,
     });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     let lastHudKey = '';
     let replayUiAccum = 0;
     let fpsElapsedMs = 0;
@@ -1503,7 +1513,7 @@ export function MatchArena({
 
     const tick = (now: number) => {
       const rawDeltaMs = Math.max(0, now - lastTimeRef.current);
-      const dt = Math.min(0.05, rawDeltaMs / 1000);
+      const dt = Math.min(0.033, rawDeltaMs / 1000);
       lastTimeRef.current = now;
 
       // Zero-overhead rolling FPS & frame-time monitor (updated every 250ms via DOM refs only)
@@ -2057,6 +2067,7 @@ export function MatchArena({
         `${c2Vis}:${c2.hits}:${c2.hitPulseId}:${c2.isActive ? 1 : 0}:${c2.totalDamage}:${c2.isNewRecord ? 1 : 0}:${c2.dynamicBonusTriggered ? 1 : 0}|` +
         `${q10(p1.assistCooldown)}:${q10(p2.assistCooldown)}|${state.koFinisherCam ? 1 : 0}|` +
         `${state.raid ? `${Math.ceil(state.raid.shield)}:${state.raid.phase}:${q10(state.raid.staggerTimer)}` : ''}|` +
+        `${state.weatherPreset}|${state.bossPhase2Awakened ? 1 : 0}|${state.bossPhase2Timer > 0 ? 1 : 0}|` +
         `${trackP1Input ? curPulse1 : 0}:${trackP2Input ? curPulse2 : 0}`;
 
       if (inputTriggered || hudKey !== lastHudKey) {
@@ -2082,6 +2093,7 @@ export function MatchArena({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', updateCachedTextScale);
       window.removeEventListener('orientationchange', updateCachedTextScale);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (!replayDataRef.current && gameRef.current) {
         const remaining = drainPendingStats(gameRef.current);
         if (remaining) {
@@ -2091,45 +2103,57 @@ export function MatchArena({
     };
   }, [mode]);
 
-  // Procedural dojo soundtrack & dynamic low-HP final-round tension
-  useEffect(() => {
-    const isMatchDecidingRound =
-      hud.p1.roundsWon + 1 >= hud.roundsToWin ||
-      hud.p2.roundsWon + 1 >= hud.roundsToWin;
-    const lowHpTension =
-      hud.phase === 'FIGHTING' &&
-      isMatchDecidingRound &&
-      (hud.p1.hp / hud.p1.maxHp < 0.25 || hud.p2.hp / hud.p2.maxHp < 0.25);
+  // Unified multi-track procedural BGM & dynamic low-HP final-round tension
+  const isMatchDecidingRound =
+    hud.p1.roundsWon + 1 >= hud.roundsToWin ||
+    hud.p2.roundsWon + 1 >= hud.roundsToWin;
+  const lowHpTension =
+    hud.phase === 'FIGHTING' &&
+    isMatchDecidingRound &&
+    (hud.p1.hp / hud.p1.maxHp < 0.25 || hud.p2.hp / hud.p2.maxHp < 0.25);
 
-    sound.updateMusicState({
-      playing: hud.phase !== 'MATCH_END',
-      paused: paused || (isReplayMode && (!replayPlaying || replayFinished)),
-      isBoss: hud.isBossMatch,
-      lowHpTension,
-    });
-  }, [
-    paused,
-    isReplayMode,
-    replayPlaying,
-    replayFinished,
-    hud.phase,
-    hud.isBossMatch,
-    hud.p1.hp,
-    hud.p1.maxHp,
-    hud.p1.roundsWon,
-    hud.p2.hp,
-    hud.p2.maxHp,
-    hud.p2.roundsWon,
-    hud.roundsToWin,
-  ]);
+  const isSoloPlayerMode = mode !== 'local_pvp' && mode !== 'ai_vs_ai';
+  const isFinalsMatch = Boolean(
+    tournamentMatchLabel?.toLowerCase().includes('final'),
+  );
+  let matchBgmTrack: BgmTrackId;
+  if (paused && (movelistOpen || keybindsOpen)) {
+    matchBgmTrack = 'prep';
+  } else if (hud.phase === 'MATCH_END') {
+    const won = isSoloPlayerMode
+      ? hud.winnerId === 'p1'
+      : hud.winnerId === 'p1' || hud.winnerId === 'p2';
+    matchBgmTrack = won ? 'victory' : 'defeat';
+  } else if (mode === 'training') {
+    matchBgmTrack = 'training';
+  } else if (
+    hud.isBossMatch ||
+    mode === 'eclipse_raid' ||
+    isFinalsMatch ||
+    (isSoloPlayerMode && hud.p2.style === 'void')
+  ) {
+    matchBgmTrack = 'boss';
+  } else {
+    matchBgmTrack = 'battle';
+  }
 
-  useEffect(() => {
-    return () => {
-      sound.stopMusic();
-    };
-  }, []);
+  const matchBgmDucked =
+    !(paused && (movelistOpen || keybindsOpen)) &&
+    (paused ||
+      (isReplayMode &&
+        !replayPlaying &&
+        !replayFinished &&
+        hud.phase !== 'MATCH_END'));
 
-  // Automatically open Arcade Champion screen after Slow-Motion KO finishes against Kage
+  useBgmSync({
+    track: matchBgmTrack,
+    ducked: matchBgmDucked,
+    lowHpTension:
+      (matchBgmTrack === 'battle' || matchBgmTrack === 'boss') && lowHpTension,
+    bossIntensified: hud.bossPhase2Awakened,
+  });
+
+  // Automatically open Arcade Champion screen after Slow-Motion KO finishes against Sovereign Kurai
   useEffect(() => {
     if (
       mode === 'arcade' &&
@@ -2163,7 +2187,11 @@ export function MatchArena({
     const bt = state.bountyTracker;
     const p1Stats = state.combatStats.p1;
     const isRaid = state.mode === 'eclipse_raid' && Boolean(state.raid);
-    const fighter: PlayableElementStyle = state.p1.style;
+    const fighter: PlayableElementStyle = PLAYABLE_STYLES.includes(
+      state.p1.style as PlayableElementStyle,
+    )
+      ? (state.p1.style as PlayableElementStyle)
+      : 'fire';
     onMatchBountyReport?.({
       fighter,
       won,
@@ -2188,7 +2216,8 @@ export function MatchArena({
       (opt) => opt.id === hud.training.dummyBehavior,
     )?.label ?? 'Stand Still';
 
-  const initialMovelistTab: MovelistTabId = p1Style;
+  const initialMovelistTab: MovelistTabId =
+    p1Style === 'void' ? 'universal' : p1Style;
 
   const showTouchControls =
     !isReplayMode &&
@@ -2234,11 +2263,21 @@ export function MatchArena({
         />
 
         {/* Arcade Announcer Brush-Stroke Callout & Disarm Banner (Upper Sky Zone - Non-Obstructing) */}
-        {((hud.announcer || hud.disarmBannerTimer > 0) &&
+        {((hud.announcer || hud.disarmBannerTimer > 0 || hud.bossPhase2Timer > 0) &&
           hud.phase === 'FIGHTING' &&
           !paused &&
           !hud.isSuperFreeze) && (
           <div className="pointer-events-none absolute inset-x-0 top-[13.5%] flex flex-col items-center gap-2 z-20 px-4">
+            {hud.bossPhase2Timer > 0 && (
+              <div className="animate-combo-pop px-5 py-1.5 sm:px-7 sm:py-2 rounded-lg bg-[#1d060f]/94 border border-rose-400/75 text-center shadow-[0_0_24px_rgba(225,29,72,0.45)]">
+                <div className="font-display text-announcer-title font-black tracking-[0.22em] uppercase text-rose-300 whitespace-nowrap">
+                  PHASE II • AWAKENED
+                </div>
+                <div className="mt-0.5 text-announcer-sub font-bold tracking-[0.16em] uppercase text-fuchsia-200/90">
+                  Blood Eclipse · {hud.p2.name} Unleashed
+                </div>
+              </div>
+            )}
             {hud.announcer && (() => {
               const ann = hud.announcer;
               const theme = ANNOUNCER_STYLES[ann.kind];
@@ -2346,6 +2385,13 @@ export function MatchArena({
         isReplayMode={isReplayMode}
         liveRefs={hudLiveRefs}
         p1MasteryXp={p1MasteryXp}
+        p1NameplateStyle={
+          (
+            p1CosmeticsMap as
+              | Partial<Record<ElementStyle, FighterCosmetics>>
+              | undefined
+          )?.[hud.p1.style]?.nameplateStyle
+        }
         onPause={() => setPaused((prev) => !prev)}
       />
 
@@ -2657,6 +2703,41 @@ export function MatchArena({
                         }`}
                       >
                         {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Stage Lighting & Weather */}
+              <div className="pt-2.5 border-t border-amber-100/12 space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65">
+                  Stage Lighting &amp; Weather
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {STAGE_WEATHER_LIST.map((wId) => {
+                    const spec = STAGE_WEATHER_SPECS[wId];
+                    const active = hud.weatherPreset === wId;
+                    return (
+                      <button
+                        key={wId}
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          gameRef.current.weatherPreset = wId;
+                          setHud(extractHUDSnapshot(gameRef.current));
+                        }}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/26 border-amber-300/75 text-amber-100'
+                            : 'bg-black/45 border-amber-100/15 text-amber-100/75 hover:text-amber-50 hover:border-amber-200/35'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{backgroundColor: spec.accent}}
+                        />
+                        <span>{spec.name}</span>
                       </button>
                     );
                   })}
@@ -3220,6 +3301,11 @@ export function MatchArena({
                   ? `Defeated by ${hud.p2.name} on Bout ${hud.roundNumber}`
                   : hud.bannerSubtext}
               </p>
+              {hud.victoryQuote && (
+                <p className="mt-2 px-3 py-1.5 rounded-lg bg-black/45 border border-amber-200/14 text-xs italic text-amber-200/90 leading-snug">
+                  “{hud.victoryQuote}”
+                </p>
+              )}
 
               {/* Score / Streak Summary */}
               {mode === 'survival' ? (
@@ -3471,6 +3557,11 @@ export function MatchArena({
                   <p className="mt-2 text-sm text-amber-100/80">
                     {hud.bannerSubtext}
                   </p>
+                  {hud.victoryQuote && (
+                    <p className="mt-2 px-3 py-1.5 rounded-lg bg-black/45 border border-amber-200/14 text-xs italic text-amber-200/90 leading-snug">
+                      “{hud.victoryQuote}”
+                    </p>
+                  )}
 
                   <div className="mt-5 py-3 px-4 bg-black/45 border border-amber-100/10 rounded-lg flex items-center justify-center gap-6">
                     <div className="text-center">
@@ -3607,106 +3698,31 @@ export function MatchArena({
           </div>
         )}
 
-      {/* Instant Post-Match Action Bar (Zero-delay bottom thumb/click strip on Victory Pose / Match End) */}
+      {/* Relocated Standalone Post-Match MAIN MENU Pill (Upper-Center Header, Replacing Pause Button) */}
       {!isReplayMode &&
         mode !== 'training' &&
         !paused &&
         hud.phase === 'MATCH_END' &&
         !(mode === 'arcade' && hud.isBossMatch && hud.winnerId === 'p1') && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="fixed sm:absolute bottom-2.5 sm:bottom-3.5 inset-x-0 z-[34] flex justify-center px-2.5 pointer-events-none"
-          >
-            <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-2 rounded-xl bg-[#0d090e]/95 border border-amber-300/35 shadow-2xl max-w-[96vw]">
-              {tournamentMatchLabel && onTournamentMatchComplete ? (
+          <div className="hud-top-safe pointer-events-none fixed sm:absolute inset-x-0 top-0 z-[35] pt-12 sm:pt-3.5 px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56">
+            <div className="max-w-[1160px] mx-auto grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:gap-5">
+              <div />
+              <div className="flex flex-col items-center -mt-0.5 pt-[42px] sm:pt-[54px]">
                 <button
                   type="button"
-                  onClick={() =>
-                    onTournamentMatchComplete(
-                      hud.winnerId === 'p2' ? 'p2' : 'p1',
-                      hud.p1.roundsWon,
-                      hud.p2.roundsWon,
-                      buildCurrentReplay(),
-                      replaySaved,
-                    )
-                  }
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    (onExitToTitle ?? onExitToSelect)();
+                  }}
+                  aria-label="Main Menu"
+                  className="pointer-events-auto min-h-[40px] px-4 py-1.5 rounded-full bg-[#120d16]/94 border border-amber-200/38 text-amber-50 hover:text-white hover:bg-[#1e1524] hover:border-amber-300/70 active:scale-95 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>Next Match</span>
+                  <Home className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Main Menu</span>
                 </button>
-              ) : mode === 'arcade' ? (
-                hud.winnerId === 'p1' ? (
-                  <button
-                    type="button"
-                    onClick={onArcadeStageWin}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Next Opponent</span>
-                  </button>
-                ) : continuesRemaining > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onArcadeUseContinue?.();
-                      handleRestartMatch();
-                    }}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retry Match</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onArcadeRestartRun}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retry Run</span>
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleRestartMatch}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>
-                    {mode === 'eclipse_raid'
-                      ? 'Retry Raid'
-                      : mode === 'survival'
-                        ? hud.winnerId === 'p1'
-                          ? 'Next Opponent'
-                          : 'Retry Match'
-                        : 'Instant Rematch'}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={onExitToSelect}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white/8 border border-amber-200/28 text-amber-100 hover:bg-white/15 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-amber-300" />
-                <span>
-                  {mode === 'arcade' || mode === 'survival'
-                    ? 'Change Loadout'
-                    : 'Change Fighter'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => (onExitToTitle ?? onExitToSelect)()}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-black/60 border border-amber-100/18 text-amber-100/80 hover:text-amber-50 hover:bg-white/10 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Home className="w-3.5 h-3.5 text-amber-200/80" />
-                <span>Main Menu</span>
-              </button>
+              </div>
+              <div />
             </div>
           </div>
         )}

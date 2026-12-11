@@ -26,7 +26,6 @@ import {
   DODGE_INVULN_DURATION,
   DODGE_SPEED,
   DYNAMIC_COMBO_ENERGY_BONUS_PCT,
-  ELEMENTAL_MASTER_STYLES,
   EMBER_COUNTER_DURATION,
   FIGHTER_SPECS,
   FLOOR_Y,
@@ -41,6 +40,7 @@ import {
   KickVariant,
   MARTIAL_PERK_LIST,
   MIST_ZONE_DURATION,
+  PLAYABLE_STYLES,
   ROUND_TIME_SECONDS,
   ROUNDS_TO_WIN,
   SKILL_COOLDOWN,
@@ -93,6 +93,7 @@ import {
   LanternProp,
   MartialPerkId,
   MatchMode,
+  MatchMutatorId,
   Particle,
   PendingStatDeltas,
   PlayableElementStyle,
@@ -104,12 +105,19 @@ import {
   ShockwaveKind,
   SkillSlot,
   StagePropsState,
+  StageWeatherPreset,
   SuperFreezeState,
   TelegraphedHazard,
   TrailStyleId,
   VoidStance,
   WeaponEnchantment,
 } from './types';
+import {
+  getDefaultWeatherForArena,
+  sanitizeMatchMutator,
+  sanitizeStageWeather,
+} from './mutators';
+import {getPreFightBanter, getVictoryQuote} from './rivalries';
 import {
   FIGHTER_COMBO_SKILLS,
   SKILL_SLOT_COOLDOWNS,
@@ -125,6 +133,269 @@ import {
   ELEMENTAL_STATUS_DURATIONS,
   ELEMENTAL_STYLE_EFFECTS,
 } from './elementalEffects';
+import {
+  VfxObjectPools,
+  acquireAfterimage,
+  acquireDroppedWeapon,
+  acquireFloatingText,
+  acquireHazard,
+  acquireMistZone,
+  acquireParticle,
+  acquireShockwave,
+  acquireTrailPoint,
+  clearPooledList,
+  createVfxObjectPools,
+  getFallbackVfxPools,
+  releaseAfterimage,
+  releaseDroppedWeapon,
+  releaseFloatingText,
+  releaseHazard,
+  releaseMistZone,
+  releaseParticle,
+  releaseShockwave,
+  releaseTrailPoint,
+} from './vfxPools';
+
+function getStatePools(state: GameState): VfxObjectPools {
+  if (!state.vfxPools) {
+    state.vfxPools = getFallbackVfxPools();
+  }
+  return state.vfxPools;
+}
+
+function pushParticle(
+  state: GameState,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  size: number,
+  color: string,
+  alpha: number,
+  life: number,
+  maxLife: number,
+  gravity: number,
+  kind: Particle['kind'],
+) {
+  const pools = getStatePools(state);
+  if (state.particles.length >= 110) {
+    const recycled = state.particles.shift();
+    if (recycled) releaseParticle(pools, recycled);
+  }
+  state.particles.push(
+    acquireParticle(pools, x, y, vx, vy, size, color, alpha, life, maxLife, gravity, kind),
+  );
+}
+
+function pushFreezeParticle(
+  state: GameState,
+  sf: SuperFreezeState,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  size: number,
+  color: string,
+  alpha: number,
+  life: number,
+  maxLife: number,
+  gravity: number,
+  kind: Particle['kind'],
+) {
+  const pools = getStatePools(state);
+  if (sf.particles.length >= 64) {
+    const recycled = sf.particles.shift();
+    if (recycled) releaseParticle(pools, recycled);
+  }
+  sf.particles.push(
+    acquireParticle(pools, x, y, vx, vy, size, color, alpha, life, maxLife, gravity, kind),
+  );
+}
+
+function pushAfterimage(
+  state: GameState,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  style: ElementStyle,
+  action: FighterAction,
+  actionTime: number,
+  comboStep: 1 | 2 | 3,
+  alpha: number,
+  attackVariant?: AttackVariant,
+  grappleDir?: GrappleDir,
+) {
+  const pools = getStatePools(state);
+  if (state.afterimages.length >= 16) {
+    const recycled = state.afterimages.shift();
+    if (recycled) releaseAfterimage(pools, recycled);
+  }
+  state.afterimages.push(
+    acquireAfterimage(
+      pools,
+      x,
+      y,
+      facing,
+      style,
+      action,
+      actionTime,
+      comboStep,
+      alpha,
+      attackVariant,
+      grappleDir,
+    ),
+  );
+}
+
+function pushShockwave(
+  state: GameState,
+  kind: ShockwaveKind,
+  ownerId: 'p1' | 'p2',
+  style: ElementStyle,
+  originX: number,
+  x: number,
+  y: number,
+  vx: number,
+  width: number,
+  height: number,
+  damage: number,
+  knockback: number,
+  stunDuration: number,
+  life: number,
+  maxLife: number,
+  hitsRemaining = 1,
+  projectileStyle?: ElementStyle,
+  boomerang?: boolean,
+  boomerangReturned?: boolean,
+  maxRange?: number,
+) {
+  const pools = getStatePools(state);
+  state.shockwaves.push(
+    acquireShockwave(
+      pools,
+      state.nextEntityId++,
+      kind,
+      ownerId,
+      style,
+      originX,
+      x,
+      y,
+      vx,
+      width,
+      height,
+      damage,
+      knockback,
+      stunDuration,
+      life,
+      maxLife,
+      false,
+      hitsRemaining,
+      0,
+      projectileStyle,
+      boomerang,
+      boomerangReturned,
+      maxRange,
+    ),
+  );
+}
+
+function pushMistZone(
+  state: GameState,
+  ownerId: 'p1' | 'p2',
+  x: number,
+  y: number,
+  radius: number,
+  life: number,
+  maxLife: number,
+  kind?: 'water_mist' | 'venom_blossom' | 'molten_patch',
+  style?: ElementStyle,
+  damagePerTick?: number,
+  tickTimer?: number,
+) {
+  const pools = getStatePools(state);
+  state.mistZones.push(
+    acquireMistZone(
+      pools,
+      state.nextEntityId++,
+      ownerId,
+      x,
+      y,
+      radius,
+      life,
+      maxLife,
+      kind,
+      style,
+      damagePerTick,
+      tickTimer,
+    ),
+  );
+}
+
+function pushHazard(
+  state: GameState,
+  kind: TelegraphedHazard['kind'],
+  owner: TelegraphedHazard['owner'],
+  x: number,
+  width: number,
+  telegraphDuration: number,
+  eruptDuration: number,
+  accent: string,
+) {
+  const pools = getStatePools(state);
+  state.hazards.push(
+    acquireHazard(
+      pools,
+      state.nextEntityId++,
+      kind,
+      owner,
+      x,
+      width,
+      0,
+      telegraphDuration,
+      eruptDuration,
+      false,
+      false,
+      false,
+      accent,
+    ),
+  );
+}
+
+function pushTrailPoint(
+  state: GameState,
+  trail: Fighter['weaponTrail'],
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  alpha: number,
+) {
+  const pools = getStatePools(state);
+  if (trail.length >= 16) {
+    const recycled = trail.shift();
+    if (recycled) releaseTrailPoint(pools, recycled);
+  }
+  trail.push(acquireTrailPoint(pools, x1, y1, x2, y2, alpha));
+}
+
+function compactFighterTrail(
+  pools: VfxObjectPools,
+  trail: Fighter['weaponTrail'],
+  fadeAmount: number,
+) {
+  if (trail.length === 0) return;
+  let write = 0;
+  for (let i = 0; i < trail.length; i++) {
+    const pt = trail[i];
+    pt.alpha -= fadeAmount;
+    if (pt.alpha > 0.02) {
+      trail[write++] = pt;
+    } else {
+      releaseTrailPoint(pools, pt);
+    }
+  }
+  trail.length = write;
+}
 
 function clearElementalStatuses(f: Fighter) {
   f.chillTimer = 0;
@@ -146,6 +417,144 @@ function clearElementalStatuses(f: Fighter) {
   f.venomTimer = 0;
   f.venomTickTimer = 0;
   f.statusFxTimer = 0;
+}
+
+function hasAnyActiveElementalStatus(f: Fighter): boolean {
+  return (
+    f.chillTimer > 0 ||
+    f.burnTimer > 0 ||
+    f.crackedGuardTimer > 0 ||
+    f.soakedTimer > 0 ||
+    f.tailwindTimer > 0 ||
+    f.galeLiftTimer > 0 ||
+    f.shockTimer > 0 ||
+    f.dazzleTimer > 0 ||
+    f.voidSiphonTimer > 0 ||
+    f.entangleTimer > 0 ||
+    f.bleedTimer > 0 ||
+    f.meltdownTimer > 0 ||
+    f.venomTimer > 0 ||
+    f.counterStanceTimer > 0 ||
+    f.glacialMirrorTimer > 0 ||
+    f.stoneArmorTimer > 0 ||
+    f.mistSlowTimer > 0 ||
+    f.voidPhaseTimer > 0
+  );
+}
+
+function resetTransientFighterState(f: Fighter, pools?: VfxObjectPools) {
+  f.vx = 0;
+  f.vy = 0;
+  f.grounded = f.y >= FLOOR_Y - 0.5;
+  if (f.grounded) f.y = FLOOR_Y;
+  f.action = 'idle';
+  f.actionTime = 0;
+  f.actionDuration = 0;
+  f.attackPhase = 'none';
+  f.hasHitCurrentAttack = false;
+  f.stunTimer = 0;
+  f.blockFlashTimer = 0;
+  f.hitFlashTimer = 0;
+  f.ironWillCooldown = 0;
+  f.ironWillFlashTimer = 0;
+  f.disarmTimer = 0;
+  f.disarmFlashTimer = 0;
+  f.clashPushTimer = 0;
+  f.clashPushVx = 0;
+  f.attackVariant = 'neutral';
+  f.airHeavyDiving = false;
+  f.comboStep = 1;
+  f.comboLinkTimer = 0;
+  f.comboQueued = false;
+  f.kickComboQueued = false;
+  f.lastMoveHitConnected = false;
+  f.dynamicCancelSmearTimer = 0;
+  f.wallJumpCooldown = 0;
+  f.grapplePhase = 'none';
+  f.grappleTechWindow = 0;
+  f.grappleSlammed = false;
+  f.knockdownPhase = 'none';
+  f.knockdownSlammed = false;
+  f.knockdownWakeupChoice = 'none';
+  f.dodgeCooldown = 0;
+  f.throwCooldown = 0;
+  f.invulnTimer = 0;
+  f.dodgeAfterimagesLeft = 0;
+  f.dodgeAfterimageTimer = 0;
+  f.surgeTriggeredSpawn = false;
+  f.skillCooldowns = [0, 0, 0];
+  f.assistCooldown = 0;
+  f.activeSkillSlot = null;
+  f.activeSkillStepIndex = 0;
+  f.activeSkillStepTime = 0;
+  f.activeSkillStepHit = false;
+  f.activeSkillCounterTriggered = false;
+  f.activeSkillUsingFallback = false;
+  f.activeSkillVisualAction = 'idle';
+  f.activeSkillVisualTime = 0;
+  f.counterStanceTimer = 0;
+  f.counterFlashTimer = 0;
+  f.stoneArmorTimer = 0;
+  f.stoneTremorCooldown = 0;
+  f.mistSlowTimer = 0;
+  f.voidPhaseTimer = 0;
+  f.voidPhaseBurstDone = false;
+  f.glacialMirrorTimer = 0;
+  f.glacialMirrorFlashTimer = 0;
+  f.voltDashDone = false;
+  f.solarFlareFlashTimer = 0;
+  f.secondWindFlashTimer = 0;
+  f.critEyeFlashTimer = 0;
+  clearElementalStatuses(f);
+  f.buffer = null;
+  if (pools) {
+    clearPooledList(f.weaponTrail, pools.trails, 128);
+    clearPooledList(f.offhandTrail, pools.trails, 128);
+    clearPooledList(f.kickTrail, pools.trails, 128);
+  } else {
+    f.weaponTrail.length = 0;
+    f.offhandTrail.length = 0;
+    f.kickTrail.length = 0;
+  }
+}
+
+function resetGlobalTransientMatchState(state: GameState) {
+  const pools = getStatePools(state);
+  state.hitStopTimer = 0;
+  state.shakeTimer = 0;
+  state.shakeIntensity = 0;
+  state.slowMoTimer = 0;
+  state.slowMoDuration = SLOW_MO_DURATION;
+  state.cameraZoom = 1;
+  state.cameraTargetZoom = 1;
+  state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.cameraFocusY = FLOOR_Y - 120;
+  state.windGustVx = 0;
+  state.windGustTimer = 0;
+  state.windGustCooldown = 6.5;
+  state.disarmBannerText = '';
+  state.disarmBannerTimer = 0;
+  if (state.superFreeze) {
+    clearPooledList(state.superFreeze.particles, pools.particles, 180);
+  }
+  state.superFreeze = null;
+  state.surgeClash = null;
+  state.koFinisherCam = null;
+  state.activeAssists.length = 0;
+  clearPooledList(state.hazards, pools.hazards, 24);
+  clearPooledList(state.shockwaves, pools.shockwaves, 32);
+  clearPooledList(state.droppedWeapons, pools.droppedWeapons, 16);
+  clearPooledList(state.mistZones, pools.mistZones, 20);
+  clearPooledList(state.particles, pools.particles, 180);
+  clearPooledList(state.afterimages, pools.afterimages, 32);
+  clearPooledList(state.floatingTexts, pools.floatingTexts, 40);
+  state.p1ComboHits = 0;
+  state.p1UnstoppableShownForCombo = false;
+  state.p2ComboHits = 0;
+  state.p2UnstoppableShownForCombo = false;
+  state.p1Combo = createEmptyComboTracker('p1');
+  state.p2Combo = createEmptyComboTracker('p2');
+  state.combo = createEmptyComboTracker('p1');
 }
 
 function applyElementalStyleEffect(
@@ -180,19 +589,7 @@ function applyElementalStyleEffect(
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'SOAKED!', spec.color, 0.86);
     }
-    state.particles.push({
-      x: defender.x,
-      y: defender.y - 4,
-      vx: 0,
-      vy: 0,
-      size: 28,
-      color: '#38bdf8',
-      alpha: 0.78,
-      life: 0.34,
-      maxLife: 0.34,
-      gravity: 0,
-      kind: 'ring',
-    });
+    pushParticle(state, defender.x, defender.y - 4, 0, 0, 28, '#38bdf8', 0.78, 0.34, 0.34, 0, 'ring');
     spawnSparks(state, impactX, impactY, '#7dd3fc', 5, 190, 'ember');
   } else if (style === 'wind') {
     const isFresh = attacker.tailwindTimer <= 0;
@@ -201,19 +598,7 @@ function applyElementalStyleEffect(
     if (isFresh) {
       spawnFloatingText(state, attacker.x, attacker.y - 196, 'TAILWIND!', spec.color, 0.84);
     }
-    state.particles.push({
-      x: attacker.x,
-      y: attacker.y - 10,
-      vx: 0,
-      vy: 0,
-      size: 26,
-      color: '#34d399',
-      alpha: 0.72,
-      life: 0.28,
-      maxLife: 0.28,
-      gravity: 0,
-      kind: 'ring',
-    });
+    pushParticle(state, attacker.x, attacker.y - 10, 0, 0, 26, '#34d399', 0.72, 0.28, 0.28, 0, 'ring');
   } else if (style === 'lightning') {
     const isFresh = defender.shockTimer <= 0;
     defender.shockTimer = ELEMENTAL_STATUS_DURATIONS.shocked;
@@ -240,19 +625,7 @@ function applyElementalStyleEffect(
       attacker.solarFlareFlashTimer = Math.max(attacker.solarFlareFlashTimer, 0.28);
       spawnFloatingText(state, defender.x, defender.y - 208, 'DAZZLED!', spec.color, 0.86);
       spawnFloatingText(state, attacker.x, attacker.y - 188, `+${heal} HP`, '#fde047', 0.82);
-      state.particles.push({
-        x: impactX,
-        y: impactY,
-        vx: 0,
-        vy: 0,
-        size: 36,
-        color: '#fef08a',
-        alpha: 0.9,
-        life: 0.28,
-        maxLife: 0.28,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, impactX, impactY, 0, 0, 36, '#fef08a', 0.9, 0.28, 0.28, 0, 'ring');
     }
     spawnSparks(state, impactX, impactY, '#fef08a', 5, 180, 'ember');
   } else if (style === 'void') {
@@ -294,19 +667,7 @@ function applyElementalStyleEffect(
       existingPatch.life = 2.2;
       existingPatch.maxLife = 2.2;
     } else {
-      state.mistZones.push({
-        id: state.nextEntityId++,
-        ownerId: attacker.id,
-        x: defender.x,
-        y: FLOOR_Y,
-        radius: 56,
-        life: 2.2,
-        maxLife: 2.2,
-        kind: 'molten_patch',
-        style: 'magma',
-        damagePerTick: 2,
-        tickTimer: 0.45,
-      });
+      pushMistZone(state, attacker.id, defender.x, FLOOR_Y, 56, 2.2, 2.2, 'molten_patch', 'magma', 2, 0.45);
     }
     spawnSparks(state, impactX, impactY, '#fb923c', 6, 220, 'ember');
   } else if (style === 'venom') {
@@ -499,19 +860,21 @@ function sliceNearbyBamboo(
       // Capped leaf bursts for 60 FPS mobile safety
       if (state.particles.length < 95) {
         for (let i = 0; i < 4; i++) {
-          state.particles.push({
-            x: stalk.x + (Math.random() - 0.5) * 16,
-            y: stalk.cutY + (Math.random() - 0.5) * 20,
-            vx: dir * (70 + Math.random() * 160),
-            vy: -90 - Math.random() * 120,
-            size: 3.5 + Math.random() * 2.5,
-            color: i % 2 === 0 ? '#4ade80' : '#bbf7d0',
-            alpha: 0.9,
-            life: 0.45 + Math.random() * 0.25,
-            maxLife: 0.7,
-            gravity: 260,
-            kind: 'wind',
-          });
+          const life = 0.45 + Math.random() * 0.25;
+          pushParticle(
+            state,
+            stalk.x + (Math.random() - 0.5) * 16,
+            stalk.cutY + (Math.random() - 0.5) * 20,
+            dir * (70 + Math.random() * 160),
+            -90 - Math.random() * 120,
+            3.5 + Math.random() * 2.5,
+            i % 2 === 0 ? '#4ade80' : '#bbf7d0',
+            0.9,
+            life,
+            0.7,
+            260,
+            'wind',
+          );
         }
       }
     }
@@ -569,6 +932,9 @@ function updateStageProps(state: GameState, dt: number) {
 }
 
 function startSurgeClash(state: GameState) {
+  if (state.superFreeze) {
+    clearPooledList(state.superFreeze.particles, getStatePools(state).particles, 180);
+  }
   state.superFreeze = null;
   state.p1.energy = 0;
   state.p2.energy = 0;
@@ -632,69 +998,63 @@ function getAiClashInterval(level: AIDifficultyLevel): number {
 
 export function resetTrainingPositions(state: GameState, fillSurge = false) {
   if (state.mode !== 'training') return;
+  const pools = getStatePools(state);
   const resetFighter = (f: Fighter, x: number, facing: 1 | -1) => {
     f.x = x;
     f.y = FLOOR_Y;
-    f.vx = 0;
-    f.vy = 0;
     f.facing = facing;
-    f.grounded = true;
     f.hp = f.maxHp;
     f.displayHp = f.maxHp;
-    f.action = 'idle';
-    f.actionTime = 0;
-    f.actionDuration = 0;
-    f.attackPhase = 'none';
-    f.stunTimer = 0;
-    f.invulnTimer = 0;
-    f.comboStep = 1;
-    f.comboLinkTimer = 0;
-    f.comboQueued = false;
-    f.kickComboQueued = false;
-    f.knockdownPhase = 'none';
-    f.grapplePhase = 'none';
-    f.disarmTimer = 0;
-    f.skillCooldowns = [0, 0, 0];
-    f.assistCooldown = 0;
-    f.activeSkillSlot = null;
-    f.activeSkillStepIndex = 0;
-    f.activeSkillStepTime = 0;
-    f.activeSkillStepHit = false;
-    f.activeSkillCounterTriggered = false;
-    f.activeSkillUsingFallback = false;
-    f.counterStanceTimer = 0;
-    f.glacialMirrorTimer = 0;
-    f.stoneArmorTimer = 0;
-    f.throwCooldown = 0;
-    f.dodgeCooldown = 0;
-    clearElementalStatuses(f);
-    f.buffer = null;
-    f.weaponTrail = [];
-    f.offhandTrail = [];
-    f.kickTrail = [];
+    resetTransientFighterState(f, pools);
     if (fillSurge || state.training.infiniteEnergy) {
       f.energy = f.maxEnergy;
     }
   };
   resetFighter(state.p1, 500, 1);
   resetFighter(state.p2, 655, -1);
-  state.superFreeze = null;
-  state.surgeClash = null;
-  state.koFinisherCam = null;
-  state.activeAssists = [];
-  state.hazards = [];
-  state.shockwaves = [];
-  state.droppedWeapons = [];
-  state.mistZones = [];
-  state.particles = [];
-  state.afterimages = [];
-  state.floatingTexts = [];
-  state.p1ComboHits = 0;
-  state.p2ComboHits = 0;
-  state.p1Combo = createEmptyComboTracker('p1');
-  state.p2Combo = createEmptyComboTracker('p2');
-  state.combo = createEmptyComboTracker('p1');
+  resetGlobalTransientMatchState(state);
+  state.lastP1HitEvent = null;
   state.stageProps = createStageProps(state.arena);
+}
+
+export function loadTrainingSpotState(
+  state: GameState,
+  snap: {
+    p1X: number;
+    p1Y: number;
+    p1Facing: 1 | -1;
+    p1Hp: number;
+    p1Energy: number;
+    p1Cooldowns: [number, number, number];
+    p2X: number;
+    p2Y: number;
+    p2Facing: 1 | -1;
+    p2Hp: number;
+    p2Energy: number;
+    p2Cooldowns: [number, number, number];
+  },
+) {
+  const pools = getStatePools(state);
+  state.p1.x = snap.p1X;
+  state.p1.y = snap.p1Y;
+  state.p1.facing = snap.p1Facing;
+  resetTransientFighterState(state.p1, pools);
+  state.p1.hp = snap.p1Hp;
+  state.p1.displayHp = snap.p1Hp;
+  state.p1.energy = snap.p1Energy;
+  state.p1.skillCooldowns = [...snap.p1Cooldowns] as [number, number, number];
+
+  state.p2.x = snap.p2X;
+  state.p2.y = snap.p2Y;
+  state.p2.facing = snap.p2Facing;
+  resetTransientFighterState(state.p2, pools);
+  state.p2.hp = snap.p2Hp;
+  state.p2.displayHp = snap.p2Hp;
+  state.p2.energy = snap.p2Energy;
+  state.p2.skillCooldowns = [...snap.p2Cooldowns] as [number, number, number];
+
+  resetGlobalTransientMatchState(state);
+  state.lastP1HitEvent = null;
 }
 
 const COMBO_HOLD_DURATION = 0.85;
@@ -1057,7 +1417,7 @@ export function isCinematicMoment(state: GameState): boolean {
 }
 
 const INTRO_ENTRANCE_DURATION = 1.8;
-const ROUND1_POST_INTRO_DURATION = 0.92;
+const ROUND1_POST_INTRO_DURATION = 1.15;
 
 function resetFighterToIntroAnchor(f: Fighter) {
   f.x = f.id === 'p1' ? 360 : 920;
@@ -1111,175 +1471,187 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   const bx = f.x;
   const dir = f.facing;
   if (f.style === 'fire' && p < 0.78) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 72,
-      y: FLOOR_Y - 8 - Math.random() * 90,
-      vx: (Math.random() - 0.5) * 34,
-      vy: -85 - Math.random() * 80,
-      size: 2.2 + Math.random() * 2.4,
-      color: Math.random() < 0.45 ? '#fde047' : '#ff6a1f',
-      alpha: 0.92,
-      life: 0.5 + Math.random() * 0.35,
-      maxLife: 0.85,
-      gravity: -40,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 72,
+      FLOOR_Y - 8 - Math.random() * 90,
+      (Math.random() - 0.5) * 34,
+      -85 - Math.random() * 80,
+      2.2 + Math.random() * 2.4,
+      Math.random() < 0.45 ? '#fde047' : '#ff6a1f',
+      0.92,
+      0.5 + Math.random() * 0.35,
+      0.85,
+      -40,
+      'ember',
+    );
   } else if (f.style === 'earth' && p >= 0.27 && p < 0.62) {
     const side = Math.random() < 0.5 ? -1 : 1;
-    state.particles.push({
-      x: bx + side * (16 + Math.random() * 44),
-      y: FLOOR_Y - 4,
-      vx: side * (45 + Math.random() * 75),
-      vy: -32 - Math.random() * 45,
-      size: 2.5 + Math.random() * 2.6,
-      color: Math.random() < 0.5 ? '#d97706' : '#d6c09c',
-      alpha: 0.8,
-      life: 0.42 + Math.random() * 0.26,
-      maxLife: 0.68,
-      gravity: 170,
-      kind: 'rock',
-    });
+    pushParticle(
+      state,
+      bx + side * (16 + Math.random() * 44),
+      FLOOR_Y - 4,
+      side * (45 + Math.random() * 75),
+      -32 - Math.random() * 45,
+      2.5 + Math.random() * 2.6,
+      Math.random() < 0.5 ? '#d97706' : '#d6c09c',
+      0.8,
+      0.42 + Math.random() * 0.26,
+      0.68,
+      170,
+      'rock',
+    );
   } else if (f.style === 'water' && p < 0.74) {
     const ang = p * Math.PI * 6 + Math.random() * 1.2;
-    state.particles.push({
-      x: bx + Math.cos(ang) * 44,
-      y: FLOOR_Y - 14 - Math.random() * 130,
-      vx: -Math.sin(ang) * 58,
-      vy: -55 - Math.random() * 45,
-      size: 2.4 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#22d3ee' : '#cffafe',
-      alpha: 0.88,
-      life: 0.52 + Math.random() * 0.28,
-      maxLife: 0.8,
-      gravity: 55,
-      kind: 'droplet',
-    });
+    pushParticle(
+      state,
+      bx + Math.cos(ang) * 44,
+      FLOOR_Y - 14 - Math.random() * 130,
+      -Math.sin(ang) * 58,
+      -55 - Math.random() * 45,
+      2.4 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#22d3ee' : '#cffafe',
+      0.88,
+      0.52 + Math.random() * 0.28,
+      0.8,
+      55,
+      'droplet',
+    );
   } else if (f.style === 'wind' && p < 0.68) {
-    state.particles.push({
-      x: bx - dir * (65 + Math.random() * 35),
-      y: FLOOR_Y - 22 - Math.random() * 135,
-      vx: dir * (190 + Math.random() * 130),
-      vy: (Math.random() - 0.5) * 42,
-      size: 3.4 + Math.random() * 2.4,
-      color: Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
-      alpha: 0.88,
-      life: 0.42 + Math.random() * 0.24,
-      maxLife: 0.66,
-      gravity: -18,
-      kind: 'wind',
-    });
+    pushParticle(
+      state,
+      bx - dir * (65 + Math.random() * 35),
+      FLOOR_Y - 22 - Math.random() * 135,
+      dir * (190 + Math.random() * 130),
+      (Math.random() - 0.5) * 42,
+      3.4 + Math.random() * 2.4,
+      Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      0.88,
+      0.42 + Math.random() * 0.24,
+      0.66,
+      -18,
+      'wind',
+    );
   } else if (f.style === 'lightning' && (p < 0.36 || (p >= 0.64 && p < 0.86))) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 66,
-      y: p < 0.36 ? FLOOR_Y - Math.random() * 240 : FLOOR_Y - 10 - Math.random() * 42,
-      vx: (Math.random() - 0.5) * 140,
-      vy: -40 - Math.random() * 90,
-      size: 2 + Math.random() * 2.1,
-      color: Math.random() < 0.5 ? '#e9d5ff' : '#a855f7',
-      alpha: 0.95,
-      life: 0.24 + Math.random() * 0.2,
-      maxLife: 0.44,
-      gravity: 110,
-      kind: 'spark',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 66,
+      p < 0.36 ? FLOOR_Y - Math.random() * 240 : FLOOR_Y - 10 - Math.random() * 42,
+      (Math.random() - 0.5) * 140,
+      -40 - Math.random() * 90,
+      2 + Math.random() * 2.1,
+      Math.random() < 0.5 ? '#e9d5ff' : '#a855f7',
+      0.95,
+      0.24 + Math.random() * 0.2,
+      0.44,
+      110,
+      'spark',
+    );
   } else if (f.style === 'ice' && p < 0.72) {
-    state.particles.push({
-      x: bx - dir * (12 + Math.random() * 95),
-      y: FLOOR_Y - 4 - Math.random() * 28,
-      vx: -dir * (20 + Math.random() * 35),
-      vy: -18 - Math.random() * 30,
-      size: 2.3 + Math.random() * 2.1,
-      color: Math.random() < 0.5 ? '#e0f2fe' : '#38bdf8',
-      alpha: 0.9,
-      life: 0.5 + Math.random() * 0.28,
-      maxLife: 0.78,
-      gravity: -8,
-      kind: 'droplet',
-    });
+    pushParticle(
+      state,
+      bx - dir * (12 + Math.random() * 95),
+      FLOOR_Y - 4 - Math.random() * 28,
+      -dir * (20 + Math.random() * 35),
+      -18 - Math.random() * 30,
+      2.3 + Math.random() * 2.1,
+      Math.random() < 0.5 ? '#e0f2fe' : '#38bdf8',
+      0.9,
+      0.5 + Math.random() * 0.28,
+      0.78,
+      -8,
+      'droplet',
+    );
   } else if (f.style === 'light' && p < 0.84) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 92,
-      y: FLOOR_Y - 24 - Math.random() * 220,
-      vx: (Math.random() - 0.5) * 18,
-      vy: 28 + Math.random() * 35,
-      size: 2.1 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#fef9c3' : '#facc15',
-      alpha: 0.82,
-      life: 0.6 + Math.random() * 0.32,
-      maxLife: 0.92,
-      gravity: -12,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 92,
+      FLOOR_Y - 24 - Math.random() * 220,
+      (Math.random() - 0.5) * 18,
+      28 + Math.random() * 35,
+      2.1 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#fef9c3' : '#facc15',
+      0.82,
+      0.6 + Math.random() * 0.32,
+      0.92,
+      -12,
+      'ember',
+    );
   } else if (f.style === 'void' && p < 0.72) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 86,
-      y: FLOOR_Y - 230 + (Math.random() - 0.5) * 38 + p * 120,
-      vx: (Math.random() - 0.5) * 42,
-      vy: -24 + Math.random() * 58,
-      size: 2.4 + Math.random() * 2.4,
-      color: Math.random() < 0.5 ? '#e879f9' : '#9333ea',
-      alpha: 0.88,
-      life: 0.48 + Math.random() * 0.28,
-      maxLife: 0.76,
-      gravity: -10,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 86,
+      FLOOR_Y - 230 + (Math.random() - 0.5) * 38 + p * 120,
+      (Math.random() - 0.5) * 42,
+      -24 + Math.random() * 58,
+      2.4 + Math.random() * 2.4,
+      Math.random() < 0.5 ? '#e879f9' : '#9333ea',
+      0.88,
+      0.48 + Math.random() * 0.28,
+      0.76,
+      -10,
+      'ember',
+    );
   } else if (f.style === 'wood' && p < 0.76) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 88,
-      y: FLOOR_Y - 12 - Math.random() * 140,
-      vx: (Math.random() - 0.5) * 44,
-      vy: -42 - Math.random() * 38,
-      size: 2.6 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#22c55e' : '#bef264',
-      alpha: 0.9,
-      life: 0.54 + Math.random() * 0.28,
-      maxLife: 0.82,
-      gravity: 16,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 88,
+      FLOOR_Y - 12 - Math.random() * 140,
+      (Math.random() - 0.5) * 44,
+      -42 - Math.random() * 38,
+      2.6 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      0.9,
+      0.54 + Math.random() * 0.28,
+      0.82,
+      16,
+      'ember',
+    );
   } else if (f.style === 'metal' && p < 0.74) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 76,
-      y: FLOOR_Y - 30 - Math.random() * 120,
-      vx: (Math.random() - 0.5) * 110,
-      vy: -60 - Math.random() * 75,
-      size: 2 + Math.random() * 2,
-      color: Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
-      alpha: 0.94,
-      life: 0.28 + Math.random() * 0.2,
-      maxLife: 0.48,
-      gravity: 180,
-      kind: 'spark',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 76,
+      FLOOR_Y - 30 - Math.random() * 120,
+      (Math.random() - 0.5) * 110,
+      -60 - Math.random() * 75,
+      2 + Math.random() * 2,
+      Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      0.94,
+      0.28 + Math.random() * 0.2,
+      0.48,
+      180,
+      'spark',
+    );
   } else if (f.style === 'magma' && p < 0.78) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 86,
-      y: FLOOR_Y - 6 - Math.random() * 90,
-      vx: (Math.random() - 0.5) * 52,
-      vy: -78 - Math.random() * 70,
-      size: 2.6 + Math.random() * 2.6,
-      color: Math.random() < 0.5 ? '#ef4444' : '#fb923c',
-      alpha: 0.92,
-      life: 0.48 + Math.random() * 0.3,
-      maxLife: 0.78,
-      gravity: -22,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 86,
+      FLOOR_Y - 6 - Math.random() * 90,
+      (Math.random() - 0.5) * 52,
+      -78 - Math.random() * 70,
+      2.6 + Math.random() * 2.6,
+      Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      0.92,
+      0.48 + Math.random() * 0.3,
+      0.78,
+      -22,
+      'ember',
+    );
   } else if (f.style === 'venom' && p < 0.76) {
-    state.particles.push({
-      x: bx + (Math.random() - 0.5) * 82,
-      y: FLOOR_Y - 18 - Math.random() * 135,
-      vx: (Math.random() - 0.5) * 38,
-      vy: -34 - Math.random() * 44,
-      size: 2.4 + Math.random() * 2.1,
-      color: Math.random() < 0.5 ? '#a855f7' : '#bef264',
-      alpha: 0.9,
-      life: 0.52 + Math.random() * 0.28,
-      maxLife: 0.8,
-      gravity: -14,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      bx + (Math.random() - 0.5) * 82,
+      FLOOR_Y - 18 - Math.random() * 135,
+      (Math.random() - 0.5) * 38,
+      -34 - Math.random() * 44,
+      2.4 + Math.random() * 2.1,
+      Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      0.9,
+      0.52 + Math.random() * 0.28,
+      0.8,
+      -14,
+      'ember',
+    );
   }
 }
 
@@ -1293,202 +1665,215 @@ function spawnVictoryParticles(
 
   if (winner.style === 'fire') {
     state.victoryParticleTimer = 0.09;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 68,
-      y: FLOOR_Y - 12 - Math.random() * 110,
-      vx: (Math.random() - 0.5) * 28,
-      vy: -75 - Math.random() * 65,
-      size: 2.4 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#ff6a1f' : '#fde047',
-      alpha: 0.9,
-      life: 0.75 + Math.random() * 0.4,
-      maxLife: 1.15,
-      gravity: -35,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 68,
+      FLOOR_Y - 12 - Math.random() * 110,
+      (Math.random() - 0.5) * 28,
+      -75 - Math.random() * 65,
+      2.4 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#ff6a1f' : '#fde047',
+      0.9,
+      0.75 + Math.random() * 0.4,
+      1.15,
+      -35,
+      'ember',
+    );
   } else if (winner.style === 'earth') {
     state.victoryParticleTimer = 0.14;
     const plantX = winner.x + winner.facing * 52;
     if (winner.actionTime >= 0.34 && winner.actionTime < 0.52) {
-      state.particles.push({
-        x: plantX,
-        y: FLOOR_Y - 4,
-        vx: 0,
-        vy: 0,
-        size: 16,
-        color: '#fbbf24',
-        alpha: 0.85,
-        life: 0.32,
-        maxLife: 0.32,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(
+        state,
+        plantX,
+        FLOOR_Y - 4,
+        0,
+        0,
+        16,
+        '#fbbf24',
+        0.85,
+        0.32,
+        0.32,
+        0,
+        'ring',
+      );
     }
     const dir = Math.random() < 0.5 ? -1 : 1;
-    state.particles.push({
-      x: plantX + dir * (6 + Math.random() * 14),
-      y: FLOOR_Y - 4,
-      vx: dir * (38 + Math.random() * 55),
-      vy: -22 - Math.random() * 28,
-      size: 2.5 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#f59e0b' : '#fde68a',
-      alpha: 0.82,
-      life: 0.55 + Math.random() * 0.25,
-      maxLife: 0.8,
-      gravity: 90,
-      kind: 'rock',
-    });
+    pushParticle(
+      state,
+      plantX + dir * (6 + Math.random() * 14),
+      FLOOR_Y - 4,
+      dir * (38 + Math.random() * 55),
+      -22 - Math.random() * 28,
+      2.5 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#f59e0b' : '#fde68a',
+      0.82,
+      0.55 + Math.random() * 0.25,
+      0.8,
+      90,
+      'rock',
+    );
   } else if (winner.style === 'water') {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 74,
-      y: FLOOR_Y - 18 - Math.random() * 135,
-      vx: (Math.random() - 0.5) * 24,
-      vy: -26 - Math.random() * 34,
-      size: 2.6 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#06b6d4' : '#a5f3fc',
-      alpha: 0.88,
-      life: 0.75 + Math.random() * 0.35,
-      maxLife: 1.1,
-      gravity: 32,
-      kind: 'droplet',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 74,
+      FLOOR_Y - 18 - Math.random() * 135,
+      (Math.random() - 0.5) * 24,
+      -26 - Math.random() * 34,
+      2.6 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#06b6d4' : '#a5f3fc',
+      0.88,
+      0.75 + Math.random() * 0.35,
+      1.1,
+      32,
+      'droplet',
+    );
   } else if (winner.style === 'wind') {
     state.victoryParticleTimer = 0.08;
     const ang = state.elapsed * 4.2 + Math.random() * 1.4;
-    state.particles.push({
-      x: winner.x + Math.cos(ang) * 42,
-      y: FLOOR_Y - 30 - Math.random() * 88,
-      vx: -Math.sin(ang) * 95,
-      vy: -28 - Math.random() * 30,
-      size: 3.6 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
-      alpha: 0.85,
-      life: 0.65 + Math.random() * 0.3,
-      maxLife: 0.95,
-      gravity: -15,
-      kind: 'wind',
-    });
+    pushParticle(
+      state,
+      winner.x + Math.cos(ang) * 42,
+      FLOOR_Y - 30 - Math.random() * 88,
+      -Math.sin(ang) * 95,
+      -28 - Math.random() * 30,
+      3.6 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      0.85,
+      0.65 + Math.random() * 0.3,
+      0.95,
+      -15,
+      'wind',
+    );
   } else if (winner.style === 'lightning') {
     state.victoryParticleTimer = 0.08;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 86,
-      y: FLOOR_Y - 115 + (Math.random() - 0.5) * 52,
-      vx: (Math.random() - 0.5) * 90,
-      vy: (Math.random() - 0.5) * 90,
-      size: 2.2 + Math.random() * 1.8,
-      color: Math.random() < 0.5 ? '#a855f7' : '#e9d5ff',
-      alpha: 0.95,
-      life: 0.24 + Math.random() * 0.16,
-      maxLife: 0.4,
-      gravity: 0,
-      kind: 'spark',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 86,
+      FLOOR_Y - 115 + (Math.random() - 0.5) * 52,
+      (Math.random() - 0.5) * 90,
+      (Math.random() - 0.5) * 90,
+      2.2 + Math.random() * 1.8,
+      Math.random() < 0.5 ? '#a855f7' : '#e9d5ff',
+      0.95,
+      0.24 + Math.random() * 0.16,
+      0.4,
+      0,
+      'spark',
+    );
   } else if (winner.style === 'ice') {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 88,
-      y: FLOOR_Y - 175 - Math.random() * 35,
-      vx: (Math.random() - 0.5) * 26,
-      vy: 38 + Math.random() * 38,
-      size: 2.4 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#7dd3fc' : '#e0f2fe',
-      alpha: 0.9,
-      life: 0.95 + Math.random() * 0.4,
-      maxLife: 1.35,
-      gravity: 14,
-      kind: 'droplet',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 88,
+      FLOOR_Y - 175 - Math.random() * 35,
+      (Math.random() - 0.5) * 26,
+      38 + Math.random() * 38,
+      2.4 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#7dd3fc' : '#e0f2fe',
+      0.9,
+      0.95 + Math.random() * 0.4,
+      1.35,
+      14,
+      'droplet',
+    );
   } else if (winner.style === 'light') {
     state.victoryParticleTimer = 0.095;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 66,
-      y: FLOOR_Y - 24 - Math.random() * 125,
-      vx: (Math.random() - 0.5) * 18,
-      vy: -42 - Math.random() * 38,
-      size: 2.4 + Math.random() * 2,
-      color: Math.random() < 0.5 ? '#facc15' : '#fef08a',
-      alpha: 0.9,
-      life: 0.8 + Math.random() * 0.35,
-      maxLife: 1.15,
-      gravity: -20,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 66,
+      FLOOR_Y - 24 - Math.random() * 125,
+      (Math.random() - 0.5) * 18,
+      -42 - Math.random() * 38,
+      2.4 + Math.random() * 2,
+      Math.random() < 0.5 ? '#facc15' : '#fef08a',
+      0.9,
+      0.8 + Math.random() * 0.35,
+      1.15,
+      -20,
+      'ember',
+    );
   } else if (winner.style === 'wood') {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 80,
-      y: FLOOR_Y - 18 - Math.random() * 135,
-      vx: (Math.random() - 0.5) * 32,
-      vy: -36 - Math.random() * 36,
-      size: 2.6 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#22c55e' : '#bef264',
-      alpha: 0.9,
-      life: 0.75 + Math.random() * 0.35,
-      maxLife: 1.1,
-      gravity: 14,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 80,
+      FLOOR_Y - 18 - Math.random() * 135,
+      (Math.random() - 0.5) * 32,
+      -36 - Math.random() * 36,
+      2.6 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      0.9,
+      0.75 + Math.random() * 0.35,
+      1.1,
+      14,
+      'ember',
+    );
   } else if (winner.style === 'metal') {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 76,
-      y: FLOOR_Y - 40 - Math.random() * 110,
-      vx: (Math.random() - 0.5) * 78,
-      vy: -55 - Math.random() * 55,
-      size: 2.1 + Math.random() * 1.8,
-      color: Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
-      alpha: 0.94,
-      life: 0.34 + Math.random() * 0.2,
-      maxLife: 0.54,
-      gravity: 120,
-      kind: 'spark',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 76,
+      FLOOR_Y - 40 - Math.random() * 110,
+      (Math.random() - 0.5) * 78,
+      -55 - Math.random() * 55,
+      2.1 + Math.random() * 1.8,
+      Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      0.94,
+      0.34 + Math.random() * 0.2,
+      0.54,
+      120,
+      'spark',
+    );
   } else if (winner.style === 'magma') {
     state.victoryParticleTimer = 0.09;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 76,
-      y: FLOOR_Y - 12 - Math.random() * 110,
-      vx: (Math.random() - 0.5) * 36,
-      vy: -72 - Math.random() * 60,
-      size: 2.6 + Math.random() * 2.4,
-      color: Math.random() < 0.5 ? '#ef4444' : '#fb923c',
-      alpha: 0.92,
-      life: 0.7 + Math.random() * 0.35,
-      maxLife: 1.05,
-      gravity: -26,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 76,
+      FLOOR_Y - 12 - Math.random() * 110,
+      (Math.random() - 0.5) * 36,
+      -72 - Math.random() * 60,
+      2.6 + Math.random() * 2.4,
+      Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      0.92,
+      0.7 + Math.random() * 0.35,
+      1.05,
+      -26,
+      'ember',
+    );
   } else if (winner.style === 'venom') {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 76,
-      y: FLOOR_Y - 18 - Math.random() * 130,
-      vx: (Math.random() - 0.5) * 30,
-      vy: -40 - Math.random() * 38,
-      size: 2.5 + Math.random() * 2.1,
-      color: Math.random() < 0.5 ? '#a855f7' : '#bef264',
-      alpha: 0.9,
-      life: 0.72 + Math.random() * 0.32,
-      maxLife: 1.04,
-      gravity: -16,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 76,
+      FLOOR_Y - 18 - Math.random() * 130,
+      (Math.random() - 0.5) * 30,
+      -40 - Math.random() * 38,
+      2.5 + Math.random() * 2.1,
+      Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      0.9,
+      0.72 + Math.random() * 0.32,
+      1.04,
+      -16,
+      'ember',
+    );
   } else {
     state.victoryParticleTimer = 0.085;
-    state.particles.push({
-      x: winner.x + (Math.random() - 0.5) * 84,
-      y: FLOOR_Y - 16 - Math.random() * 140,
-      vx: (Math.random() - 0.5) * 32,
-      vy: -56 - Math.random() * 52,
-      size: 2.8 + Math.random() * 2.4,
-      color: Math.random() < 0.5 ? '#c026d3' : '#e879f9',
-      alpha: 0.88,
-      life: 0.72 + Math.random() * 0.36,
-      maxLife: 1.08,
-      gravity: -24,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      winner.x + (Math.random() - 0.5) * 84,
+      FLOOR_Y - 16 - Math.random() * 140,
+      (Math.random() - 0.5) * 32,
+      -56 - Math.random() * 52,
+      2.8 + Math.random() * 2.4,
+      Math.random() < 0.5 ? '#c026d3' : '#e879f9',
+      0.88,
+      0.72 + Math.random() * 0.36,
+      1.08,
+      -24,
+      'ember',
+    );
   }
 }
 
@@ -1683,6 +2068,8 @@ export function createMatchState(
     ai2DifficultyLevel?: AIDifficultyLevel;
     roundsToWin?: number;
     arena?: ArenaStageId;
+    mutator?: MatchMutatorId;
+    weatherPreset?: StageWeatherPreset;
     p1Perks?: [MartialPerkId, MartialPerkId];
     p2Perks?: [MartialPerkId, MartialPerkId];
     isBoss?: boolean;
@@ -1695,6 +2082,7 @@ export function createMatchState(
     stageHazardsEnabled?: boolean;
     raidBossId?: RaidBossId;
     raidDifficulty?: RaidDifficulty;
+    vfxPools?: VfxObjectPools;
   },
 ): GameState {
   const isTraining = mode === 'training';
@@ -1776,6 +2164,13 @@ export function createMatchState(
   const arena: ArenaStageId = isRaid
     ? (options?.arena ?? raidSpec!.arena)
     : (options?.arena ?? (isBossMatch ? 'void_eclipse' : 'sunset'));
+  const mutator: MatchMutatorId =
+    mode === 'versus' || mode === 'local_pvp' || mode === 'ai_vs_ai'
+      ? sanitizeMatchMutator(options?.mutator)
+      : 'standard';
+  const weatherPreset: StageWeatherPreset = isBossMatch
+    ? sanitizeStageWeather(options?.weatherPreset, 'eclipse')
+    : sanitizeStageWeather(options?.weatherPreset, getDefaultWeatherForArena(arena));
   const stageHazardsEnabled = isTraining
     ? Boolean(options?.stageHazardsEnabled ?? false)
     : Boolean(options?.stageHazardsEnabled ?? true);
@@ -1794,8 +2189,15 @@ export function createMatchState(
     p2Perks,
     false,
     isBossMatch,
-    options?.p2CosmeticsMap?.[activeP2Style],
+    (
+      options?.p2CosmeticsMap as
+        | Partial<Record<ElementStyle, FighterCosmetics>>
+        | undefined
+    )?.[activeP2Style],
   );
+  if (mutator === 'titans_scale' && !isRaid) {
+    p2.scale = 1.2;
+  }
   let raidState: RaidBattleState | null = null;
   if (isRaid && raidSpec && raidDiffMeta) {
     const scaledHp = Math.round(raidSpec.baseHp * raidDiffMeta.hpMult);
@@ -1832,12 +2234,24 @@ export function createMatchState(
     p1Perks,
     false,
     false,
-    options?.p1CosmeticsMap?.[activeP1Style],
+    (
+      options?.p1CosmeticsMap as
+        | Partial<Record<ElementStyle, FighterCosmetics>>
+        | undefined
+    )?.[activeP1Style],
   );
+  if (mutator === 'titans_scale' && !isRaid) {
+    p1.scale = 1.2;
+  }
   if (isTraining) {
     p1.energy = p1.maxEnergy;
     p2.energy = p2.maxEnergy;
   }
+
+  const banter =
+    !isTraining && !isRaid
+      ? getPreFightBanter(activeP1Style, activeP2Style, isBossMatch)
+      : {p1Line: '', p2Line: '', isRivalry: false};
 
   const round1Subtext = isTraining
     ? ''
@@ -1846,7 +2260,7 @@ export function createMatchState(
       : hasCrew
         ? '3V3 CREW BATTLE · ELIMINATION'
         : isBossMatch
-          ? 'FINAL STAGE · THE VOID MASTER'
+          ? 'FINAL STAGE · THE ECLIPSE SHOGUN'
           : isSurvival
             ? 'ENDLESS SURVIVAL · BOUT 1'
             : mode === 'arcade'
@@ -1878,6 +2292,17 @@ export function createMatchState(
     ai2DifficultyLevel,
     roundsToWin,
     isBossMatch,
+    mutator,
+    weatherPreset,
+    bossPhase2Awakened: false,
+    bossPhase2Timer: 0,
+    kuraiWaveCooldown: 0,
+    kuraiAmbushCooldown: 2.5,
+    kuraiAmbushTimer: 0,
+    kuraiAmbushDir: 1,
+    banterP1: banter.p1Line,
+    banterP2: banter.p2Line,
+    victoryQuote: '',
     phase: isTraining ? 'FIGHTING' : 'ROUND_INTRO',
     roundNumber: 1,
     roundTimer: isRaid ? 120 : ROUND_TIME_SECONDS,
@@ -1985,6 +2410,7 @@ export function createMatchState(
     afterimages: [],
     floatingTexts: [],
     nextEntityId: 1,
+    vfxPools: options?.vfxPools ?? createVfxObjectPools(),
   };
 }
 
@@ -2080,6 +2506,12 @@ function resetForNextRound(state: GameState) {
     state.isBossMatch,
     p2Cos,
   );
+  if (state.mutator === 'titans_scale' && !state.raid?.active) {
+    state.p1.scale = 1.2;
+    state.p2.scale = 1.2;
+  }
+  state.bossPhase2Timer = 0;
+  state.kuraiAmbushTimer = 0;
   if (isSurvival) {
     state.p1.hp = Math.max(1, savedSurvivalHp);
     state.p1.displayHp = state.p1.hp;
@@ -2090,20 +2522,8 @@ function resetForNextRound(state: GameState) {
   state.ai1 = createInitialAIState();
   state.ai1InputLog = createEmptyAIInputSnapshot();
   state.ai2InputLog = createEmptyAIInputSnapshot();
-  state.shockwaves = [];
-  state.droppedWeapons = [];
-  state.mistZones = [];
-  state.particles = [];
-  state.afterimages = [];
-  state.floatingTexts = [];
-  state.surgeClash = null;
-  state.koFinisherCam = null;
-  state.activeAssists = [];
-  state.hazards = [];
+  resetGlobalTransientMatchState(state);
   state.stageHazardTimer = 5.5;
-  state.windGustVx = 0;
-  state.windGustTimer = 0;
-  state.windGustCooldown = 6.5;
   state.bountyTracker.p1TookGuardChipThisRound = false;
   state.stageProps = createStageProps(state.arena);
   state.isPerfectRoundBanner = false;
@@ -2166,10 +2586,10 @@ function advanceSurvivalBout(state: GameState) {
   );
   const carriedEnergy = p1.energy;
 
-  const candidates = ELEMENTAL_MASTER_STYLES.filter((s) => s !== state.p2.style);
+  const candidates = PLAYABLE_STYLES.filter((s) => s !== state.p2.style);
   const nextStyle: PlayableElementStyle =
     candidates[Math.floor(Math.random() * candidates.length)] ??
-    ELEMENTAL_MASTER_STYLES[0];
+    PLAYABLE_STYLES[0];
   const nextEnchantment =
     SURVIVAL_ENCHANTMENTS[
       Math.floor(Math.random() * SURVIVAL_ENCHANTMENTS.length)
@@ -2219,19 +2639,8 @@ function advanceSurvivalBout(state: GameState) {
   state.ai1 = createInitialAIState();
   state.ai1InputLog = createEmptyAIInputSnapshot();
   state.ai2InputLog = createEmptyAIInputSnapshot();
-  state.shockwaves = [];
-  state.droppedWeapons = [];
-  state.mistZones = [];
-  state.particles = [];
-  state.afterimages = [];
-  state.floatingTexts = [];
-  state.surgeClash = null;
-  state.koFinisherCam = null;
-  state.activeAssists = [];
-  state.hazards = [];
+  resetGlobalTransientMatchState(state);
   state.stageHazardTimer = 5.5;
-  state.windGustVx = 0;
-  state.windGustTimer = 0;
   state.bountyTracker.p1TookGuardChipThisRound = false;
   state.stageProps = createStageProps(state.arena);
   state.isPerfectRoundBanner = false;
@@ -2355,7 +2764,11 @@ export function getHurtbox(f: Fighter): Rect {
 }
 
 // Head Hurtbox (tracks silhouette's head accurately during standing, crouch, jump, and dashes)
-export function getHeadHurtbox(f: Fighter, elapsed = 0): Rect {
+export function getHeadHurtbox(
+  f: Fighter,
+  elapsed = 0,
+  isBareKnuckle = false,
+): Rect {
   const pose = solveWorldPose(
     f.x,
     f.y,
@@ -2366,7 +2779,7 @@ export function getHeadHurtbox(f: Fighter, elapsed = 0): Rect {
     f.actionDuration,
     elapsed,
     f.comboStep,
-    f.disarmTimer > 0,
+    f.disarmTimer > 0 || isBareKnuckle,
     f.attackVariant,
     f.grappleDir,
     f.grapplePhase,
@@ -2383,9 +2796,9 @@ export function getHeadHurtbox(f: Fighter, elapsed = 0): Rect {
   };
 }
 
-export function getActiveHitbox(f: Fighter): Rect | null {
+export function getActiveHitbox(f: Fighter, isBareKnuckle = false): Rect | null {
   if (f.attackPhase !== 'active') return null;
-  const isDisarmed = f.disarmTimer > 0;
+  const isDisarmed = f.disarmTimer > 0 || isBareKnuckle;
   const waterReachMult =
     !isDisarmed && f.isBoss && f.voidStance === 'water' ? 1.28 : 1;
 
@@ -2482,7 +2895,8 @@ export function getShockwaveRect(sw: Shockwave): Rect {
     sw.kind === 'thorn_leaf' ||
     sw.kind === 'blade_slash' ||
     sw.kind === 'cinder_axe' ||
-    sw.kind === 'venom_wave'
+    sw.kind === 'venom_wave' ||
+    sw.kind === 'astral_crescent'
     ? {
         x: sw.x - sw.width * 0.5,
         y: sw.y - sw.height * 0.5,
@@ -2509,24 +2923,24 @@ function spawnSparks(
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
     const spd = speed * (0.35 + Math.random() * 0.75);
-    state.particles.push({
+    pushParticle(
+      state,
       x,
       y,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd - 60,
-      size:
-        kind === 'rock'
-          ? 5 + Math.random() * 6
-          : kind === 'droplet'
-            ? 3 + Math.random() * 3.5
-            : 2 + Math.random() * 2.5,
+      Math.cos(angle) * spd,
+      Math.sin(angle) * spd - 60,
+      kind === 'rock'
+        ? 5 + Math.random() * 6
+        : kind === 'droplet'
+          ? 3 + Math.random() * 3.5
+          : 2 + Math.random() * 2.5,
       color,
-      alpha: 1,
-      life: 0.25 + Math.random() * 0.25,
-      maxLife: 0.5,
-      gravity: kind === 'rock' ? 1400 : kind === 'droplet' ? 920 : 520,
+      1,
+      0.25 + Math.random() * 0.25,
+      0.5,
+      kind === 'rock' ? 1400 : kind === 'droplet' ? 920 : 520,
       kind,
-    });
+    );
   }
 }
 
@@ -2538,17 +2952,25 @@ function spawnFloatingText(
   color: string,
   scale = 1,
 ) {
-  state.floatingTexts.push({
-    id: state.nextEntityId++,
-    x,
-    y,
-    vy: -72,
-    text,
-    color,
-    scale,
-    life: 0.78,
-    maxLife: 0.78,
-  });
+  const pools = getStatePools(state);
+  if (state.floatingTexts.length >= 18) {
+    const recycled = state.floatingTexts.shift();
+    if (recycled) releaseFloatingText(pools, recycled);
+  }
+  state.floatingTexts.push(
+    acquireFloatingText(
+      pools,
+      state.nextEntityId++,
+      x,
+      y,
+      -72,
+      text,
+      color,
+      scale,
+      0.78,
+      0.78,
+    ),
+  );
 }
 
 function triggerAnnouncerCallout(
@@ -2782,197 +3204,23 @@ function spawnSkillShockwave(
 ) {
   const dir = f.facing;
   if (kind === 'seismic') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'seismic',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 64,
-      x: f.x + dir * 64,
-      y: FLOOR_Y - 46,
-      vx: dir * 560,
-      width: 90,
-      height: 82,
-      damage: 7,
-      knockback: 260,
-      stunDuration: 0.25,
-      life: 0.62,
-      maxLife: 0.62,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'seismic', f.id, f.style, f.x + dir * 64, f.x + dir * 64, FLOOR_Y - 46, dir * 560, 90, 82, 7, 260, 0.25, 0.62, 0.62);
   } else if (kind === 'tidal_whip') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'tidal_whip',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 70,
-      x: f.x + dir * 70,
-      y: FLOOR_Y - 96,
-      vx: dir * 690,
-      width: 112,
-      height: 92,
-      damage: 7,
-      knockback: 240,
-      stunDuration: 0.22,
-      life: 0.48,
-      maxLife: 0.48,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'tidal_whip', f.id, f.style, f.x + dir * 70, f.x + dir * 70, FLOOR_Y - 96, dir * 690, 112, 92, 7, 240, 0.22, 0.48, 0.48);
   } else if (kind === 'lightning_pillar') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'lightning_pillar',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 135,
-      x: f.x + dir * 135,
-      y: FLOOR_Y - 140,
-      vx: 0,
-      width: 92,
-      height: 280,
-      damage: 6,
-      knockback: 220,
-      stunDuration: 0.35,
-      life: 0.34,
-      maxLife: 0.34,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'lightning_pillar', f.id, f.style, f.x + dir * 135, f.x + dir * 135, FLOOR_Y - 140, 0, 92, 280, 6, 220, 0.35, 0.34, 0.34);
   } else if (kind === 'ice_wave') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'ice_wave',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 64,
-      x: f.x + dir * 64,
-      y: FLOOR_Y - 64,
-      vx: dir * 600,
-      width: 96,
-      height: 98,
-      damage: 6,
-      knockback: 230,
-      stunDuration: 0.24,
-      life: 0.52,
-      maxLife: 0.52,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'ice_wave', f.id, f.style, f.x + dir * 64, f.x + dir * 64, FLOOR_Y - 64, dir * 600, 96, 98, 6, 230, 0.24, 0.52, 0.52);
   } else if (kind === 'void_rift') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'void_rift',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 72,
-      x: f.x + dir * 72,
-      y: FLOOR_Y - 94,
-      vx: dir * 640,
-      width: 102,
-      height: 120,
-      damage: 7,
-      knockback: 290,
-      stunDuration: 0.26,
-      life: 0.52,
-      maxLife: 0.52,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'void_rift', f.id, f.style, f.x + dir * 72, f.x + dir * 72, FLOOR_Y - 94, dir * 640, 102, 120, 7, 290, 0.26, 0.52, 0.52);
   } else if (kind === 'thorn_leaf') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'thorn_leaf',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 56,
-      x: f.x + dir * 56,
-      y: FLOOR_Y - 96,
-      vx: dir * 680,
-      width: 72,
-      height: 60,
-      damage: 5,
-      knockback: 185,
-      stunDuration: 0.18,
-      life: 0.48,
-      maxLife: 0.48,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'thorn_leaf', f.id, f.style, f.x + dir * 56, f.x + dir * 56, FLOOR_Y - 96, dir * 680, 72, 60, 5, 185, 0.18, 0.48, 0.48);
   } else if (kind === 'blade_slash') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'blade_slash',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 62,
-      x: f.x + dir * 62,
-      y: FLOOR_Y - 90,
-      vx: dir * 740,
-      width: 98,
-      height: 82,
-      damage: 6,
-      knockback: 220,
-      stunDuration: 0.22,
-      life: 0.44,
-      maxLife: 0.44,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'blade_slash', f.id, f.style, f.x + dir * 62, f.x + dir * 62, FLOOR_Y - 90, dir * 740, 98, 82, 6, 220, 0.22, 0.44, 0.44);
   } else if (kind === 'cinder_axe') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'cinder_axe',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 56,
-      x: f.x + dir * 56,
-      y: FLOOR_Y - 94,
-      vx: dir * 680,
-      width: 68,
-      height: 68,
-      damage: 7,
-      knockback: 210,
-      stunDuration: 0.24,
-      life: 1.25,
-      maxLife: 1.25,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-      boomerang: true,
-      boomerangReturned: false,
-      maxRange: 390,
-    });
+    pushShockwave(state, 'cinder_axe', f.id, f.style, f.x + dir * 56, f.x + dir * 56, FLOOR_Y - 94, dir * 680, 68, 68, 7, 210, 0.24, 1.25, 1.25, 1, undefined, true, false, 390);
   } else if (kind === 'venom_wave') {
-    state.shockwaves.push({
-      id: state.nextEntityId++,
-      kind: 'venom_wave',
-      ownerId: f.id,
-      style: f.style,
-      originX: f.x + dir * 58,
-      x: f.x + dir * 58,
-      y: FLOOR_Y - 94,
-      vx: dir * 660,
-      width: 84,
-      height: 76,
-      damage: 5,
-      knockback: 195,
-      stunDuration: 0.2,
-      life: 0.5,
-      maxLife: 0.5,
-      hasHit: false,
-      hitsRemaining: 1,
-      hitCooldown: 0,
-    });
+    pushShockwave(state, 'venom_wave', f.id, f.style, f.x + dir * 58, f.x + dir * 58, FLOOR_Y - 94, dir * 660, 84, 76, 5, 195, 0.2, 0.5, 0.5);
   }
 }
 
@@ -3062,13 +3310,33 @@ function startSignatureComboSkill(
 function getEffectiveTimings(
   f: Fighter,
   base: {windup: number; active: number; recovery: number},
+  state?: GameState,
+  actionKind?: 'light' | 'kick' | 'other',
 ) {
-  if (!f.isBoss) return base;
-  return {
-    windup: f.voidStance === 'fire' ? base.windup * 0.86 : base.windup,
-    active: base.active,
-    recovery: f.voidStance === 'wind' ? base.recovery * 0.62 : base.recovery,
-  };
+  let windup = base.windup;
+  let active = base.active;
+  let recovery = base.recovery;
+
+  if (f.isBoss) {
+    if (f.voidStance === 'fire') windup *= 0.86;
+    if (f.voidStance === 'wind') recovery *= 0.62;
+  }
+  if (state?.raid?.active && f.id === 'p2' && state.bossPhase2Awakened) {
+    windup *= 0.82;
+    active *= 0.9;
+    recovery *= 0.78;
+  }
+  if (
+    state?.mutator === 'bare_knuckle' &&
+    (actionKind === 'light' || actionKind === 'kick')
+  ) {
+    const scale = 1 / 1.2;
+    windup *= scale;
+    active *= scale;
+    recovery *= scale;
+  }
+
+  return {windup, active, recovery};
 }
 
 function resolveAttackVariant(
@@ -3206,7 +3474,7 @@ function startAttack(
     f.dynamicCancelSmearTimer = Math.max(f.dynamicCancelSmearTimer, 0.24);
   }
 
-  const isDisarmed = f.disarmTimer > 0;
+  const isDisarmed = f.disarmTimer > 0 || state?.mutator === 'bare_knuckle';
   const downHeld = input?.down ?? false;
 
   const variant: AttackVariant =
@@ -3222,6 +3490,8 @@ function startAttack(
     const atk = getEffectiveTimings(
       f,
       getLightAttackSpec(f.style, f.comboStep, isDisarmed, variant),
+      state,
+      'light',
     );
     f.action = 'attack_light';
     f.actionDuration = atk.windup + atk.active + atk.recovery;
@@ -3240,6 +3510,8 @@ function startAttack(
     const atk = getEffectiveTimings(
       f,
       getHeavyAttackSpec(f.style, isDisarmed, variant),
+      state,
+      'other',
     );
     f.action = 'attack_heavy';
     f.actionDuration = atk.windup + atk.active + atk.recovery;
@@ -3268,7 +3540,12 @@ function startAttack(
         ? 'kick_sweep'
         : 'kick_stand';
     f.comboStep = 1;
-    const atk = getEffectiveTimings(f, getKickAttackSpec(kickVariant, 1));
+    const atk = getEffectiveTimings(
+      f,
+      getKickAttackSpec(kickVariant, 1),
+      state,
+      'kick',
+    );
     f.action = kickVariant;
     f.actionDuration = atk.windup + atk.active + atk.recovery;
 
@@ -3323,8 +3600,14 @@ function startAttack(
   }
 }
 
-function createInitialFreezeParticles(style: ElementStyle, x: number, y: number): Particle[] {
+function createInitialFreezeParticles(
+  state: GameState,
+  style: ElementStyle,
+  x: number,
+  y: number,
+): Particle[] {
   const particles: Particle[] = [];
+  const pools = getStatePools(state);
   const spec = FIGHTER_SPECS[style];
   const kind: Particle['kind'] =
     style === 'earth'
@@ -3339,107 +3622,118 @@ function createInitialFreezeParticles(style: ElementStyle, x: number, y: number)
     const radius = 140 + Math.random() * 90;
     const px = x + Math.cos(angle) * radius;
     const py = y - 92 + Math.sin(angle) * radius * 0.65;
-    particles.push({
-      x: px,
-      y: py,
-      vx: -Math.cos(angle) * (180 + Math.random() * 140),
-      vy: -Math.sin(angle) * (120 + Math.random() * 100),
-      size: kind === 'rock' ? 5 + Math.random() * 5 : 2.5 + Math.random() * 2.5,
-      color: i % 2 === 0 ? spec.accentSecondary : spec.accentPrimary,
-      alpha: 0.95,
-      life: 0.4 + Math.random() * 0.35,
-      maxLife: 0.75,
-      gravity: 0,
-      kind,
-    });
+    particles.push(
+      acquireParticle(
+        pools,
+        px,
+        py,
+        -Math.cos(angle) * (180 + Math.random() * 140),
+        -Math.sin(angle) * (120 + Math.random() * 100),
+        kind === 'rock' ? 5 + Math.random() * 5 : 2.5 + Math.random() * 2.5,
+        i % 2 === 0 ? spec.accentSecondary : spec.accentPrimary,
+        0.95,
+        0.4 + Math.random() * 0.35,
+        0.75,
+        0,
+        kind,
+      ),
+    );
   }
   return particles;
 }
 
-function spawnFreezeAuraParticle(sf: SuperFreezeState, actor: Fighter) {
+function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: Fighter) {
   const spec = FIGHTER_SPECS[actor.style];
   if (actor.style === 'earth') {
-    sf.particles.push({
-      x: actor.x + (Math.random() - 0.5) * 140,
-      y: FLOOR_Y - 2,
-      vx: (Math.random() - 0.5) * 28,
-      vy: -95 - Math.random() * 110,
-      size: 5 + Math.random() * 6,
-      color: Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
-      alpha: 0.95,
-      life: 0.55 + Math.random() * 0.3,
-      maxLife: 0.85,
-      gravity: -35,
-      kind: 'rock',
-    });
+    pushFreezeParticle(
+      state,
+      sf,
+      actor.x + (Math.random() - 0.5) * 140,
+      FLOOR_Y - 2,
+      (Math.random() - 0.5) * 28,
+      -95 - Math.random() * 110,
+      5 + Math.random() * 6,
+      Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
+      0.95,
+      0.55 + Math.random() * 0.3,
+      0.85,
+      -35,
+      'rock',
+    );
   } else if (actor.style === 'water' || actor.style === 'ice') {
     const angle = sf.elapsed * 9 + Math.random() * Math.PI * 2;
     const dist = 48 + Math.random() * 34;
-    sf.particles.push({
-      x: actor.x + Math.cos(angle) * dist,
-      y: actor.y - 88 + Math.sin(angle) * dist * 0.42,
-      vx: -Math.sin(angle) * 180,
-      vy: Math.cos(angle) * 70 - 30,
-      size: 3 + Math.random() * 2.8,
-      color:
-        actor.style === 'ice'
-          ? Math.random() < 0.5
-            ? '#e0f2fe'
-            : '#38bdf8'
-          : Math.random() < 0.5
-            ? '#cffafe'
-            : '#06b6d4',
-      alpha: 0.95,
-      life: 0.3 + Math.random() * 0.25,
-      maxLife: 0.55,
-      gravity: 0,
-      kind: 'droplet',
-    });
+    pushFreezeParticle(
+      state,
+      sf,
+      actor.x + Math.cos(angle) * dist,
+      actor.y - 88 + Math.sin(angle) * dist * 0.42,
+      -Math.sin(angle) * 180,
+      Math.cos(angle) * 70 - 30,
+      3 + Math.random() * 2.8,
+      actor.style === 'ice'
+        ? Math.random() < 0.5
+          ? '#e0f2fe'
+          : '#38bdf8'
+        : Math.random() < 0.5
+          ? '#cffafe'
+          : '#06b6d4',
+      0.95,
+      0.3 + Math.random() * 0.25,
+      0.55,
+      0,
+      'droplet',
+    );
   } else if (actor.style === 'wind') {
     const angle = sf.elapsed * 12 + Math.random() * Math.PI * 2;
     const dist = 54 + Math.random() * 36;
-    sf.particles.push({
-      x: actor.x + Math.cos(angle) * dist,
-      y: actor.y - 86 + Math.sin(angle) * 32,
-      vx: -Math.sin(angle) * 240,
-      vy: -45 + Math.cos(angle) * 60,
-      size: 2.2,
-      color: Math.random() < 0.5 ? '#ecfdf5' : '#34d399',
-      alpha: 0.92,
-      life: 0.25 + Math.random() * 0.2,
-      maxLife: 0.45,
-      gravity: 0,
-      kind: 'wind',
-    });
+    pushFreezeParticle(
+      state,
+      sf,
+      actor.x + Math.cos(angle) * dist,
+      actor.y - 86 + Math.sin(angle) * 32,
+      -Math.sin(angle) * 240,
+      -45 + Math.cos(angle) * 60,
+      2.2,
+      Math.random() < 0.5 ? '#ecfdf5' : '#34d399',
+      0.92,
+      0.25 + Math.random() * 0.2,
+      0.45,
+      0,
+      'wind',
+    );
   } else if (actor.style === 'lightning') {
-    sf.particles.push({
-      x: actor.x + (Math.random() - 0.5) * 110,
-      y: actor.y - 20 - Math.random() * 140,
-      vx: (Math.random() - 0.5) * 140,
-      vy: -140 - Math.random() * 140,
-      size: 2.4 + Math.random() * 2.2,
-      color: Math.random() < 0.5 ? '#e9d5ff' : '#818cf8',
-      alpha: 0.96,
-      life: 0.25 + Math.random() * 0.22,
-      maxLife: 0.47,
-      gravity: 0,
-      kind: 'spark',
-    });
+    pushFreezeParticle(
+      state,
+      sf,
+      actor.x + (Math.random() - 0.5) * 110,
+      actor.y - 20 - Math.random() * 140,
+      (Math.random() - 0.5) * 140,
+      -140 - Math.random() * 140,
+      2.4 + Math.random() * 2.2,
+      Math.random() < 0.5 ? '#e9d5ff' : '#818cf8',
+      0.96,
+      0.25 + Math.random() * 0.22,
+      0.47,
+      0,
+      'spark',
+    );
   } else {
-    // Fire, Light & Void rising embers / golden rays / void sparks
-    sf.particles.push({
-      x: actor.x + (Math.random() - 0.5) * 90,
-      y: actor.y - 16 - Math.random() * 110,
-      vx: (Math.random() - 0.5) * 65,
-      vy: -130 - Math.random() * 120,
-      size: 2.4 + Math.random() * 2.6,
-      color: Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
-      alpha: 0.96,
-      life: 0.35 + Math.random() * 0.3,
-      maxLife: 0.65,
-      gravity: -60,
-      kind: 'ember',
-    });
+    pushFreezeParticle(
+      state,
+      sf,
+      actor.x + (Math.random() - 0.5) * 90,
+      actor.y - 16 - Math.random() * 110,
+      (Math.random() - 0.5) * 65,
+      -130 - Math.random() * 120,
+      2.4 + Math.random() * 2.6,
+      Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
+      0.96,
+      0.35 + Math.random() * 0.3,
+      0.65,
+      -60,
+      'ember',
+    );
   }
 }
 
@@ -3450,6 +3744,9 @@ function startSuperFreezeForActor(
   unleashActorIds: Array<'p1' | 'p2'>,
 ) {
   const actor = actorId === 'p1' ? state.p1 : state.p2;
+  if (state.superFreeze) {
+    clearPooledList(state.superFreeze.particles, getStatePools(state).particles, 180);
+  }
   state.superFreeze = {
     actorId,
     style: actor.style,
@@ -3457,7 +3754,7 @@ function startSuperFreezeForActor(
     duration: SUPER_FREEZE_DURATION,
     queuedActorIds,
     unleashActorIds,
-    particles: createInitialFreezeParticles(actor.style, actor.x, actor.y),
+    particles: createInitialFreezeParticles(state, actor.style, actor.x, actor.y),
   };
   state.cameraTargetZoom = 1.18;
   state.cameraFocusX = actor.x;
@@ -3696,19 +3993,7 @@ function updateFighter(
     if (f.disarmTimer === 0) {
       f.disarmFlashTimer = 0.42;
       sound.playWeaponReturn(f.style);
-      state.particles.push({
-        x: f.x,
-        y: f.y - 95,
-        vx: 0,
-        vy: 0,
-        size: 30,
-        color: spec.accentSecondary,
-        alpha: 0.95,
-        life: 0.3,
-        maxLife: 0.3,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, f.x, f.y - 95, 0, 0, 30, spec.accentSecondary, 0.95, 0.3, 0.3, 0, 'ring');
       spawnSparks(state, f.x, f.y - 95, spec.accentPrimary, 16, 360, 'spark');
       spawnFloatingText(
         state,
@@ -3751,20 +4036,10 @@ function updateFighter(
     }
   }
 
-  f.weaponTrail.forEach((pt) => {
-    pt.alpha -= dt * (f.style === 'wind' ? 8.5 : 6.5);
-  });
-  f.weaponTrail = f.weaponTrail.filter((pt) => pt.alpha > 0.02);
-
-  f.offhandTrail.forEach((pt) => {
-    pt.alpha -= dt * 8.5;
-  });
-  f.offhandTrail = f.offhandTrail.filter((pt) => pt.alpha > 0.02);
-
-  f.kickTrail.forEach((pt) => {
-    pt.alpha -= dt * 9.5;
-  });
-  f.kickTrail = f.kickTrail.filter((pt) => pt.alpha > 0.02);
+  const trailPools = getStatePools(state);
+  compactFighterTrail(trailPools, f.weaponTrail, dt * (f.style === 'wind' ? 8.5 : 6.5));
+  compactFighterTrail(trailPools, f.offhandTrail, dt * 8.5);
+  compactFighterTrail(trailPools, f.kickTrail, dt * 9.5);
 
   if (state.phase === 'FIGHTING') {
     bufferInputs(f, input, state.elapsed);
@@ -3799,13 +4074,15 @@ function updateFighter(
         1,
         false,
       );
-      f.weaponTrail.push({
-        x1: pose.weaponBase.x,
-        y1: pose.weaponBase.y,
-        x2: pose.weaponTip.x,
-        y2: pose.weaponTip.y,
-        alpha: f.style === 'fire' ? 0.72 : 0.56,
-      });
+      pushTrailPoint(
+        state,
+        f.weaponTrail,
+        pose.weaponBase.x,
+        pose.weaponBase.y,
+        pose.weaponTip.x,
+        pose.weaponTip.y,
+        f.style === 'fire' ? 0.72 : 0.56,
+      );
     }
     return;
   }
@@ -3964,16 +4241,7 @@ function updateFighter(
     if (f.dodgeAfterimagesLeft > 0 && f.dodgeAfterimageTimer <= 0) {
       f.dodgeAfterimagesLeft -= 1;
       f.dodgeAfterimageTimer = 0.055;
-      state.afterimages.push({
-        x: f.x,
-        y: f.y,
-        facing: f.knockdownRollDir,
-        style: f.style,
-        action: 'wakeup_roll',
-        actionTime: f.actionTime,
-        comboStep: 1,
-        alpha: 0.78,
-      });
+      pushAfterimage(state, f.x, f.y, f.knockdownRollDir, f.style, 'wakeup_roll', f.actionTime, 1, 0.78);
     }
     if (f.actionTime > SWEEP_KNOCKDOWN_SPECS.rollDuration * 0.76) {
       f.vx *= Math.pow(0.03, dt);
@@ -4013,13 +4281,7 @@ function updateFighter(
         1,
         f.disarmTimer > 0,
       );
-      f.kickTrail.push({
-        x1: pose.frontKnee.x,
-        y1: pose.frontKnee.y,
-        x2: pose.frontFoot.x,
-        y2: pose.frontFoot.y,
-        alpha: 0.88,
-      });
+      pushTrailPoint(state, f.kickTrail, pose.frontKnee.x, pose.frontKnee.y, pose.frontFoot.x, pose.frontFoot.y, 0.88);
     }
 
     f.vx *= Math.pow(0.02, dt);
@@ -4106,19 +4368,7 @@ function updateFighter(
         sound.playThrowTech();
         const midX = (f.x + opponent.x) * 0.5;
         const midY = FLOOR_Y - 102;
-        state.particles.push({
-          x: midX,
-          y: midY,
-          vx: 0,
-          vy: 0,
-          size: 34,
-          color: '#fef08a',
-          alpha: 0.96,
-          life: 0.28,
-          maxLife: 0.28,
-          gravity: 0,
-          kind: 'ring',
-        });
+        pushParticle(state, midX, midY, 0, 0, 34, '#fef08a', 0.96, 0.28, 0.28, 0, 'ring');
         spawnSparks(state, midX, midY, '#fef08a', 18, 480, 'spark');
         spawnSparks(state, midX, midY, '#ffffff', 10, 420, 'spark');
         spawnFloatingText(state, midX, midY - 44, 'THROW TECH!', '#fef08a', 1.18);
@@ -4156,11 +4406,15 @@ function updateFighter(
         if (f.grappleDir === 'back') {
           f.facing = opponent.x >= f.x ? 1 : -1;
         }
-        const slamDmg = GRAPPLE_SPECS.damage;
+        const baseSlamDmg = GRAPPLE_SPECS.damage;
+        const slamDmg =
+          state.mutator === 'sudden_death' && state.mode !== 'training'
+            ? Math.max(baseSlamDmg, opponent.hp)
+            : baseSlamDmg;
         opponent.hp = Math.max(0, opponent.hp - slamDmg);
         opponent.hitFlashTimer = 0.16;
-        addEnergyWithEnchantment(f, GRAPPLE_SPECS.energyGain);
-        addEnergyWithEnchantment(opponent, 7);
+        addEnergyWithEnchantment(f, GRAPPLE_SPECS.energyGain, 1, state);
+        addEnergyWithEnchantment(opponent, 7, 1, state);
 
         if (state.mode === 'training') {
           state.trainingRefillTimer = TRAINING_RESET_DELAY;
@@ -4265,19 +4519,7 @@ function updateFighter(
         state.shakeTimer = 0.22;
         state.shakeIntensity = 9;
         sound.playThrowSlam(f.style);
-        state.particles.push({
-          x: opponent.x,
-          y: FLOOR_Y - 6,
-          vx: 0,
-          vy: 0,
-          size: 36,
-          color: spec.accentSecondary,
-          alpha: 0.96,
-          life: 0.3,
-          maxLife: 0.3,
-          gravity: 0,
-          kind: 'ring',
-        });
+        pushParticle(state, opponent.x, FLOOR_Y - 6, 0, 0, 36, spec.accentSecondary, 0.96, 0.3, 0.3, 0, 'ring');
         spawnSparks(
           state,
           opponent.x,
@@ -4296,13 +4538,8 @@ function updateFighter(
           1.14,
         );
 
-        if (
-          state.mode !== 'training' &&
-          opponent.hp <= 0 &&
-          f.roundsWon + 1 >= state.roundsToWin &&
-          !(state.mode === 'survival' && f.id === 'p1')
-        ) {
-          triggerSlowMotionFinisher(state, opponent.x, FLOOR_Y - 36, f.style);
+        if (shouldTriggerSlowMoFinisher(state, f, opponent)) {
+          triggerSlowMotionFinisher(state, opponent.x, FLOOR_Y - 36, f.style, f.id);
         }
       }
     }
@@ -4418,16 +4655,11 @@ function updateFighter(
     if (f.dodgeAfterimagesLeft > 0 && f.dodgeAfterimageTimer <= 0) {
       f.dodgeAfterimagesLeft -= 1;
       f.dodgeAfterimageTimer = 0.044;
-      state.afterimages.push({
-        x: f.x,
-        y: f.y,
-        facing: f.facing,
-        style: f.style,
-        action: 'dodge',
-        actionTime: f.actionTime,
-        comboStep: 1,
-        alpha: 0.85,
-      });
+      pushAfterimage(state, f.x, f.y, f.facing, f.style, 'dodge', f.actionTime, 1, 0.85);
+    }
+    // Turn smoothly toward opponent once Shadow-Step passes midpoint and on finish
+    if (f.actionTime > DODGE_DURATION * 0.52) {
+      f.facing = opponent.x >= f.x ? 1 : -1;
     }
     // Slight ease-out at end of dash
     if (f.actionTime > DODGE_DURATION * 0.72) {
@@ -4438,6 +4670,7 @@ function updateFighter(
       f.action = f.grounded ? 'idle' : 'jump';
       f.actionTime = 0;
       f.vx = 0;
+      f.facing = opponent.x >= f.x ? 1 : -1;
     }
     return;
   }
@@ -4546,19 +4779,19 @@ function updateFighter(
       }
 
       if (step.spawnMistKind === 'venom_blossom') {
-        state.mistZones.push({
-          id: state.nextEntityId++,
-          ownerId: f.id,
-          x: Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, f.x + f.facing * 24)),
-          y: FLOOR_Y,
-          radius: 92,
-          life: 2.8,
-          maxLife: 2.8,
-          kind: 'venom_blossom',
-          style: 'venom',
-          damagePerTick: 1.5,
-          tickTimer: 0.45,
-        });
+        pushMistZone(
+          state,
+          f.id,
+          Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, f.x + f.facing * 24)),
+          FLOOR_Y,
+          92,
+          2.8,
+          2.8,
+          'venom_blossom',
+          'venom',
+          1.5,
+          0.45,
+        );
         spawnSparks(state, f.x, FLOOR_Y - 14, '#c084fc', 14, 240, 'ember');
       }
 
@@ -4639,19 +4872,7 @@ function updateFighter(
             }
             if (step.blindFlash) {
               f.solarFlareFlashTimer = 0.34;
-              state.particles.push({
-                x: impactX,
-                y: impactY,
-                vx: 0,
-                vy: 0,
-                size: 56,
-                color: '#fef08a',
-                alpha: 0.96,
-                life: 0.28,
-                maxLife: 0.28,
-                gravity: 0,
-                kind: 'ring',
-              });
+              pushParticle(state, impactX, impactY, 0, 0, 56, '#fef08a', 0.96, 0.28, 0.28, 0, 'ring');
             }
             if (step.isKnockdown && opponent.hp > 0) {
               opponent.action = 'knockdown';
@@ -4741,11 +4962,13 @@ function updateFighter(
     let windup = 0;
     let active = 0;
     let recovery = 0;
-    const isDisarmed = f.disarmTimer > 0;
+    const isDisarmed = f.disarmTimer > 0 || state.mutator === 'bare_knuckle';
     if (f.action === 'attack_light') {
       const atk = getEffectiveTimings(
         f,
         getLightAttackSpec(f.style, f.comboStep, isDisarmed, f.attackVariant),
+        state,
+        'light',
       );
       windup = atk.windup;
       active = atk.active;
@@ -4754,6 +4977,8 @@ function updateFighter(
       const atk = getEffectiveTimings(
         f,
         getHeavyAttackSpec(f.style, isDisarmed, f.attackVariant),
+        state,
+        'other',
       );
       windup = atk.windup;
       active = atk.active;
@@ -4764,7 +4989,12 @@ function updateFighter(
       active = atk.active;
       recovery = atk.recovery;
     } else if (isKickAction(f.action)) {
-      const atk = getEffectiveTimings(f, getKickAttackSpec(f.action, f.comboStep));
+      const atk = getEffectiveTimings(
+        f,
+        getKickAttackSpec(f.action, f.comboStep),
+        state,
+        'kick',
+      );
       windup = atk.windup;
       active = atk.active;
       recovery = atk.recovery;
@@ -4804,28 +5034,79 @@ function updateFighter(
       const throwSpec = THROW_SPECS[f.style];
       const spawnX = f.x + f.facing * 36;
       const spawnY = f.y - 96;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'throw_projectile',
-        ownerId: f.id,
-        style: f.style,
-        projectileStyle: f.style,
-        originX: spawnX,
-        x: spawnX,
-        y: spawnY,
-        vx: f.facing * throwSpec.speed,
-        width: throwSpec.width,
-        height: throwSpec.height,
-        damage: throwSpec.damage,
-        knockback: throwSpec.knockback,
-        stunDuration: 0,
-        life: 1.45,
-        maxLife: 1.45,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
+      pushShockwave(
+        state,
+        'throw_projectile',
+        f.id,
+        f.style,
+        spawnX,
+        spawnX,
+        spawnY,
+        f.facing * throwSpec.speed,
+        throwSpec.width,
+        throwSpec.height,
+        throwSpec.damage,
+        throwSpec.knockback,
+        0,
+        1.45,
+        1.45,
+        1,
+        f.style,
+      );
       spawnSparks(state, spawnX, spawnY, throwSpec.secondary, 6, 220, 'spark');
+    }
+
+    // Sovereign Kurai Phase-2 Astral Crescent Wave on heavy swing
+    if (
+      f.action === 'attack_heavy' &&
+      f.attackVariant !== 'down' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn &&
+      f.isBoss &&
+      f.style === 'void' &&
+      !state.raid?.active &&
+      state.bossPhase2Awakened &&
+      state.kuraiWaveCooldown <= 0
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.kuraiWaveCooldown = 2.6;
+      const spawnX = f.x + f.facing * 46;
+      pushShockwave(
+        state,
+        'astral_crescent',
+        f.id,
+        'void',
+        spawnX,
+        spawnX,
+        FLOOR_Y - 94,
+        f.facing * 780,
+        74,
+        128,
+        12,
+        290,
+        0.28,
+        1.35,
+        1.35,
+        1,
+      );
+      spawnSparks(state, spawnX, FLOOR_Y - 94, '#e11d48', 12, 340, 'ember');
+    }
+
+    // Raid Titan Phase-2 Elemental Ground-Eruption finisher on heavy swings
+    if (
+      f.action === 'attack_heavy' &&
+      f.attackPhase === 'active' &&
+      !f.surgeTriggeredSpawn &&
+      state.raid?.active &&
+      f.id === 'p2' &&
+      state.bossPhase2Awakened &&
+      state.kuraiWaveCooldown <= 0
+    ) {
+      f.surgeTriggeredSpawn = true;
+      state.kuraiWaveCooldown = 3.1;
+      const rSpec = RAID_BOSS_SPECS[state.raid.bossId];
+      const targetX = Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, opponent.x));
+      pushHazard(state, rSpec.hazardKind, 'boss', targetX, 110, 0.88, 0.42, rSpec.accentPrimary);
     }
 
     // Record weapon, fist, or kick trails during active swing
@@ -4850,13 +5131,7 @@ function updateFighter(
         f.grapplePhase,
       );
       if (isKickAction(f.action)) {
-        f.kickTrail.push({
-          x1: pose.frontKnee.x,
-          y1: pose.frontKnee.y,
-          x2: pose.frontFoot.x + 6 * f.facing,
-          y2: pose.frontFoot.y,
-          alpha: 0.9,
-        });
+        pushTrailPoint(state, f.kickTrail, pose.frontKnee.x, pose.frontKnee.y, pose.frontFoot.x + 6 * f.facing, pose.frontFoot.y, 0.9);
       } else if (isDisarmed && f.action !== 'surge') {
         const useBackFist =
           f.action === 'attack_light' &&
@@ -4864,21 +5139,9 @@ function updateFighter(
           f.comboStep === 2;
         const elbow = useBackFist ? pose.backElbow : pose.frontElbow;
         const hand = useBackFist ? pose.backHand : pose.frontHand;
-        f.weaponTrail.push({
-          x1: elbow.x,
-          y1: elbow.y,
-          x2: hand.x + 8 * f.facing,
-          y2: hand.y,
-          alpha: 0.78,
-        });
+        pushTrailPoint(state, f.weaponTrail, elbow.x, elbow.y, hand.x + 8 * f.facing, hand.y, 0.78);
       } else {
-        f.weaponTrail.push({
-          x1: pose.weaponBase.x,
-          y1: pose.weaponBase.y,
-          x2: pose.weaponTip.x,
-          y2: pose.weaponTip.y,
-          alpha: 1,
-        });
+        pushTrailPoint(state, f.weaponTrail, pose.weaponBase.x, pose.weaponBase.y, pose.weaponTip.x, pose.weaponTip.y, 1);
         if (
           f.style === 'wind' ||
           f.style === 'ice' ||
@@ -4886,13 +5149,7 @@ function updateFighter(
           f.style === 'magma' ||
           f.style === 'venom'
         ) {
-          f.offhandTrail.push({
-            x1: pose.backWeaponBase.x,
-            y1: pose.backWeaponBase.y,
-            x2: pose.backWeaponTip.x,
-            y2: pose.backWeaponTip.y,
-            alpha: 1,
-          });
+          pushTrailPoint(state, f.offhandTrail, pose.backWeaponBase.x, pose.backWeaponBase.y, pose.backWeaponTip.x, pose.backWeaponTip.y, 1);
         }
       }
     }
@@ -4994,16 +5251,7 @@ function updateFighter(
           (f.surgeDashTargetX - f.surgeDashStartX) * clampedT;
         f.vx = 0;
         if (Math.random() < 0.75) {
-          state.afterimages.push({
-            x: f.x,
-            y: f.y,
-            facing: f.facing,
-            style: f.style,
-            action: f.action,
-            actionTime: f.actionTime,
-            comboStep: 1,
-            alpha: 0.9,
-          });
+          pushAfterimage(state, f.x, f.y, f.facing, f.style, f.action, f.actionTime, 1, 0.9);
           spawnSparks(state, f.x, f.y - 75, '#ff6b2b', 2, 180, 'ember');
         }
       } else if (prevPhase === 'active' && f.attackPhase === 'recovery') {
@@ -5022,39 +5270,25 @@ function updateFighter(
       state.shakeTimer = 0.25;
       state.shakeIntensity = 9;
       const spawnX = f.x + f.facing * 38;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'seismic',
-        ownerId: f.id,
-        style: 'earth',
-        originX: spawnX,
-        x: spawnX,
-        y: FLOOR_Y,
-        vx: f.facing * 690,
-        width: 72,
-        height: 60,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 1.15,
-        life: 1.45,
-        maxLife: 1.45,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.particles.push({
-        x: spawnX,
-        y: FLOOR_Y - 6,
-        vx: 0,
-        vy: 0,
-        size: 26,
-        color: '#fbbf24',
-        alpha: 0.95,
-        life: 0.26,
-        maxLife: 0.26,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushShockwave(
+        state,
+        'seismic',
+        f.id,
+        'earth',
+        spawnX,
+        spawnX,
+        FLOOR_Y,
+        f.facing * 690,
+        72,
+        60,
+        spec.surge.damage,
+        spec.surge.knockback,
+        1.15,
+        1.45,
+        1.45,
+        1,
+      );
+      pushParticle(state, spawnX, FLOOR_Y - 6, 0, 0, 26, '#fbbf24', 0.95, 0.26, 0.26, 0, 'ring');
       spawnSparks(state, spawnX, FLOOR_Y - 12, '#f59e0b', 16, 420, 'rock');
     }
 
@@ -5067,26 +5301,24 @@ function updateFighter(
     ) {
       f.surgeTriggeredSpawn = true;
       const originX = f.x + f.facing * 32;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'tidal_whip',
-        ownerId: f.id,
-        style: 'water',
+      pushShockwave(
+        state,
+        'tidal_whip',
+        f.id,
+        'water',
         originX,
-        x: originX + f.facing * 28,
-        y: FLOOR_Y - 94,
-        vx: f.facing * 980,
-        width: 96,
-        height: 76,
-        damage: spec.surge.damage,
-        knockback: 0,
-        stunDuration: 0,
-        life: 0.72,
-        maxLife: 0.72,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
+        originX + f.facing * 28,
+        FLOOR_Y - 94,
+        f.facing * 980,
+        96,
+        76,
+        spec.surge.damage,
+        0,
+        0,
+        0.72,
+        0.72,
+        1,
+      );
       spawnSparks(state, originX, FLOOR_Y - 94, '#67e8f9', 12, 320, 'droplet');
     }
 
@@ -5101,26 +5333,24 @@ function updateFighter(
       state.shakeTimer = 0.2;
       state.shakeIntensity = 6;
       const spawnX = f.x + f.facing * 54;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'gale_tornado',
-        ownerId: f.id,
-        style: 'wind',
-        originX: spawnX,
-        x: spawnX,
-        y: FLOOR_Y,
-        vx: f.facing * 455,
-        width: 92,
-        height: 225,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0,
-        life: 1.55,
-        maxLife: 1.55,
-        hasHit: false,
-        hitsRemaining: 4,
-        hitCooldown: 0,
-      });
+      pushShockwave(
+        state,
+        'gale_tornado',
+        f.id,
+        'wind',
+        spawnX,
+        spawnX,
+        FLOOR_Y,
+        f.facing * 455,
+        92,
+        225,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0,
+        1.55,
+        1.55,
+        4,
+      );
       spawnSparks(state, spawnX, FLOOR_Y - 60, '#a7f3d0', 16, 380, 'wind');
     }
 
@@ -5138,39 +5368,25 @@ function updateFighter(
         STAGE_LEFT + 55,
         Math.min(STAGE_RIGHT - 55, f.x + f.facing * 175),
       );
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'lightning_pillar',
-        ownerId: f.id,
-        style: 'lightning',
-        originX: pillarX,
-        x: pillarX,
-        y: FLOOR_Y,
-        vx: 0,
-        width: 118,
-        height: 460,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0.55,
-        life: 0.44,
-        maxLife: 0.44,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.particles.push({
-        x: pillarX,
-        y: FLOOR_Y - 12,
-        vx: 0,
-        vy: 0,
-        size: 46,
-        color: '#c4b5fd',
-        alpha: 0.96,
-        life: 0.32,
-        maxLife: 0.32,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushShockwave(
+        state,
+        'lightning_pillar',
+        f.id,
+        'lightning',
+        pillarX,
+        pillarX,
+        FLOOR_Y,
+        0,
+        118,
+        460,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0.55,
+        0.44,
+        0.44,
+        1,
+      );
+      pushParticle(state, pillarX, FLOOR_Y - 12, 0, 0, 46, '#c4b5fd', 0.96, 0.32, 0.32, 0, 'ring');
       spawnSparks(state, pillarX, FLOOR_Y - 48, '#a855f7', 26, 520, 'spark');
       spawnSparks(state, pillarX, FLOOR_Y - 140, '#ffffff', 14, 420, 'spark');
     }
@@ -5186,39 +5402,25 @@ function updateFighter(
       state.shakeTimer = 0.22;
       state.shakeIntensity = 8;
       const spawnX = f.x + f.facing * 44;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'ice_wave',
-        ownerId: f.id,
-        style: 'ice',
-        originX: spawnX,
-        x: spawnX,
-        y: FLOOR_Y,
-        vx: f.facing * 720,
-        width: 86,
-        height: 92,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0,
-        life: 1.45,
-        maxLife: 1.45,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.particles.push({
-        x: spawnX,
-        y: FLOOR_Y - 10,
-        vx: 0,
-        vy: 0,
-        size: 32,
-        color: '#38bdf8',
-        alpha: 0.95,
-        life: 0.26,
-        maxLife: 0.26,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushShockwave(
+        state,
+        'ice_wave',
+        f.id,
+        'ice',
+        spawnX,
+        spawnX,
+        FLOOR_Y,
+        f.facing * 720,
+        86,
+        92,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0,
+        1.45,
+        1.45,
+        1,
+      );
+      pushParticle(state, spawnX, FLOOR_Y - 10, 0, 0, 32, '#38bdf8', 0.95, 0.26, 0.26, 0, 'ring');
       spawnSparks(state, spawnX, FLOOR_Y - 26, '#bae6fd', 20, 400, 'droplet');
     }
 
@@ -5233,39 +5435,25 @@ function updateFighter(
       state.shakeTimer = 0.24;
       state.shakeIntensity = 9;
       const originX = f.x + f.facing * 36;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'solar_beam',
-        ownerId: f.id,
-        style: 'light',
+      pushShockwave(
+        state,
+        'solar_beam',
+        f.id,
+        'light',
         originX,
-        x: originX + f.facing * 72,
-        y: FLOOR_Y - 102,
-        vx: f.facing * 1550,
-        width: 140,
-        height: 96,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0,
-        life: 0.52,
-        maxLife: 0.52,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.particles.push({
-        x: originX,
-        y: FLOOR_Y - 102,
-        vx: 0,
-        vy: 0,
-        size: 40,
-        color: '#fef08a',
-        alpha: 0.96,
-        life: 0.28,
-        maxLife: 0.28,
-        gravity: 0,
-        kind: 'ring',
-      });
+        originX + f.facing * 72,
+        FLOOR_Y - 102,
+        f.facing * 1550,
+        140,
+        96,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0,
+        0.52,
+        0.52,
+        1,
+      );
+      pushParticle(state, originX, FLOOR_Y - 102, 0, 0, 40, '#fef08a', 0.96, 0.28, 0.28, 0, 'ring');
       spawnSparks(state, originX, FLOOR_Y - 102, '#fde047', 22, 460, 'ember');
     }
 
@@ -5273,16 +5461,7 @@ function updateFighter(
     if (f.action === 'surge' && f.style === 'void') {
       if (prevPhase === 'windup' && f.attackPhase === 'active') {
         spawnSparks(state, f.x, f.y - 80, '#c026d3', 24, 420, 'ember');
-        state.afterimages.push({
-          x: f.x,
-          y: f.y,
-          facing: f.facing,
-          style: 'void',
-          action: 'surge',
-          actionTime: f.actionTime,
-          comboStep: 1,
-          alpha: 0.95,
-        });
+        pushAfterimage(state, f.x, f.y, f.facing, 'void', 'surge', f.actionTime, 1, 0.95);
         f.x = ARENA_WIDTH * 0.5;
         f.y = FLOOR_Y - 245;
         f.grounded = false;
@@ -5304,16 +5483,7 @@ function updateFighter(
           f.vx = 0;
           f.vy = 0;
           if (slamT < 1 && Math.random() < 0.85) {
-            state.afterimages.push({
-              x: f.x,
-              y: f.y,
-              facing: f.facing,
-              style: 'void',
-              action: 'surge',
-              actionTime: f.actionTime,
-              comboStep: 1,
-              alpha: 0.85,
-            });
+            pushAfterimage(state, f.x, f.y, f.facing, 'void', 'surge', f.actionTime, 1, 0.85);
           }
           if (slamT >= 1 && !f.surgeTriggeredSpawn) {
             f.surgeTriggeredSpawn = true;
@@ -5321,42 +5491,28 @@ function updateFighter(
             f.grounded = true;
             state.shakeTimer = 0.3;
             state.shakeIntensity = 12;
-            state.particles.push({
-              x: f.x,
-              y: FLOOR_Y - 8,
-              vx: 0,
-              vy: 0,
-              size: 40,
-              color: '#e879f9',
-              alpha: 0.95,
-              life: 0.34,
-              maxLife: 0.34,
-              gravity: 0,
-              kind: 'ring',
-            });
+            pushParticle(state, f.x, FLOOR_Y - 8, 0, 0, 40, '#e879f9', 0.95, 0.34, 0.34, 0, 'ring');
             spawnSparks(state, f.x, FLOOR_Y - 14, '#c026d3', 24, 480, 'ember');
             ([-1, 1] as const).forEach((dir) => {
               const spawnX = f.x + dir * 32;
-              state.shockwaves.push({
-                id: state.nextEntityId++,
-                kind: 'void_rift',
-                ownerId: f.id,
-                style: 'void',
-                originX: spawnX,
-                x: spawnX,
-                y: FLOOR_Y,
-                vx: dir * 640,
-                width: 78,
-                height: 82,
-                damage: spec.surge.damage,
-                knockback: spec.surge.knockback,
-                stunDuration: 0,
-                life: 1.4,
-                maxLife: 1.4,
-                hasHit: false,
-                hitsRemaining: 1,
-                hitCooldown: 0,
-              });
+              pushShockwave(
+                state,
+                'void_rift',
+                f.id,
+                'void',
+                spawnX,
+                spawnX,
+                FLOOR_Y,
+                dir * 640,
+                78,
+                82,
+                spec.surge.damage,
+                spec.surge.knockback,
+                0,
+                1.4,
+                1.4,
+                1,
+              );
             });
           }
         }
@@ -5374,39 +5530,25 @@ function updateFighter(
       state.shakeTimer = 0.26;
       state.shakeIntensity = 10;
       const spawnX = f.x + f.facing * 48;
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'thorn_root',
-        ownerId: f.id,
-        style: 'wood',
-        originX: spawnX,
-        x: spawnX,
-        y: FLOOR_Y,
-        vx: f.facing * 560,
-        width: 120,
-        height: 185,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0.45,
-        life: 0.85,
-        maxLife: 0.85,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.particles.push({
-        x: spawnX,
-        y: FLOOR_Y - 8,
-        vx: 0,
-        vy: 0,
-        size: 36,
-        color: '#4ade80',
-        alpha: 0.94,
-        life: 0.3,
-        maxLife: 0.3,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushShockwave(
+        state,
+        'thorn_root',
+        f.id,
+        'wood',
+        spawnX,
+        spawnX,
+        FLOOR_Y,
+        f.facing * 560,
+        120,
+        185,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0.45,
+        0.85,
+        0.85,
+        1,
+      );
+      pushParticle(state, spawnX, FLOOR_Y - 8, 0, 0, 36, '#4ade80', 0.94, 0.3, 0.3, 0, 'ring');
       spawnSparks(state, spawnX, FLOOR_Y - 26, '#22c55e', 22, 420, 'ember');
     }
 
@@ -5417,16 +5559,7 @@ function updateFighter(
       if (beat > f.activeSkillStepIndex) {
         f.activeSkillStepIndex = beat;
         f.hasHitCurrentAttack = false;
-        state.afterimages.push({
-          x: f.x,
-          y: f.y,
-          facing: f.facing,
-          style: 'metal',
-          action: 'surge',
-          actionTime: f.actionTime,
-          comboStep: 1,
-          alpha: 0.88,
-        });
+        pushAfterimage(state, f.x, f.y, f.facing, 'metal', 'surge', f.actionTime, 1, 0.88);
         const side: 1 | -1 =
           beat === 1 ? (f.facing === 1 ? -1 : 1) : f.facing;
         f.x = Math.max(
@@ -5444,26 +5577,24 @@ function updateFighter(
         state.shakeTimer = 0.24;
         state.shakeIntensity = 9;
         const originX = f.x + f.facing * 52;
-        state.shockwaves.push({
-          id: state.nextEntityId++,
-          kind: 'blade_slash',
-          ownerId: f.id,
-          style: 'metal',
+        pushShockwave(
+          state,
+          'blade_slash',
+          f.id,
+          'metal',
           originX,
-          x: originX,
-          y: FLOOR_Y - 90,
-          vx: f.facing * 780,
-          width: 112,
-          height: 98,
-          damage: 7,
-          knockback: spec.surge.knockback,
-          stunDuration: 0.26,
-          life: 0.5,
-          maxLife: 0.5,
-          hasHit: false,
-          hitsRemaining: 1,
-          hitCooldown: 0,
-        });
+          originX,
+          FLOOR_Y - 90,
+          f.facing * 780,
+          112,
+          98,
+          7,
+          spec.surge.knockback,
+          0.26,
+          0.5,
+          0.5,
+          1,
+        );
       }
     }
 
@@ -5484,52 +5615,38 @@ function updateFighter(
           Math.abs(opponent.x - f.x) < 420 ? opponent.x : f.x + f.facing * 185,
         ),
       );
-      state.shockwaves.push({
-        id: state.nextEntityId++,
-        kind: 'magma_geyser',
-        ownerId: f.id,
-        style: 'magma',
-        originX: geyserX,
-        x: geyserX,
-        y: FLOOR_Y,
-        vx: 0,
-        width: 132,
-        height: 340,
-        damage: spec.surge.damage,
-        knockback: spec.surge.knockback,
-        stunDuration: 0.45,
-        life: 0.65,
-        maxLife: 0.65,
-        hasHit: false,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
-      state.mistZones.push({
-        id: state.nextEntityId++,
-        ownerId: f.id,
-        x: geyserX,
-        y: FLOOR_Y,
-        radius: 82,
-        life: 3.0,
-        maxLife: 3.0,
-        kind: 'molten_patch',
-        style: 'magma',
-        damagePerTick: 2,
-        tickTimer: 0.45,
-      });
-      state.particles.push({
-        x: geyserX,
-        y: FLOOR_Y - 12,
-        vx: 0,
-        vy: 0,
-        size: 46,
-        color: '#fb923c',
-        alpha: 0.96,
-        life: 0.34,
-        maxLife: 0.34,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushShockwave(
+        state,
+        'magma_geyser',
+        f.id,
+        'magma',
+        geyserX,
+        geyserX,
+        FLOOR_Y,
+        0,
+        132,
+        340,
+        spec.surge.damage,
+        spec.surge.knockback,
+        0.45,
+        0.65,
+        0.65,
+        1,
+      );
+      pushMistZone(
+        state,
+        f.id,
+        geyserX,
+        FLOOR_Y,
+        82,
+        3.0,
+        3.0,
+        'molten_patch',
+        'magma',
+        2,
+        0.45,
+      );
+      pushParticle(state, geyserX, FLOOR_Y - 12, 0, 0, 46, '#fb923c', 0.96, 0.34, 0.34, 0, 'ring');
       spawnSparks(state, geyserX, FLOOR_Y - 40, '#ef4444', 24, 520, 'ember');
       spawnSparks(state, geyserX, FLOOR_Y - 24, '#f97316', 14, 420, 'rock');
     }
@@ -5542,16 +5659,7 @@ function updateFighter(
       if (beat > f.activeSkillStepIndex) {
         f.activeSkillStepIndex = beat;
         f.hasHitCurrentAttack = false;
-        state.afterimages.push({
-          x: f.x,
-          y: f.y,
-          facing: f.facing,
-          style: 'venom',
-          action: 'surge',
-          actionTime: f.actionTime,
-          comboStep: 1,
-          alpha: 0.88,
-        });
+        pushAfterimage(state, f.x, f.y, f.facing, 'venom', 'surge', f.actionTime, 1, 0.88);
         const side: 1 | -1 = beat % 2 === 1 ? 1 : -1;
         f.x = Math.max(
           STAGE_LEFT + 36,
@@ -5568,26 +5676,24 @@ function updateFighter(
         state.shakeTimer = 0.22;
         state.shakeIntensity = 8;
         const originX = f.x + f.facing * 48;
-        state.shockwaves.push({
-          id: state.nextEntityId++,
-          kind: 'venom_wave',
-          ownerId: f.id,
-          style: 'venom',
+        pushShockwave(
+          state,
+          'venom_wave',
+          f.id,
+          'venom',
           originX,
-          x: originX,
-          y: FLOOR_Y - 94,
-          vx: f.facing * 700,
-          width: 96,
-          height: 82,
-          damage: 6,
-          knockback: spec.surge.knockback,
-          stunDuration: 0.24,
-          life: 0.52,
-          maxLife: 0.52,
-          hasHit: false,
-          hitsRemaining: 1,
-          hitCooldown: 0,
-        });
+          originX,
+          FLOOR_Y - 94,
+          f.facing * 700,
+          96,
+          82,
+          6,
+          spec.surge.knockback,
+          0.24,
+          0.52,
+          0.52,
+          1,
+        );
       }
     }
 
@@ -5842,7 +5948,8 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
       (f.action === 'hitstun' || f.action === 'stunned' || f.action === 'knockdown')
         ? ELEMENTAL_STATUS_DURATIONS.galeLiftGravityMult
         : 1;
-    f.vy += GRAVITY * galeFloatMult * dt;
+    const mutatorGravMult = state.mutator === 'low_gravity' ? 0.62 : 1;
+    f.vy += GRAVITY * galeFloatMult * mutatorGravMult * dt;
     f.y += f.vy * dt;
     if (f.y >= FLOOR_Y) {
       f.y = FLOOR_Y;
@@ -5859,7 +5966,9 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
         f.vx = 0;
         const atk = getEffectiveTimings(
           f,
-          getHeavyAttackSpec(f.style, f.disarmTimer > 0, 'air'),
+          getHeavyAttackSpec(f.style, f.disarmTimer > 0 || state.mutator === 'bare_knuckle', 'air'),
+          state,
+          'other',
         );
         f.actionTime = Math.max(f.actionTime, atk.windup + atk.active);
         f.attackPhase = 'recovery';
@@ -5867,19 +5976,7 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
         state.shakeTimer = 0.18;
         state.shakeIntensity = 7;
         sound.playThrowSlam(f.style);
-        state.particles.push({
-          x: f.x,
-          y: FLOOR_Y - 5,
-          vx: 0,
-          vy: 0,
-          size: 30,
-          color: spec.accentSecondary,
-          alpha: 0.95,
-          life: 0.25,
-          maxLife: 0.25,
-          gravity: 0,
-          kind: 'ring',
-        });
+        pushParticle(state, f.x, FLOOR_Y - 5, 0, 0, 30, spec.accentSecondary, 0.95, 0.25, 0.25, 0, 'ring');
         spawnSparks(
           state,
           f.x,
@@ -5907,49 +6004,24 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
         sound.playSweepThud(f.style);
 
         const spec = FIGHTER_SPECS[f.style];
-        state.particles.push(
-          {
-            x: f.x,
-            y: FLOOR_Y - 4,
-            vx: 0,
-            vy: 0,
-            size: 28,
-            color: 'rgba(226, 218, 204, 0.78)',
-            alpha: 0.78,
-            life: 0.28,
-            maxLife: 0.28,
-            gravity: 0,
-            kind: 'ring',
-          },
-          {
-            x: f.x,
-            y: FLOOR_Y - 2,
-            vx: 0,
-            vy: 0,
-            size: 46,
-            color: spec.accentPrimary,
-            alpha: 0.42,
-            life: 0.34,
-            maxLife: 0.34,
-            gravity: 0,
-            kind: 'ring',
-          },
-        );
+        pushParticle(state, f.x, FLOOR_Y - 4, 0, 0, 28, 'rgba(226, 218, 204, 0.78)', 0.78, 0.28, 0.28, 0, 'ring');
+        pushParticle(state, f.x, FLOOR_Y - 2, 0, 0, 46, spec.accentPrimary, 0.42, 0.34, 0.34, 0, 'ring');
         for (let i = 0; i < 14; i++) {
           const dir = i % 2 === 0 ? 1 : -1;
-          state.particles.push({
-            x: f.x + (Math.random() - 0.5) * 46,
-            y: FLOOR_Y - 4 - Math.random() * 6,
-            vx: dir * (70 + Math.random() * 170),
-            vy: -35 - Math.random() * 95,
-            size: 8 + Math.random() * 9,
-            color: i % 3 === 0 ? '#e7dfd3' : '#b8afa4',
-            alpha: 0.68,
-            life: 0.32 + Math.random() * 0.24,
-            maxLife: 0.56,
-            gravity: 120,
-            kind: 'dust',
-          });
+          pushParticle(
+            state,
+            f.x + (Math.random() - 0.5) * 46,
+            FLOOR_Y - 4 - Math.random() * 6,
+            dir * (70 + Math.random() * 170),
+            -35 - Math.random() * 95,
+            8 + Math.random() * 9,
+            i % 3 === 0 ? '#e7dfd3' : '#b8afa4',
+            0.68,
+            0.32 + Math.random() * 0.24,
+            0.56,
+            120,
+            'dust',
+          );
         }
         spawnSparks(
           state,
@@ -5999,7 +6071,7 @@ function resolvePushboxes(p1: Fighter, p2: Fighter) {
 
   if (Math.abs(p1.y - p2.y) > 95) return;
 
-  const minDist = 56;
+  const minDist = (p1.scale ?? 1) >= 1.2 || (p2.scale ?? 1) >= 1.2 ? 68 : 56;
   const dx = p2.x - p1.x;
   const absDx = Math.abs(dx);
   if (absDx < minDist) {
@@ -6017,6 +6089,24 @@ function resolvePushboxes(p1: Fighter, p2: Fighter) {
       }
     }
   }
+}
+
+function shouldTriggerSlowMoFinisher(
+  state: GameState,
+  attacker: Fighter,
+  defender: Fighter,
+): boolean {
+  if (state.mode === 'training') return false;
+  if (defender.hp > 0) return false;
+  if (state.koFinisherCam !== null) return false;
+  if (state.crew?.active) {
+    const defTeam = defender.id === 'p1' ? state.crew.p1Team : state.crew.p2Team;
+    const defIdx = defender.id === 'p1' ? state.crew.p1Index : state.crew.p2Index;
+    const hasSurvivor = defTeam.some((m, idx) => idx !== defIdx && !m.defeated);
+    return !hasSurvivor;
+  }
+  if (state.mode === 'survival' && attacker.id === 'p1') return false;
+  return attacker.roundsWon + 1 >= state.roundsToWin;
 }
 
 function triggerSlowMotionFinisher(
@@ -6043,32 +6133,8 @@ function triggerSlowMotionFinisher(
   };
 
   // Bright expanding elemental shockwave rings
-  state.particles.push({
-    x: impactX,
-    y: impactY,
-    vx: 0,
-    vy: 0,
-    size: 52,
-    color: spec.accentSecondary,
-    alpha: 1,
-    life: 0.45,
-    maxLife: 0.45,
-    gravity: 0,
-    kind: 'ring',
-  });
-  state.particles.push({
-    x: impactX,
-    y: impactY,
-    vx: 0,
-    vy: 0,
-    size: 30,
-    color: spec.accentPrimary,
-    alpha: 0.95,
-    life: 0.35,
-    maxLife: 0.35,
-    gravity: 0,
-    kind: 'ring',
-  });
+  pushParticle(state, impactX, impactY, 0, 0, 52, spec.accentSecondary, 1, 0.45, 0.45, 0, 'ring');
+  pushParticle(state, impactX, impactY, 0, 0, 30, spec.accentPrimary, 0.95, 0.35, 0.35, 0, 'ring');
   spawnSparks(state, impactX, impactY, spec.accentSecondary, 26, 540, 'spark');
 }
 
@@ -6076,8 +6142,10 @@ function addEnergyWithEnchantment(
   f: Fighter,
   baseAmount: number,
   extraMult = 1,
+  state?: GameState,
 ) {
-  const mult = (f.enchantment === 'overcharge' ? 1.3 : 1) * extraMult;
+  const mutatorMult = state?.mutator === 'hyper_surge' ? 3 : 1;
+  const mult = (f.enchantment === 'overcharge' ? 1.3 : 1) * extraMult * mutatorMult;
   const scaled = baseAmount * 0.6 * mult;
   const gain =
     baseAmount > 0 ? Math.max(1, Math.round(scaled)) : Math.round(scaled);
@@ -6086,19 +6154,20 @@ function addEnergyWithEnchantment(
 
 function spawnLifestealParticles(state: GameState, attacker: Fighter) {
   for (let i = 0; i < 10; i++) {
-    state.particles.push({
-      x: attacker.x + (Math.random() - 0.5) * 40,
-      y: attacker.y - 30 - Math.random() * 80,
-      vx: (Math.random() - 0.5) * 36,
-      vy: -115 - Math.random() * 90,
-      size: 2.5 + Math.random() * 2.5,
-      color: i % 2 === 0 ? '#ef4444' : '#fca5a5',
-      alpha: 0.95,
-      life: 0.45 + Math.random() * 0.25,
-      maxLife: 0.7,
-      gravity: -160,
-      kind: 'ember',
-    });
+    pushParticle(
+      state,
+      attacker.x + (Math.random() - 0.5) * 40,
+      attacker.y - 30 - Math.random() * 80,
+      (Math.random() - 0.5) * 36,
+      -115 - Math.random() * 90,
+      2.5 + Math.random() * 2.5,
+      i % 2 === 0 ? '#ef4444' : '#fca5a5',
+      0.95,
+      0.45 + Math.random() * 0.25,
+      0.7,
+      -160,
+      'ember',
+    );
   }
 }
 
@@ -6153,19 +6222,7 @@ function triggerWeaponClash(
   state.shakeIntensity = 7;
   sound.playClash();
 
-  state.particles.push({
-    x: clashX,
-    y: clashY,
-    vx: 0,
-    vy: 0,
-    size: 32,
-    color: '#ffffff',
-    alpha: 0.95,
-    life: 0.28,
-    maxLife: 0.28,
-    gravity: 0,
-    kind: 'ring',
-  });
+  pushParticle(state, clashX, clashY, 0, 0, 32, '#ffffff', 0.95, 0.28, 0.28, 0, 'ring');
   spawnSparks(state, clashX, clashY, '#ffffff', 16, 520, 'spark');
   spawnSparks(
     state,
@@ -6209,20 +6266,24 @@ function spawnDroppedWeapon(
     defender.grappleDir,
     defender.grapplePhase,
   );
-  state.droppedWeapons.push({
-    id: state.nextEntityId++,
-    style: defender.style,
-    x: pose.frontHand.x,
-    y: pose.frontHand.y,
-    vx: knockDir * (165 + Math.random() * 65),
-    vy: -560,
-    angle: 0,
-    vAngle: knockDir * 13.5,
-    facing: defender.facing,
-    life: 6.0,
-    maxLife: 6.0,
-    bounces: 0,
-  });
+  const pools = getStatePools(state);
+  state.droppedWeapons.push(
+    acquireDroppedWeapon(
+      pools,
+      state.nextEntityId++,
+      defender.style,
+      pose.frontHand.x,
+      pose.frontHand.y,
+      knockDir * (165 + Math.random() * 65),
+      -560,
+      0,
+      knockDir * 13.5,
+      defender.facing,
+      6.0,
+      6.0,
+      0,
+    ),
+  );
   spawnSparks(
     state,
     pose.frontHand.x,
@@ -6287,19 +6348,7 @@ function applyDamageHit(
     defender.invulnTimer = Math.max(defender.invulnTimer, 0.34);
     attacker.chillTimer = Math.max(attacker.chillTimer, CHILL_DURATION);
     sound.playGlacialShatter();
-    state.particles.push({
-      x: defender.x,
-      y: defender.y - 90,
-      vx: 0,
-      vy: 0,
-      size: 40,
-      color: '#38bdf8',
-      alpha: 0.96,
-      life: 0.3,
-      maxLife: 0.3,
-      gravity: 0,
-      kind: 'ring',
-    });
+    pushParticle(state, defender.x, defender.y - 90, 0, 0, 40, '#38bdf8', 0.96, 0.3, 0.3, 0, 'ring');
     spawnSparks(state, defender.x, defender.y - 90, '#bae6fd', 22, 440, 'droplet');
     spawnFloatingText(
       state,
@@ -6371,7 +6420,9 @@ function applyDamageHit(
     defender.isAI &&
     state.training.dummyBehavior !== 'sparring';
   const defenderIsCrouching =
-    defender.action === 'crouch' || defenderInput.down;
+    defender.action === 'crouch' ||
+    ((defender.action === 'idle' || defender.action === 'block') &&
+      defenderInput.down);
   const defenderStandingAutoGuard =
     defender.action === 'block' ||
     defender.action === 'idle' ||
@@ -6399,6 +6450,10 @@ function applyDamageHit(
     !isSurge &&
     !isCounterSlash &&
     defender.grounded &&
+    defender.action !== 'intro' &&
+    defender.action !== 'ko' &&
+    defender.action !== 'victory' &&
+    defender.action !== 'dash' &&
     defender.action !== 'hitstun' &&
     defender.action !== 'stunned' &&
     defender.action !== 'knockdown' &&
@@ -6477,19 +6532,7 @@ function applyDamageHit(
       defender.vx = knockDir * knockback * 0.62;
       state.hitStopTimer = 0.068;
       sound.playGlacialShatter();
-      state.particles.push({
-        x: impactX,
-        y: impactY,
-        vx: 0,
-        vy: 0,
-        size: 36,
-        color: '#fbbf24',
-        alpha: 0.95,
-        life: 0.28,
-        maxLife: 0.28,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, impactX, impactY, 0, 0, 36, '#fbbf24', 0.95, 0.28, 0.28, 0, 'ring');
       spawnSparks(state, impactX, impactY, '#fbbf24', 12, 340, 'spark');
       spawnFloatingText(
         state,
@@ -6520,6 +6563,26 @@ function applyDamageHit(
         0.78,
       );
     }
+    if (
+      attacker.style === 'void' &&
+      !isProjectile &&
+      !isCounterSlash &&
+      (attacker.action === 'attack_heavy' || attacker.action === 'skill') &&
+      defender.energy > 0
+    ) {
+      const drained = Math.min(defender.energy, 2);
+      defender.energy = Math.max(0, defender.energy - drained);
+      spawnSparks(state, defender.x, defender.y - 96, '#e11d48', 8, 260, 'ember');
+      spawnFloatingText(
+        state,
+        defender.x,
+        defender.y - 190,
+        '-2% ECLIPSE',
+        '#e11d48',
+        0.84,
+      );
+    }
+
     defender.comboStep = 1;
     defender.comboLinkTimer = 0;
     const soakedBlockBonus =
@@ -6530,11 +6593,13 @@ function applyDamageHit(
       attacker,
       energyOnBlock * soakedBlockBonus,
       attackerRes.energyGainMult,
+      state,
     );
     addEnergyWithEnchantment(
       defender,
       isProjectile ? 2 : 4,
       defenderRes.energyGainMult,
+      state,
     );
     if (
       state.mode === 'training' &&
@@ -6585,8 +6650,20 @@ function applyDamageHit(
         state.raid.shield > 0 &&
         !isSurge,
     );
+    const raidPhase2Poise = Boolean(
+      state.raid?.active &&
+        state.bossPhase2Awakened &&
+        defender.id === 'p2' &&
+        !isSurge &&
+        defender.action === 'attack_heavy' &&
+        defender.attackPhase === 'windup',
+    );
     const hasPoise =
-      earthStancePoise || ironWillPoise || hasStoneArmor || raidShieldPoise;
+      earthStancePoise ||
+      ironWillPoise ||
+      hasStoneArmor ||
+      raidShieldPoise ||
+      raidPhase2Poise;
     const wasInWindup = defender.attackPhase === 'windup';
     const isCounterHit = !hasPoise && !isProjectile && !isCounterSlash && wasInWindup;
     const isFirstStrike =
@@ -6631,7 +6708,7 @@ function applyDamageHit(
       !isProjectile &&
       !isCounterSlash &&
       attacker.perks.includes('iron_grip') &&
-      (isKick || attacker.disarmTimer > 0)
+      (isKick || attacker.disarmTimer > 0 || state.mutator === 'bare_knuckle')
         ? 1.3
         : 1;
     const stoneArmorMult = hasStoneArmor ? 0.4 : 1;
@@ -6690,7 +6767,7 @@ function applyDamageHit(
         ? 1 + ELEMENTAL_STATUS_DURATIONS.meltdownDamageVuln
         : 1;
 
-    const finalDamage = Math.max(
+    let finalDamage = Math.max(
       1,
       Math.round(
         damage *
@@ -6709,10 +6786,19 @@ function applyDamageHit(
           raidInMult,
       ),
     );
+    if (
+      !hasPoise &&
+      !isMultiHitTick &&
+      state.mutator === 'sudden_death' &&
+      state.mode !== 'training'
+    ) {
+      finalDamage = Math.max(finalDamage, defender.hp);
+    }
 
     // Weapon Disarm check: unblocked Critical Head Hit or Critical Heavy Attack on an armed opponent
     let triggeredDisarm = false;
     if (
+      state.mutator !== 'bare_knuckle' &&
       !isSurge &&
       !isProjectile &&
       !isCounterSlash &&
@@ -6774,51 +6860,26 @@ function applyDamageHit(
         state.shakeIntensity = 9;
         sound.playGlacialShatter();
         const rSpec = RAID_BOSS_SPECS[state.raid.bossId];
-        state.particles.push(
-          {
-            x: defender.x,
-            y: defender.y - 120,
-            vx: 0,
-            vy: 0,
-            size: 72,
-            color: rSpec.accentSecondary,
-            alpha: 1,
-            life: 0.4,
-            maxLife: 0.4,
-            gravity: 0,
-            kind: 'ring',
-          },
-          {
-            x: defender.x,
-            y: defender.y - 120,
-            vx: 0,
-            vy: 0,
-            size: 112,
-            color: rSpec.accentPrimary,
-            alpha: 0.72,
-            life: 0.48,
-            maxLife: 0.48,
-            gravity: 0,
-            kind: 'ring',
-          },
-        );
+        pushParticle(state, defender.x, defender.y - 120, 0, 0, 72, rSpec.accentSecondary, 1, 0.4, 0.4, 0, 'ring');
+        pushParticle(state, defender.x, defender.y - 120, 0, 0, 112, rSpec.accentPrimary, 0.72, 0.48, 0.48, 0, 'ring');
         // Shattering armor-shield crystalline fragments
         for (let sIdx = 0; sIdx < 12; sIdx++) {
           const ang = (sIdx / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
           const spd = 240 + Math.random() * 280;
-          state.particles.push({
-            x: defender.x + Math.cos(ang) * 34,
-            y: defender.y - 120 + Math.sin(ang) * 52,
-            vx: Math.cos(ang) * spd + knockDir * 70,
-            vy: Math.sin(ang) * spd - 140,
-            size: 5 + Math.random() * 4.5,
-            color: sIdx % 2 === 0 ? rSpec.accentSecondary : '#ffffff',
-            alpha: 0.96,
-            life: 0.48 + Math.random() * 0.22,
-            maxLife: 0.7,
-            gravity: 780,
-            kind: 'spark',
-          });
+          pushParticle(
+            state,
+            defender.x + Math.cos(ang) * 34,
+            defender.y - 120 + Math.sin(ang) * 52,
+            Math.cos(ang) * spd + knockDir * 70,
+            Math.sin(ang) * spd - 140,
+            5 + Math.random() * 4.5,
+            sIdx % 2 === 0 ? rSpec.accentSecondary : '#ffffff',
+            0.96,
+            0.48 + Math.random() * 0.22,
+            0.7,
+            780,
+            'spark',
+          );
         }
         spawnSparks(state, defender.x, defender.y - 120, rSpec.accentSecondary, 18, 480, 'spark');
         spawnFloatingText(
@@ -6846,19 +6907,7 @@ function applyDamageHit(
         sound.playGong(false, true);
         state.shakeTimer = 0.3;
         state.shakeIntensity = 10;
-        state.particles.push({
-          x: defender.x,
-          y: defender.y - 115,
-          vx: 0,
-          vy: 0,
-          size: 86,
-          color: rSpec.accentPrimary,
-          alpha: 0.98,
-          life: 0.45,
-          maxLife: 0.45,
-          gravity: 0,
-          kind: 'ring',
-        });
+        pushParticle(state, defender.x, defender.y - 115, 0, 0, 86, rSpec.accentPrimary, 0.98, 0.45, 0.45, 0, 'ring');
         spawnFloatingText(
           state,
           defender.x,
@@ -6868,6 +6917,43 @@ function applyDamageHit(
           1.26,
         );
       }
+    }
+
+    // Boss Phase-2 Awakening (<= 50% HP once per match for Sovereign Kurai & Eclipse Raid Titans)
+    if (
+      defender.id === 'p2' &&
+      defender.hp > 0 &&
+      defender.hp <= defender.maxHp * 0.5 &&
+      !state.bossPhase2Awakened &&
+      ((state.isBossMatch && !state.raid?.active && defender.style === 'void') ||
+        Boolean(state.raid?.active))
+    ) {
+      state.bossPhase2Awakened = true;
+      state.bossPhase2Timer = 0.85;
+      state.weatherPreset = 'eclipse';
+      state.slowMoTimer = 0.85;
+      state.slowMoDuration = 0.85;
+      state.cameraTargetZoom = 1.24;
+      state.cameraFocusX = defender.x;
+      state.cameraFocusY = defender.y - 110;
+      state.hitStopTimer = 0.1;
+      state.shakeTimer = 0.36;
+      state.shakeIntensity = 11;
+      sound.playGong(true, true);
+      const ringCol = state.raid?.active
+        ? RAID_BOSS_SPECS[state.raid.bossId].accentPrimary
+        : '#e11d48';
+      pushParticle(state, defender.x, defender.y - 110, 0, 0, 68, ringCol, 1, 0.45, 0.45, 0, 'ring');
+      pushParticle(state, defender.x, defender.y - 110, 0, 0, 118, '#a855f7', 0.85, 0.52, 0.52, 0, 'ring');
+      spawnSparks(state, defender.x, defender.y - 110, ringCol, 22, 500, 'ember');
+      spawnFloatingText(
+        state,
+        defender.x,
+        defender.y - 240,
+        'PHASE II • AWAKENED',
+        '#fda4af',
+        1.28,
+      );
     }
 
     // Dojo Bounty hit tracking for P1
@@ -6932,11 +7018,13 @@ function applyDamageHit(
       attacker,
       energyOnHit * soakedEnergyMult,
       attackerRes.energyGainMult,
+      state,
     );
     addEnergyWithEnchantment(
       defender,
       isMultiHitTick ? 3 : isProjectile ? 5 : 9,
       defenderRes.energyGainMult,
+      state,
     );
 
     // Energy Siphon perk: landing directional Kicks or Throwing Weapons drains 8% Surge energy
@@ -6972,19 +7060,7 @@ function applyDamageHit(
       defender.hp = Math.min(defender.maxHp, defender.hp + healAmount);
       defender.energy = Math.min(defender.maxEnergy, defender.energy + 25);
       sound.playSecondWind();
-      state.particles.push({
-        x: defender.x,
-        y: defender.y - 95,
-        vx: 0,
-        vy: 0,
-        size: 42,
-        color: '#a78bfa',
-        alpha: 0.96,
-        life: 0.36,
-        maxLife: 0.36,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, defender.x, defender.y - 95, 0, 0, 42, '#a78bfa', 0.96, 0.36, 0.36, 0, 'ring');
       spawnSparks(state, defender.x, defender.y - 95, '#c4b5fd', 20, 380, 'ember');
       spawnFloatingText(
         state,
@@ -7305,19 +7381,7 @@ function applyDamageHit(
             '#38bdf8',
             1.02,
           );
-          state.particles.push({
-            x: attacker.x,
-            y: attacker.y - 95,
-            vx: 0,
-            vy: 0,
-            size: 38,
-            color: '#38bdf8',
-            alpha: 0.9,
-            life: 0.3,
-            maxLife: 0.3,
-            gravity: 0,
-            kind: 'ring',
-          });
+          pushParticle(state, attacker.x, attacker.y - 95, 0, 0, 38, '#38bdf8', 0.9, 0.3, 0.3, 0, 'ring');
         }
       }
 
@@ -7413,9 +7477,10 @@ function applyDamageHit(
             : isHeavy || triggersSweepKnockdown || (isComboFinisher && attacker.action === 'skill')
               ? 0.08
               : 0.045;
-    state.hitStopTimer = isCounterHit
+    const hitstopScale = state.mutator === 'titans_scale' ? 1.35 : 1;
+    state.hitStopTimer = (isCounterHit
       ? Math.min(0.16, baseHitStop + 0.026)
-      : baseHitStop;
+      : baseHitStop) * hitstopScale;
     if (isHeavy || isCrit || triggeredDisarm || isCounterHit || triggersSweepKnockdown) {
       state.shakeTimer = Math.max(
         state.shakeTimer,
@@ -7443,19 +7508,7 @@ function applyDamageHit(
     }
 
     if (isCrit) {
-      state.particles.push({
-        x: impactX,
-        y: impactY,
-        vx: 0,
-        vy: 0,
-        size: 32,
-        color: '#fef08a',
-        alpha: 0.96,
-        life: 0.26,
-        maxLife: 0.26,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, impactX, impactY, 0, 0, 32, '#fef08a', 0.96, 0.26, 0.26, 0, 'ring');
       spawnSparks(state, impactX, impactY, '#fef08a', 18, 520, 'spark');
       spawnSparks(state, impactX, impactY, '#ffffff', 12, 460, 'spark');
     }
@@ -7579,12 +7632,7 @@ function applyDamageHit(
   }
 
   // Check if this hit just delivered the match-winning blow in the deciding round
-  if (
-    state.mode !== 'training' &&
-    defender.hp <= 0 &&
-    attacker.roundsWon + 1 >= state.roundsToWin &&
-    !(state.mode === 'survival' && attacker.id === 'p1')
-  ) {
+  if (shouldTriggerSlowMoFinisher(state, attacker, defender)) {
     triggerSlowMotionFinisher(state, impactX, impactY, attacker.style, attacker.id);
   }
 }
@@ -7595,20 +7643,23 @@ function checkCombatHits(
   p2Input: InputState,
 ) {
   // 1. Mid-Fight Weapon Clash detection (armed melee active vs armed melee active, excluding unarmed & Surges)
+  const isBareKnuckle = state.mutator === 'bare_knuckle';
   const p1IsArmedMelee =
+    !isBareKnuckle &&
     state.p1.disarmTimer <= 0 &&
     (state.p1.action === 'attack_light' || state.p1.action === 'attack_heavy') &&
     state.p1.attackPhase === 'active' &&
     !state.p1.hasHitCurrentAttack;
   const p2IsArmedMelee =
+    !isBareKnuckle &&
     state.p2.disarmTimer <= 0 &&
     (state.p2.action === 'attack_light' || state.p2.action === 'attack_heavy') &&
     state.p2.attackPhase === 'active' &&
     !state.p2.hasHitCurrentAttack;
 
   if (p1IsArmedMelee && p2IsArmedMelee) {
-    const b1 = getActiveHitbox(state.p1);
-    const b2 = getActiveHitbox(state.p2);
+    const b1 = getActiveHitbox(state.p1, isBareKnuckle);
+    const b2 = getActiveHitbox(state.p2, isBareKnuckle);
     if (b1 && b2 && rectsOverlap(b1, b2)) {
       triggerWeaponClash(state, state.p1, state.p2, b1, b2);
       return;
@@ -7628,11 +7679,11 @@ function checkCombatHits(
     ) {
       continue;
     }
-    const hitbox = getActiveHitbox(attacker);
+    const hitbox = getActiveHitbox(attacker, isBareKnuckle);
     if (!hitbox) continue;
 
     const bodyHurtbox = getHurtbox(defender);
-    const headHurtbox = getHeadHurtbox(defender, state.elapsed);
+    const headHurtbox = getHeadHurtbox(defender, state.elapsed, isBareKnuckle);
     const hitHead = rectsOverlap(hitbox, headHurtbox);
     const hitBody = rectsOverlap(hitbox, bodyHurtbox);
     if (!hitHead && !hitBody) continue;
@@ -7647,7 +7698,7 @@ function checkCombatHits(
 
     attacker.hasHitCurrentAttack = true;
     const spec = FIGHTER_SPECS[attacker.style];
-    const isDisarmed = attacker.disarmTimer > 0;
+    const isDisarmed = attacker.disarmTimer > 0 || isBareKnuckle;
 
     const earthKnockMult =
       attacker.isBoss && attacker.voidStance === 'earth' ? 1.15 : 1;
@@ -7819,30 +7870,19 @@ function checkCombatHits(
     // Tactical throwing weapons can be deflected out of mid-air by a timed armed weapon swing
     if (sw.kind === 'throw_projectile') {
       const targetArmedSwing =
+        !isBareKnuckle &&
         target.disarmTimer <= 0 &&
         (target.action === 'attack_light' || target.action === 'attack_heavy') &&
         target.attackPhase === 'active';
       if (targetArmedSwing) {
-        const deflectBox = getActiveHitbox(target);
+        const deflectBox = getActiveHitbox(target, isBareKnuckle);
         if (deflectBox && rectsOverlap(swRect, deflectBox)) {
           sw.hasHit = true;
           sw.life = 0;
           state.hitStopTimer = 0.045;
           sound.playDeflect();
-          addEnergyWithEnchantment(target, 6);
-          state.particles.push({
-            x: sw.x,
-            y: sw.y,
-            vx: 0,
-            vy: 0,
-            size: 24,
-            color: '#fef08a',
-            alpha: 0.95,
-            life: 0.22,
-            maxLife: 0.22,
-            gravity: 0,
-            kind: 'ring',
-          });
+          addEnergyWithEnchantment(target, 6, 1, state);
+          pushParticle(state, sw.x, sw.y, 0, 0, 24, '#fef08a', 0.95, 0.22, 0.22, 0, 'ring');
           spawnSparks(state, sw.x, sw.y, '#fef08a', 14, 420, 'spark');
           spawnFloatingText(
             state,
@@ -8203,6 +8243,30 @@ function checkCombatHits(
         false,
         true,
       );
+    } else if (sw.kind === 'astral_crescent') {
+      sw.hasHit = true;
+      sw.life = Math.min(sw.life, 0.12);
+      applyDamageHit(
+        state,
+        owner,
+        target,
+        defInput,
+        sw.damage,
+        sw.knockback,
+        sw.stunDuration,
+        3,
+        2,
+        false,
+        0,
+        sw.x,
+        sw.y,
+        false,
+        false,
+        false,
+        true,
+        false,
+        'Astral Crescent Wave',
+      );
     }
   }
 }
@@ -8449,19 +8513,7 @@ export function stepGame(
       sliceNearbyBamboo(state, loser.x, FLOOR_Y - 110, pushDir, 360);
       impulseNearbyLanterns(state, loser.x, 4.8, 700);
       spawnSparks(state, loser.x, loser.y - 96, winSpec.accentSecondary, 30, 560, 'spark');
-      state.particles.push({
-        x: loser.x,
-        y: loser.y - 96,
-        vx: 0,
-        vy: 0,
-        size: 72,
-        color: winSpec.accentSecondary,
-        alpha: 0.96,
-        life: 0.42,
-        maxLife: 0.42,
-        gravity: 0,
-        kind: 'ring',
-      });
+      pushParticle(state, loser.x, loser.y - 96, 0, 0, 72, winSpec.accentSecondary, 0.96, 0.42, 0.42, 0, 'ring');
       spawnFloatingText(
         state,
         ARENA_WIDTH * 0.5,
@@ -8506,27 +8558,32 @@ export function stepGame(
     state.cameraZoom += (1.18 - state.cameraZoom) * Math.min(1, realDt * 14);
 
     if (sf.particles.length < 64 && Math.random() < 0.72) {
-      spawnFreezeAuraParticle(sf, actor);
+      spawnFreezeAuraParticle(state, sf, actor);
     }
+    const pools = getStatePools(state);
     let sfWrite = 0;
     const sfArr = sf.particles;
     for (let i = 0; i < sfArr.length; i++) {
       const p = sfArr[i];
       p.life -= realDt;
-      if (p.life > 0) {
+      if (p.life > 0 && sfWrite < 64) {
         p.x += p.vx * realDt;
         p.y += p.vy * realDt;
         p.vy += p.gravity * realDt;
         sfArr[sfWrite++] = p;
+      } else {
+        releaseParticle(pools, p);
       }
     }
-    sfArr.length = sfWrite > 64 ? 64 : sfWrite;
+    sfArr.length = sfWrite;
 
     if (sf.elapsed >= sf.duration) {
       if (sf.queuedActorIds.length > 0) {
+        clearPooledList(sf.particles, pools.particles, 180);
         startSurgeClash(state);
       } else {
         const unleashIds = [...sf.unleashActorIds];
+        clearPooledList(sf.particles, pools.particles, 180);
         state.superFreeze = null;
         state.cameraZoom = 1;
         state.cameraTargetZoom = 1;
@@ -8547,8 +8604,11 @@ export function stepGame(
     }
   }
 
-  // Slow-motion final blow & Victory Pose camera focus
+  // Slow-motion final blow, Boss Phase-2 Awakening focus & Victory Pose camera focus
   let dt = realDt;
+  if (state.bossPhase2Timer > 0) {
+    state.bossPhase2Timer = Math.max(0, state.bossPhase2Timer - realDt);
+  }
   if (state.koFinisherCam) {
     state.koFinisherCam.timer = Math.max(0, state.koFinisherCam.timer - realDt);
     state.koFinisherCam.flashTimer = Math.max(
@@ -8562,6 +8622,11 @@ export function stepGame(
   if (state.slowMoTimer > 0) {
     state.slowMoTimer = Math.max(0, state.slowMoTimer - realDt);
     dt = realDt * (state.koFinisherCam ? KO_FINISHER_TIME_SCALE : SLOW_MO_SCALE);
+    if (state.bossPhase2Timer > 0 && !state.koFinisherCam) {
+      state.cameraFocusX = state.p2.x;
+      state.cameraFocusY = state.p2.y - 110;
+      state.cameraTargetZoom = 1.24;
+    }
     state.cameraZoom +=
       (state.cameraTargetZoom - state.cameraZoom) * Math.min(1, realDt * 9);
   } else if (state.phase === 'ROUND_END' || state.phase === 'MATCH_END') {
@@ -8631,19 +8696,20 @@ export function stepGame(
         if (curStep !== prevStep && state.particles.length < 100) {
           const isTitan = (f.scale ?? 1) >= 1.2;
           for (let d = 0; d < (isTitan ? 4 : 3); d++) {
-            state.particles.push({
-              x: f.x + (Math.random() - 0.5) * (isTitan ? 38 : 22),
-              y: FLOOR_Y - 3,
-              vx: -Math.sign(f.vx || f.facing) * (35 + Math.random() * 55) + (Math.random() - 0.5) * 30,
-              vy: -(24 + Math.random() * 44),
-              size: (isTitan ? 5.5 : 3.8) + Math.random() * 3,
-              color: 'rgba(214, 198, 178, 0.52)',
-              alpha: 0.55,
-              life: 0.34,
-              maxLife: 0.34,
-              gravity: 110,
-              kind: 'dust',
-            });
+            pushParticle(
+              state,
+              f.x + (Math.random() - 0.5) * (isTitan ? 38 : 22),
+              FLOOR_Y - 3,
+              -Math.sign(f.vx || f.facing) * (35 + Math.random() * 55) + (Math.random() - 0.5) * 30,
+              -(24 + Math.random() * 44),
+              (isTitan ? 5.5 : 3.8) + Math.random() * 3,
+              'rgba(214, 198, 178, 0.52)',
+              0.55,
+              0.34,
+              0.34,
+              110,
+              'dust',
+            );
           }
         }
       }
@@ -8660,9 +8726,13 @@ export function stepGame(
   }
 
   // Zero-allocation in-place compaction + bounded pools for locked 60 FPS on mobile
+  const pools = getStatePools(state);
   const MAX_COMBAT_PARTICLES = 110;
   const pArr = state.particles;
   const pStart = pArr.length > MAX_COMBAT_PARTICLES ? pArr.length - MAX_COMBAT_PARTICLES : 0;
+  for (let i = 0; i < pStart; i++) {
+    releaseParticle(pools, pArr[i]);
+  }
   let pWrite = 0;
   for (let i = pStart; i < pArr.length; i++) {
     const p = pArr[i];
@@ -8677,6 +8747,8 @@ export function stepGame(
         p.vx *= 0.7;
       }
       pArr[pWrite++] = p;
+    } else {
+      releaseParticle(pools, p);
     }
   }
   pArr.length = pWrite;
@@ -8684,12 +8756,17 @@ export function stepGame(
   const MAX_AFTERIMAGES = 16;
   const imgArr = state.afterimages;
   const imgStart = imgArr.length > MAX_AFTERIMAGES ? imgArr.length - MAX_AFTERIMAGES : 0;
+  for (let i = 0; i < imgStart; i++) {
+    releaseAfterimage(pools, imgArr[i]);
+  }
   let imgWrite = 0;
   for (let i = imgStart; i < imgArr.length; i++) {
     const img = imgArr[i];
     img.alpha -= dt * 3.8;
     if (img.alpha > 0.02) {
       imgArr[imgWrite++] = img;
+    } else {
+      releaseAfterimage(pools, img);
     }
   }
   imgArr.length = imgWrite;
@@ -8697,6 +8774,9 @@ export function stepGame(
   const MAX_FLOATING_TEXTS = 18;
   const ftArr = state.floatingTexts;
   const ftStart = ftArr.length > MAX_FLOATING_TEXTS ? ftArr.length - MAX_FLOATING_TEXTS : 0;
+  for (let i = 0; i < ftStart; i++) {
+    releaseFloatingText(pools, ftArr[i]);
+  }
   const ftDrag = Math.pow(0.25, dt);
   let ftWrite = 0;
   for (let i = ftStart; i < ftArr.length; i++) {
@@ -8706,6 +8786,8 @@ export function stepGame(
       ft.y += ft.vy * dt;
       ft.vy *= ftDrag;
       ftArr[ftWrite++] = ft;
+    } else {
+      releaseFloatingText(pools, ft);
     }
   }
   ftArr.length = ftWrite;
@@ -8714,7 +8796,10 @@ export function stepGame(
     state.disarmBannerTimer = Math.max(0, state.disarmBannerTimer - realDt);
   }
 
-  state.droppedWeapons.forEach((dw) => {
+  let dwWrite = 0;
+  const dwArr = state.droppedWeapons;
+  for (let i = 0; i < dwArr.length; i++) {
+    const dw = dwArr[i];
     dw.life -= dt;
     const floorStopY = FLOOR_Y - 5;
     if (dw.y < floorStopY || dw.vy < 0) {
@@ -8741,10 +8826,18 @@ export function stepGame(
       dw.x += dw.vx * dt;
       dw.vx *= Math.pow(0.02, dt);
     }
-  });
-  state.droppedWeapons = state.droppedWeapons.filter((dw) => dw.life > 0);
+    if (dw.life > 0) {
+      dwArr[dwWrite++] = dw;
+    } else {
+      releaseDroppedWeapon(pools, dw);
+    }
+  }
+  dwArr.length = dwWrite;
 
-  state.shockwaves.forEach((sw) => {
+  let swWrite = 0;
+  const swArr = state.shockwaves;
+  for (let i = 0; i < swArr.length; i++) {
+    const sw = swArr[i];
     sw.life -= dt;
     sw.hitCooldown = Math.max(0, sw.hitCooldown - dt);
     sw.x += sw.vx * dt;
@@ -8818,6 +8911,16 @@ export function stepGame(
       spawnSparks(state, sw.x + (Math.random() - 0.5) * 58, FLOOR_Y - Math.random() * 240, '#ef4444', 2, 300, 'ember');
     } else if (sw.kind === 'venom_wave' && Math.random() < 0.75) {
       spawnSparks(state, sw.x, sw.y, '#a855f7', 1, 150, 'ember');
+    } else if (sw.kind === 'astral_crescent' && Math.random() < 0.88) {
+      spawnSparks(
+        state,
+        sw.x,
+        sw.y + (Math.random() - 0.5) * 86,
+        Math.random() < 0.55 ? '#e11d48' : '#a855f7',
+        2,
+        240,
+        'ember',
+      );
     } else if (sw.kind === 'throw_projectile' && Math.random() < 0.55) {
       const pStyle = sw.projectileStyle ?? sw.style;
       const tSpec = THROW_SPECS[pStyle];
@@ -8837,16 +8940,23 @@ export function stepGame(
               : 'ember',
       );
     }
-  });
-  state.shockwaves = state.shockwaves.filter(
-    (sw) =>
+    const keepSw =
       sw.life > 0 &&
       (sw.kind === 'solar_beam' ||
-        (sw.x > STAGE_LEFT - 140 && sw.x < STAGE_RIGHT + 140)),
-  );
+        (sw.x > STAGE_LEFT - 140 && sw.x < STAGE_RIGHT + 140));
+    if (keepSw) {
+      swArr[swWrite++] = sw;
+    } else {
+      releaseShockwave(pools, sw);
+    }
+  }
+  swArr.length = swWrite;
 
   // Update Tidal Blink mist, Venom Blossom spores, and Magma Meltdown patches
-  state.mistZones.forEach((mz) => {
+  let mzWrite = 0;
+  const mzArr = state.mistZones;
+  for (let i = 0; i < mzArr.length; i++) {
+    const mz = mzArr[i];
     mz.life -= dt;
     if (state.phase === 'FIGHTING') {
       const target = mz.ownerId === 'p1' ? state.p2 : state.p1;
@@ -8877,8 +8987,13 @@ export function stepGame(
         }
       }
     }
-  });
-  state.mistZones = state.mistZones.filter((mz) => mz.life > 0);
+    if (mz.life > 0) {
+      mzArr[mzWrite++] = mz;
+    } else {
+      releaseMistZone(pools, mz);
+    }
+  }
+  mzArr.length = mzWrite;
 
   // Match phase state machine
   if (state.phase === 'ROUND_INTRO') {
@@ -8981,6 +9096,11 @@ export function stepGame(
           } else if (state.p2.roundsWon >= state.roundsToWin) {
             state.phase = 'MATCH_END';
             state.winnerId = 'p2';
+            state.victoryQuote = getVictoryQuote(
+              state.p2.style,
+              state.p1.style,
+              state.p2.isBoss,
+            );
             state.isPerfectRoundBanner = false;
             state.bannerText = 'SURVIVAL ENDED';
             state.bannerSubtext = `Final Win Streak: ${state.survivalStreak} ${
@@ -9014,6 +9134,20 @@ export function stepGame(
               nextP1Idx !== -1 ? 'p1' : nextP2Idx !== -1 ? 'p2' : 'draw';
             state.phase = 'MATCH_END';
             state.winnerId = winSide;
+            state.victoryQuote =
+              winSide === 'p1'
+                ? getVictoryQuote(
+                    state.p1.style,
+                    state.p2.style,
+                    state.p1.isBoss,
+                  )
+                : winSide === 'p2'
+                  ? getVictoryQuote(
+                      state.p2.style,
+                      state.p1.style,
+                      state.p2.isBoss,
+                    )
+                  : '';
             state.isPerfectRoundBanner = false;
             state.bannerText =
               winSide === 'p1'
@@ -9068,15 +9202,10 @@ export function stepGame(
               );
               state.p1.hp = Math.min(state.p1.maxHp, state.p1.hp + heal);
               state.p1.displayHp = state.p1.hp;
-              state.p1.action = 'idle';
-              state.p1.actionTime = 0;
               state.p1.x = Math.min(state.p1.x, ARENA_WIDTH * 0.5 - 120);
-              state.p1.facing = 1;
-              state.p1.vx = 0;
-              state.p1.vy = 0;
               state.p1.y = FLOOR_Y;
-              state.p1.grounded = true;
-              clearElementalStatuses(state.p1);
+              state.p1.facing = 1;
+              resetTransientFighterState(state.p1);
               spawnFloatingText(
                 state,
                 state.p1.x,
@@ -9114,15 +9243,10 @@ export function stepGame(
               );
               state.p2.hp = Math.min(state.p2.maxHp, state.p2.hp + heal);
               state.p2.displayHp = state.p2.hp;
-              state.p2.action = 'idle';
-              state.p2.actionTime = 0;
               state.p2.x = Math.max(state.p2.x, ARENA_WIDTH * 0.5 + 120);
-              state.p2.facing = -1;
-              state.p2.vx = 0;
-              state.p2.vy = 0;
               state.p2.y = FLOOR_Y;
-              state.p2.grounded = true;
-              clearElementalStatuses(state.p2);
+              state.p2.facing = -1;
+              resetTransientFighterState(state.p2);
               spawnFloatingText(
                 state,
                 state.p2.x,
@@ -9133,16 +9257,11 @@ export function stepGame(
               );
             }
 
-            state.shockwaves = [];
-            state.droppedWeapons = [];
-            state.mistZones = [];
-            state.afterimages = [];
-            state.activeAssists = [];
-            state.hazards = [];
-            state.koFinisherCam = null;
+            state.ai = createInitialAIState();
+            state.ai1 = createInitialAIState();
+            resetGlobalTransientMatchState(state);
+            state.stageProps = createStageProps(state.arena);
             state.bountyTracker.p1TookGuardChipThisRound = false;
-            state.surgeClash = null;
-            state.superFreeze = null;
             state.phase = 'ROUND_INTRO';
             state.introActive = true;
             state.introElapsed = 0;
@@ -9168,6 +9287,11 @@ export function stepGame(
           const winSpec = FIGHTER_SPECS[state.p1.style];
           state.phase = 'MATCH_END';
           state.winnerId = 'p1';
+          state.victoryQuote = getVictoryQuote(
+            state.p1.style,
+            state.p2.style,
+            state.p1.isBoss,
+          );
           state.isPerfectRoundBanner = false;
           state.bannerText =
             state.mode === 'local_pvp'
@@ -9190,6 +9314,11 @@ export function stepGame(
           const winSpec = FIGHTER_SPECS[state.p2.style];
           state.phase = 'MATCH_END';
           state.winnerId = 'p2';
+          state.victoryQuote = getVictoryQuote(
+            state.p2.style,
+            state.p1.style,
+            state.p2.isBoss,
+          );
           state.isPerfectRoundBanner = false;
           state.bannerText =
             state.mode === 'local_pvp'
@@ -9325,6 +9454,51 @@ export function stepGame(
   resolvePushboxes(state.p1, state.p2);
 
   if (isFighting) {
+    // Sovereign Kurai Phase-2 Shadow-Clone Ambush & cooldowns
+    if (state.kuraiWaveCooldown > 0) {
+      state.kuraiWaveCooldown = Math.max(0, state.kuraiWaveCooldown - dt);
+    }
+    if (
+      state.p2.isBoss &&
+      state.p2.style === 'void' &&
+      state.bossPhase2Awakened &&
+      !state.raid?.active
+    ) {
+      state.kuraiAmbushCooldown = Math.max(0, state.kuraiAmbushCooldown - dt);
+      if (state.kuraiAmbushTimer > 0) {
+        state.kuraiAmbushTimer = Math.max(0, state.kuraiAmbushTimer - dt);
+        state.p2.vx = 0;
+        state.p2.invulnTimer = Math.max(state.p2.invulnTimer, 0.08);
+        if (state.kuraiAmbushTimer === 0 && state.p1.action !== 'ko') {
+          const behindX = Math.max(
+            STAGE_LEFT + 34,
+            Math.min(STAGE_RIGHT - 34, state.p1.x - state.p1.facing * 82),
+          );
+          state.p2.x = behindX;
+          state.p2.y = FLOOR_Y;
+          state.p2.grounded = true;
+          state.p2.facing = state.p1.x >= state.p2.x ? 1 : -1;
+          pushAfterimage(state, state.p2.x, state.p2.y, state.p2.facing, 'void', 'attack_heavy', 0.04, 1, 0.88);
+          spawnSparks(state, state.p2.x, state.p2.y - 96, '#e11d48', 14, 380, 'ember');
+          startAttack(state.p2, state.p1, 'heavy', 1, emptyInput, state);
+        }
+      } else if (
+        state.kuraiAmbushCooldown <= 0 &&
+        isActionable(state.p2) &&
+        state.p2.grounded &&
+        state.p1.action !== 'ko' &&
+        Math.abs(state.p1.x - state.p2.x) >= 135
+      ) {
+        state.kuraiAmbushTimer = 0.28;
+        state.kuraiAmbushCooldown = 7.2;
+        state.kuraiAmbushDir = state.p2.facing;
+        pushAfterimage(state, state.p2.x, state.p2.y, state.p2.facing, 'void', state.p2.action, state.p2.actionTime, 1, 0.9);
+        spawnSparks(state, state.p2.x, state.p2.y - 94, '#a855f7', 14, 340, 'ember');
+        spawnFloatingText(state, state.p2.x, state.p2.y - 196, 'SHADOW AMBUSH', '#e11d48', 1.04);
+        sound.playDodge();
+      }
+    }
+
     checkCombatHits(state, p1Input, p2Input);
     stepActiveAssists(state, dt, p1Input, p2Input);
     stepRaidAndStageHazards(state, dt, p1Input, p2Input);
@@ -9421,8 +9595,18 @@ export function stepGame(
         (state.p1.skillCooldowns[0] > 0 ||
           state.p1.skillCooldowns[1] > 0 ||
           state.p1.skillCooldowns[2] > 0 ||
+          state.p2.skillCooldowns[0] > 0 ||
+          state.p2.skillCooldowns[1] > 0 ||
+          state.p2.skillCooldowns[2] > 0 ||
           state.p1.dodgeCooldown > 0 ||
-          state.p1.energy < state.p1.maxEnergy);
+          state.p2.dodgeCooldown > 0 ||
+          state.p1.disarmTimer > 0 ||
+          state.p2.disarmTimer > 0 ||
+          state.p1.energy < state.p1.maxEnergy ||
+          state.mistZones.length > 0 ||
+          state.droppedWeapons.length > 0 ||
+          hasAnyActiveElementalStatus(state.p1) ||
+          hasAnyActiveElementalStatus(state.p2));
       if (
         state.p1.hp < state.p1.maxHp ||
         state.p2.hp < state.p2.maxHp ||
@@ -9456,6 +9640,17 @@ export function stepGame(
               state.p2.skillCooldowns = [0, 0, 0];
               state.p1.dodgeCooldown = 0;
               state.p2.dodgeCooldown = 0;
+              state.p1.throwCooldown = 0;
+              state.p2.throwCooldown = 0;
+              state.p1.assistCooldown = 0;
+              state.p2.assistCooldown = 0;
+              state.p1.disarmTimer = 0;
+              state.p2.disarmTimer = 0;
+              clearElementalStatuses(state.p1);
+              clearElementalStatuses(state.p2);
+              clearPooledList(state.mistZones, pools.mistZones, 20);
+              clearPooledList(state.droppedWeapons, pools.droppedWeapons, 16);
+              clearPooledList(state.shockwaves, pools.shockwaves, 32);
             }
           }
         } else if (autoRefillOn) {
@@ -9514,6 +9709,11 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
     ai1DifficultyLevel: state.ai1DifficultyLevel,
     ai2DifficultyLevel: state.ai2DifficultyLevel,
     isBossMatch: state.isBossMatch,
+    mutator: state.mutator,
+    weatherPreset: state.weatherPreset,
+    bossPhase2Awakened: state.bossPhase2Awakened,
+    bossPhase2Timer: state.bossPhase2Timer,
+    victoryQuote: state.victoryQuote,
     bannerText: state.bannerText,
     bannerSubtext: state.bannerSubtext,
     isPerfectRoundBanner: state.isPerfectRoundBanner,
@@ -9703,19 +9903,7 @@ function stepActiveAssists(
         a.stepTime = 0;
         a.stepHit = false;
         // Crisp landing dust ring on assist touch-down
-        state.particles.push({
-          x: a.x,
-          y: FLOOR_Y - 3,
-          vx: 0,
-          vy: 0,
-          size: 24,
-          color: spec.accentPrimary,
-          alpha: 0.65,
-          life: 0.24,
-          maxLife: 0.24,
-          gravity: 0,
-          kind: 'ring',
-        });
+        pushParticle(state, a.x, FLOOR_Y - 3, 0, 0, 24, spec.accentPrimary, 0.65, 0.24, 0.24, 0, 'ring');
         const s0 = steps[0];
         if (s0) {
           a.visualAction = s0.visualAction;
@@ -9845,36 +10033,19 @@ function stepRaidAndStageHazards(
           STAGE_LEFT + 60,
           Math.min(STAGE_RIGHT - 60, state.p1.x + (Math.random() - 0.5) * 60),
         );
-        state.hazards.push({
-          id: state.nextEntityId++,
-          kind: rSpec.hazardKind,
-          owner: 'boss',
-          x: primaryX,
-          width: 112,
-          timer: 0,
-          telegraphDuration: 1.2,
-          eruptDuration: 0.45,
-          erupted: false,
-          hitP1: false,
-          hitP2: false,
-          accent: rSpec.accentPrimary,
-        });
+        pushHazard(state, rSpec.hazardKind, 'boss', primaryX, 112, 1.2, 0.45, rSpec.accentPrimary);
         if (state.raid.phase === 3 && state.raid.bossId === 'void_archon') {
           const offsetX = primaryX > ARENA_WIDTH * 0.5 ? primaryX - 210 : primaryX + 210;
-          state.hazards.push({
-            id: state.nextEntityId++,
-            kind: 'void_rift',
-            owner: 'boss',
-            x: Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, offsetX)),
-            width: 96,
-            timer: 0,
-            telegraphDuration: 1.2,
-            eruptDuration: 0.45,
-            erupted: false,
-            hitP1: false,
-            hitP2: false,
-            accent: rSpec.accentSecondary,
-          });
+          pushHazard(
+            state,
+            'void_rift',
+            'boss',
+            Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, offsetX)),
+            96,
+            1.2,
+            0.45,
+            rSpec.accentSecondary,
+          );
         }
       }
     }
@@ -9893,40 +10064,14 @@ function stepRaidAndStageHazards(
             (state.p1.x + state.p2.x) * 0.5 + (Math.random() - 0.5) * 260,
           ),
         );
-        state.hazards.push({
-          id: state.nextEntityId++,
-          kind: 'stage_lightning',
-          owner: 'stage',
-          x: targetX,
-          width: 92,
-          timer: 0,
-          telegraphDuration: 1.2,
-          eruptDuration: 0.36,
-          erupted: false,
-          hitP1: false,
-          hitP2: false,
-          accent: '#38bdf8',
-        });
+        pushHazard(state, 'stage_lightning', 'stage', targetX, 92, 1.2, 0.36, '#38bdf8');
       }
     } else if (state.arena === 'forge') {
       state.stageHazardTimer -= dt;
       if (state.stageHazardTimer <= 0) {
         state.stageHazardTimer = 7.0 + Math.random() * 2.0;
         const ventX = ARENA_WIDTH * 0.5 + (Math.random() - 0.5) * 240;
-        state.hazards.push({
-          id: state.nextEntityId++,
-          kind: 'steam_vent',
-          owner: 'stage',
-          x: ventX,
-          width: 118,
-          timer: 0,
-          telegraphDuration: 1.2,
-          eruptDuration: 0.48,
-          erupted: false,
-          hitP1: false,
-          hitP2: false,
-          accent: '#fb923c',
-        });
+        pushHazard(state, 'steam_vent', 'stage', ventX, 118, 1.2, 0.48, '#fb923c');
       }
     } else if (state.arena === 'bamboo' || state.arena === 'sunset') {
       if (state.windGustTimer > 0) {
@@ -10065,6 +10210,8 @@ function stepRaidAndStageHazards(
 
     if (h.timer < h.telegraphDuration + h.eruptDuration) {
       state.hazards[write++] = h;
+    } else {
+      releaseHazard(getStatePools(state), h);
     }
   }
   state.hazards.length = write;

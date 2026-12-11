@@ -17,14 +17,23 @@ export interface ClothChain {
   nodes: ClothNode[];
   segLen: number;
   lastTime: number;
+  lastFacing: 1 | -1;
 }
 
 const MAX_CHAINS = 96;
 const chainPool = new Map<string, ClothChain>();
 
+// Pre-allocated scratch buffers for drawTaperedClothRibbon (zero per-frame allocations)
+const MAX_RIBBON_NODES = 16;
+const ribbonLeftX = new Float64Array(MAX_RIBBON_NODES);
+const ribbonLeftY = new Float64Array(MAX_RIBBON_NODES);
+const ribbonRightX = new Float64Array(MAX_RIBBON_NODES);
+const ribbonRightY = new Float64Array(MAX_RIBBON_NODES);
+
 /**
  * Steps and returns a 3-4 node spring-damper ribbon chain anchored at (anchorX, anchorY).
- * Automatically resets cleanly on teleport / loop jumps (distance > 115px) or large time jumps.
+ * Automatically resets cleanly on teleport / loop jumps (distance > 115px) or large time jumps,
+ * and smoothly damps + redirects trailing nodes across sudden facing reversals.
  */
 export function stepClothChain(
   key: string,
@@ -63,7 +72,7 @@ export function stepClothChain(
       const ny = anchorY + i * segLen * restDirY;
       nodes.push({x: nx, y: ny, px: nx, py: ny});
     }
-    chain = {nodes, segLen, lastTime: elapsed};
+    chain = {nodes, segLen, lastTime: elapsed, lastFacing: facing};
     chainPool.set(key, chain);
     return nodes;
   }
@@ -86,12 +95,29 @@ export function stepClothChain(
     }
     chain.lastTime = elapsed;
     chain.segLen = segLen;
+    chain.lastFacing = facing;
     return nodes;
   }
 
   // Same frame re-draw (e.g. afterimage or outline pass): return without re-stepping
   if (rawDt <= 0.0005) {
     return nodes;
+  }
+
+  // Smoothly damp & softly flip trailing offset when facing reverses (e.g., dodge phase-through)
+  if (chain.lastFacing !== facing) {
+    chain.lastFacing = facing;
+    for (let i = 1; i < count; i++) {
+      const n = nodes[i];
+      const relX = n.x - anchorX;
+      // Gently fold trailing ribbon across anchor instead of violently snapping
+      const targetX = anchorX - relX * 0.45 - facing * i * segLen * 0.38;
+      const vx = (n.x - n.px) * 0.18;
+      const vy = (n.y - n.py) * 0.25;
+      n.x = targetX;
+      n.px = targetX - vx;
+      n.py = n.y - vy;
+    }
   }
 
   const dt = Math.min(0.033, rawDt);
@@ -108,12 +134,18 @@ export function stepClothChain(
   const baseWindX = (opts.windX ?? 0) - facing * 135;
   const flutterAmp = opts.flutterAmp ?? 190;
   const flutterFreq = opts.flutterFreq ?? 9.5;
+  const maxStepVel = Math.max(6, segLen * 1.15);
 
   // Verlet integration for trailing nodes
   for (let i = 1; i < count; i++) {
     const n = nodes[i];
-    const vx = (n.x - n.px) * damping;
-    const vy = (n.y - n.py) * damping;
+    let vx = (n.x - n.px) * damping;
+    let vy = (n.y - n.py) * damping;
+    if (vx > maxStepVel) vx = maxStepVel;
+    else if (vx < -maxStepVel) vx = -maxStepVel;
+    if (vy > maxStepVel) vy = maxStepVel;
+    else if (vy < -maxStepVel) vy = -maxStepVel;
+
     n.px = n.x;
     n.py = n.y;
 
@@ -156,7 +188,7 @@ export function stepClothChain(
 
 /**
  * Draws a tapered, smooth quadratic cloth ribbon from a 3-4 node ClothNode chain.
- * Zero ctx.shadowBlur for locked 60 FPS on Android.
+ * Zero ctx.shadowBlur and zero per-frame array allocations for locked 60 FPS on Android.
  */
 export function drawTaperedClothRibbon(
   ctx: CanvasRenderingContext2D,
@@ -167,15 +199,12 @@ export function drawTaperedClothRibbon(
   strokeStyle?: string,
   strokeWidth = 1,
 ) {
-  const len = nodes.length;
+  const len = Math.min(nodes.length, MAX_RIBBON_NODES);
   if (len < 2) return;
 
-  const leftPts: Vec2[] = [];
-  const rightPts: Vec2[] = [];
-
   for (let i = 0; i < len; i++) {
-    const prev = nodes[Math.max(0, i - 1)];
-    const next = nodes[Math.min(len - 1, i + 1)];
+    const prev = nodes[i > 0 ? i - 1 : 0];
+    const next = nodes[i + 1 < len ? i + 1 : len - 1];
     let tx = next.x - prev.x;
     let ty = next.y - prev.y;
     const tLen = Math.hypot(tx, ty) || 1;
@@ -185,25 +214,32 @@ export function drawTaperedClothRibbon(
     const ny = tx;
     const frac = i / (len - 1);
     const hw = baseHalfWidth + (tipHalfWidth - baseHalfWidth) * frac;
-    leftPts.push({x: nodes[i].x + nx * hw, y: nodes[i].y + ny * hw});
-    rightPts.push({x: nodes[i].x - nx * hw, y: nodes[i].y - ny * hw});
+    const cur = nodes[i];
+    ribbonLeftX[i] = cur.x + nx * hw;
+    ribbonLeftY[i] = cur.y + ny * hw;
+    ribbonRightX[i] = cur.x - nx * hw;
+    ribbonRightY[i] = cur.y - ny * hw;
   }
 
   ctx.beginPath();
-  ctx.moveTo(leftPts[0].x, leftPts[0].y);
+  ctx.moveTo(ribbonLeftX[0], ribbonLeftY[0]);
   for (let i = 1; i < len - 1; i++) {
-    const mx = (leftPts[i].x + leftPts[i + 1].x) * 0.5;
-    const my = (leftPts[i].y + leftPts[i + 1].y) * 0.5;
-    ctx.quadraticCurveTo(leftPts[i].x, leftPts[i].y, mx, my);
+    const lx = ribbonLeftX[i];
+    const ly = ribbonLeftY[i];
+    const mx = (lx + ribbonLeftX[i + 1]) * 0.5;
+    const my = (ly + ribbonLeftY[i + 1]) * 0.5;
+    ctx.quadraticCurveTo(lx, ly, mx, my);
   }
-  ctx.lineTo(leftPts[len - 1].x, leftPts[len - 1].y);
-  ctx.lineTo(rightPts[len - 1].x, rightPts[len - 1].y);
+  ctx.lineTo(ribbonLeftX[len - 1], ribbonLeftY[len - 1]);
+  ctx.lineTo(ribbonRightX[len - 1], ribbonRightY[len - 1]);
   for (let i = len - 2; i >= 1; i--) {
-    const mx = (rightPts[i].x + rightPts[i - 1].x) * 0.5;
-    const my = (rightPts[i].y + rightPts[i - 1].y) * 0.5;
-    ctx.quadraticCurveTo(rightPts[i].x, rightPts[i].y, mx, my);
+    const rx = ribbonRightX[i];
+    const ry = ribbonRightY[i];
+    const mx = (rx + ribbonRightX[i - 1]) * 0.5;
+    const my = (ry + ribbonRightY[i - 1]) * 0.5;
+    ctx.quadraticCurveTo(rx, ry, mx, my);
   }
-  ctx.lineTo(rightPts[0].x, rightPts[0].y);
+  ctx.lineTo(ribbonRightX[0], ribbonRightY[0]);
   ctx.closePath();
 
   ctx.fillStyle = fillStyle;

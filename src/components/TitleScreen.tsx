@@ -2,7 +2,6 @@ import {useEffect, useRef, useState} from 'react';
 import {SlidersHorizontal, Swords} from 'lucide-react';
 import {syncCanvasDpr} from '../game/canvas';
 import {ARENA_HEIGHT, ARENA_WIDTH} from '../game/constants';
-import {useDevUnlockAll} from '../game/devMode';
 import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {KeybindConfig} from '../game/keybinds';
 import {renderTitleBackdrop} from '../game/renderer';
@@ -50,6 +49,7 @@ interface TitleScreenProps {
   onRefreshBounties?: () => void;
   autoOpenSettingsTab?: SettingsTabId | null;
   onConsumeAutoOpenSettings?: () => void;
+  onSettingsOpenChange?: (open: boolean) => void;
 }
 
 export function TitleScreen({
@@ -84,6 +84,7 @@ export function TitleScreen({
   onRefreshBounties,
   autoOpenSettingsTab,
   onConsumeAutoOpenSettings,
+  onSettingsOpenChange,
 }: TitleScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(
@@ -94,6 +95,13 @@ export function TitleScreen({
   );
 
   useEffect(() => {
+    onSettingsOpenChange?.(settingsOpen);
+    return () => {
+      onSettingsOpenChange?.(false);
+    };
+  }, [settingsOpen, onSettingsOpenChange]);
+
+  useEffect(() => {
     if (autoOpenSettingsTab) {
       setSettingsInitialTab(autoOpenSettingsTab);
       setSettingsOpen(true);
@@ -101,14 +109,8 @@ export function TitleScreen({
     }
   }, [autoOpenSettingsTab, onConsumeAutoOpenSettings]);
 
-  const [devUnlockAll] = useDevUnlockAll();
-  const voidUnlocked = stats.arcadeClears.length > 0 || devUnlockAll;
   const backdropTheme: ArenaStageId =
-    arenaSelection === 'random'
-      ? 'sunset'
-      : arenaSelection === 'void_eclipse' && !voidUnlocked
-        ? 'sunset'
-        : arenaSelection;
+    arenaSelection === 'random' ? 'sunset' : arenaSelection;
 
   useEffect(() => {
     const canvas = bgCanvasRef.current;
