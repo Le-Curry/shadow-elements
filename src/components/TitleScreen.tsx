@@ -87,12 +87,20 @@ export function TitleScreen({
   onSettingsOpenChange,
 }: TitleScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playGuardUntilRef = useRef(0);
   const [settingsOpen, setSettingsOpen] = useState(
     () => autoOpenSettingsTab !== null && autoOpenSettingsTab !== undefined,
   );
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>(
     () => autoOpenSettingsTab ?? 'general',
   );
+
+  const handlePlayGuarded = () => {
+    const now = performance.now();
+    if (now < playGuardUntilRef.current) return;
+    playGuardUntilRef.current = now + 350;
+    onPlay();
+  };
 
   useEffect(() => {
     onSettingsOpenChange?.(settingsOpen);
@@ -166,7 +174,7 @@ export function TitleScreen({
         {/* 2 & 3. Primary PLAY + Secondary SETTINGS */}
         <div className="w-full max-w-[240px] sm:max-w-[280px] md:max-w-[300px] flex flex-col gap-3 sm:gap-3.5">
           <button
-            type="button" onClick={onPlay}
+            type="button" onClick={handlePlayGuarded}
             className="w-full min-h-[52px] sm:min-h-[58px] px-6 sm:px-8 py-3 sm:py-3.5 rounded-xl font-display text-title-cta font-extrabold tracking-[0.2em] sm:tracking-[0.22em] uppercase text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_32px_rgba(245,158,11,0.42)] hover:brightness-110 hover:shadow-[0_0_44px_rgba(251,191,36,0.58)] active:scale-[0.985] transition-all duration-150 cursor-pointer inline-flex items-center justify-center gap-2.5 sm:gap-3 whitespace-nowrap"
           >
             <Swords className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />

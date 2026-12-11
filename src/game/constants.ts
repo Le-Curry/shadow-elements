@@ -87,8 +87,6 @@ export const GRAVITY = 2150;
 export const ROUND_TIME_SECONDS = 60;
 export const INPUT_BUFFER_WINDOW = 0.16; // 160ms forgiving free-flow input buffer
 export const COMBO_LINK_WINDOW = 0.38; // 380ms rhythm window after hit to chain next combo step
-export const WALL_JUMP_EDGE_MARGIN = 115; // Forgiving proximity (>110px) to arena walls for wall-jump kick
-export const KNEE_STRIKE_MAX_RANGE = 220; // Generous tracking range for Forward + Kick knee lunge
 export const DYNAMIC_COMBO_ENERGY_BONUS_PCT = 0.1; // +10% Surge energy for 4+ hit, 3+ category combo
 export const ROUNDS_TO_WIN = 2;
 
@@ -250,13 +248,7 @@ export const DISARM_CHANCE = 0.25;
 export const DISARM_DURATION = 8.0;
 export const THROW_COOLDOWN = 6.0;
 
-export const SKILL_COOLDOWN = 13.0;
-export const EMBER_COUNTER_DURATION = 0.6;
-export const STONE_SKIN_DURATION = 2.5;
-export const MIST_ZONE_DURATION = 2.4;
-export const GLACIAL_MIRROR_DURATION = 0.8;
 export const CHILL_DURATION = 2.5;
-export const VOID_PHASE_DURATION = 0.45;
 
 export interface SignatureSkillSpec {
   name: string;

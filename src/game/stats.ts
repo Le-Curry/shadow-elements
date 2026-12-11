@@ -38,7 +38,7 @@ function sanitizeStylesList(raw: unknown): PlayableElementStyle[] {
 
 function sanitizeStats(raw: unknown): PlayerStats {
   const defaults = createDefaultStats();
-  if (!raw || typeof raw !== 'object') return defaults;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
   const obj = raw as Record<string, unknown>;
 
   const toCount = (v: unknown): number =>

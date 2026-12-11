@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Check, Copy, Crown, Download, Film, Play, Trash2, X} from 'lucide-react';
 import {ARENA_SPECS, FIGHTER_SPECS} from '../game/constants';
 import {
@@ -88,6 +88,16 @@ export function MatchReplaysContent({
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCopyCode = async (replay: SavedReplay) => {
     try {
@@ -105,7 +115,11 @@ export function MatchReplaysContent({
         document.body.removeChild(ta);
       }
       setCopiedId(replay.id);
-      window.setTimeout(() => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
         setCopiedId((prev) => (prev === replay.id ? null : prev));
       }, 2000);
     } catch {

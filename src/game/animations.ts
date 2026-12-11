@@ -856,7 +856,7 @@ export function getJointAngles(
         };
       }
       if (style === 'metal') {
-        // Jin: Twin Hook Swords crossed crescent lock & parry-slash lunge
+        // Jin: Twin Hook Swords crossed crescent lock & counter-slash lunge
         return {
           ...idle,
           pelvisY: -66,

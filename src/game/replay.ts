@@ -473,8 +473,12 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
       return {ok: false, error: 'Replay code is too large to import.'};
     }
     const jsonStr = fromBase64Url(trimmed.slice(REPLAY_CODE_PREFIX.length));
-    const obj = JSON.parse(jsonStr) as Record<string, unknown>;
-    if (!obj || typeof obj !== 'object' || obj.v !== 1) {
+    const parsed = JSON.parse(jsonStr) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {ok: false, error: 'Unsupported or corrupted replay version.'};
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (obj.v !== 1) {
       return {ok: false, error: 'Unsupported or corrupted replay version.'};
     }
     if (typeof obj.s !== 'number' || !Number.isFinite(obj.s)) {

@@ -12,7 +12,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
-import {FIGHTER_SPECS} from '../game/constants';
+import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
   getFighterCosmetics,
   getNameplateStyleSpec,
@@ -34,22 +34,7 @@ import {
   ElementStyle,
   FighterCosmetics,
   PlayableElementStyle,
-  PlayerStats,
 } from '../game/types';
-
-const PLAYABLE_FIGHTERS: PlayableElementStyle[] = [
-  'fire',
-  'earth',
-  'water',
-  'wind',
-  'lightning',
-  'ice',
-  'light',
-  'wood',
-  'metal',
-  'magma',
-  'venom',
-];
 
 const POSE_OPTIONS: Array<{id: FighterPreviewAction; label: string}> = [
   {id: 'idle', label: 'IDLE'},
@@ -60,13 +45,12 @@ const POSE_OPTIONS: Array<{id: FighterPreviewAction; label: string}> = [
 
 interface FightersStatsTabProps {
   initialStyle?: ElementStyle;
-  stats: PlayerStats;
   masteryState?: MasteryAndBountiesState;
   onViewMovelist: (style: PlayableElementStyle) => void;
 }
 
 function toPlayableStyle(style?: ElementStyle): PlayableElementStyle {
-  if (style && PLAYABLE_FIGHTERS.includes(style as PlayableElementStyle)) {
+  if (style && PLAYABLE_STYLES.includes(style as PlayableElementStyle)) {
     return style as PlayableElementStyle;
   }
   return 'fire';
@@ -106,14 +90,14 @@ function scaleToFive(value: number, min: number, max: number): number {
 }
 
 function computeStatBounds() {
-  const hps = PLAYABLE_FIGHTERS.map((s) => FIGHTER_SPECS[s].maxHp);
-  const speeds = PLAYABLE_FIGHTERS.map((s) => FIGHTER_SPECS[s].walkSpeed);
-  const reaches = PLAYABLE_FIGHTERS.map(
+  const hps = PLAYABLE_STYLES.map((s) => FIGHTER_SPECS[s].maxHp);
+  const speeds = PLAYABLE_STYLES.map((s) => FIGHTER_SPECS[s].walkSpeed);
+  const reaches = PLAYABLE_STYLES.map(
     (s) => (FIGHTER_SPECS[s].light.reach + FIGHTER_SPECS[s].heavy.reach) * 0.5,
   );
-  const powers = PLAYABLE_FIGHTERS.map((s) => avgStrikeDamage(s));
-  const energies = PLAYABLE_FIGHTERS.map((s) => avgEnergyHit(s));
-  const poises = PLAYABLE_FIGHTERS.map(
+  const powers = PLAYABLE_STYLES.map((s) => avgStrikeDamage(s));
+  const energies = PLAYABLE_STYLES.map((s) => avgEnergyHit(s));
+  const poises = PLAYABLE_STYLES.map(
     (s) => FIGHTER_SPECS[s].maxHp * 0.7 + FIGHTER_SPECS[s].heavy.knockback * 0.3,
   );
 
@@ -166,7 +150,6 @@ function SegmentedStatBar({
 
 export function FightersStatsTab({
   initialStyle,
-  stats,
   masteryState,
   onViewMovelist,
 }: FightersStatsTabProps) {
@@ -219,7 +202,7 @@ export function FightersStatsTab({
     };
   }, [selectedStyle, poseAction, isDisarmed, cosmetics]);
 
-  // Locked 60fps canvas render loop (zero React re-renders, zero shadowBlur, DPR capped)
+  // Uncapped native-refresh canvas render loop (zero React re-renders, zero shadowBlur, DPR capped)
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -324,7 +307,7 @@ export function FightersStatsTab({
         role="tablist"
         aria-label="Select fighter to inspect"
       >
-        {PLAYABLE_FIGHTERS.map((style) => {
+        {PLAYABLE_STYLES.map((style) => {
           const f = FIGHTER_SPECS[style];
           const active = selectedStyle === style;
           return (

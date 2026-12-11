@@ -30,6 +30,8 @@ function createParticleSlot(): Particle {
   return {
     x: 0,
     y: 0,
+    prevX: 0,
+    prevY: 0,
     vx: 0,
     vy: 0,
     size: 2,
@@ -47,6 +49,7 @@ function createFloatingTextSlot(): FloatingText {
     id: 0,
     x: 0,
     y: 0,
+    prevY: 0,
     vy: -72,
     text: '',
     color: '#ffffff',
@@ -81,6 +84,7 @@ function createShockwaveSlot(): Shockwave {
     projectileStyle: undefined,
     originX: 0,
     x: 0,
+    prevX: 0,
     y: 0,
     vx: 0,
     width: 0,
@@ -121,9 +125,12 @@ function createDroppedWeaponSlot(): DroppedWeapon {
     style: 'fire',
     x: 0,
     y: 0,
+    prevX: 0,
+    prevY: 0,
     vx: 0,
     vy: 0,
     angle: 0,
+    prevAngle: 0,
     vAngle: 0,
     facing: 1,
     life: 0,
@@ -230,6 +237,8 @@ export function acquireParticle(
   const p = pools.particles.pop() ?? createParticleSlot();
   p.x = x;
   p.y = y;
+  p.prevX = x;
+  p.prevY = y;
   p.vx = vx;
   p.vy = vy;
   p.size = size;
@@ -264,6 +273,7 @@ export function acquireFloatingText(
   ft.id = id;
   ft.x = x;
   ft.y = y;
+  ft.prevY = y;
   ft.vy = vy;
   ft.text = text;
   ft.color = color;
@@ -347,6 +357,7 @@ export function acquireShockwave(
   sw.projectileStyle = projectileStyle;
   sw.originX = originX;
   sw.x = x;
+  sw.prevX = x;
   sw.y = y;
   sw.vx = vx;
   sw.width = width;
@@ -426,9 +437,12 @@ export function acquireDroppedWeapon(
   dw.style = style;
   dw.x = x;
   dw.y = y;
+  dw.prevX = x;
+  dw.prevY = y;
   dw.vx = vx;
   dw.vy = vy;
   dw.angle = angle;
+  dw.prevAngle = angle;
   dw.vAngle = vAngle;
   dw.facing = facing;
   dw.life = life;

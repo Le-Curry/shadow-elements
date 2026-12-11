@@ -572,11 +572,20 @@ export function drawRaidTitanCrackedArmor2D(
   f: Fighter,
   raid: NonNullable<GameState['raid']>,
   elapsed: number,
+  alpha = 1,
 ): void {
   const rSpec = RAID_BOSS_SPECS[raid.bossId];
   const scale = f.scale ?? 1.35;
-  const sx = (px: number) => f.x + (px - f.x) * scale;
-  const sy = (py: number) => f.y + (py - f.y) * scale;
+  const drawFx =
+    f.prevX !== undefined && Math.abs(f.x - f.prevX) < 120
+      ? f.prevX + (f.x - f.prevX) * alpha
+      : f.x;
+  const drawFy =
+    f.prevY !== undefined && Math.abs(f.y - f.prevY) < 120
+      ? f.prevY + (f.y - f.prevY) * alpha
+      : f.y;
+  const sx = (px: number) => drawFx + (px - drawFx) * scale;
+  const sy = (py: number) => drawFy + (py - drawFy) * scale;
   const phaseBoost = 0.55 + (raid.phase - 1) * 0.22;
   const pulse = 0.72 + Math.sin(elapsed * (raid.staggerTimer > 0 ? 18 : 4.5)) * 0.28;
 
@@ -604,8 +613,9 @@ export function drawRaidTitanCrackedArmor2D(
   ctx.lineWidth = 1.7;
 
   // Distinct layered shoulder pauldrons
-  for (const sh of [pose.backShoulder, pose.frontShoulder]) {
-    const isFront = sh === pose.frontShoulder;
+  for (let shIdx = 0; shIdx < 2; shIdx++) {
+    const isFront = shIdx === 1;
+    const sh = isFront ? pose.frontShoulder : pose.backShoulder;
     const dir = (isFront ? 1 : -1) * f.facing;
     const shx = sx(sh.x);
     const shy = sy(sh.y) + breatheY;
@@ -751,19 +761,28 @@ export function drawCrystallineRaidShield2D(
   f: Fighter,
   raid: NonNullable<GameState['raid']>,
   elapsed: number,
+  alpha = 1,
 ): void {
   const rSpec = RAID_BOSS_SPECS[raid.bossId];
   const ratio = Math.max(0.08, raid.shield / Math.max(1, raid.maxShield));
   const sc = f.scale ?? 1.35;
   const rx = 64 * sc;
   const ry = 94 * sc;
-  const cy = f.y - ry * 0.92;
+  const drawFx =
+    f.prevX !== undefined && Math.abs(f.x - f.prevX) < 120
+      ? f.prevX + (f.x - f.prevX) * alpha
+      : f.x;
+  const drawFy =
+    f.prevY !== undefined && Math.abs(f.y - f.prevY) < 120
+      ? f.prevY + (f.y - f.prevY) * alpha
+      : f.y;
+  const cy = drawFy - ry * 0.92;
   const lowShield = ratio < 0.3;
   const pulse = 0.5 + 0.5 * Math.sin(elapsed * (lowShield ? 16 : 6.2));
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.translate(f.x, cy);
+  ctx.translate(drawFx, cy);
 
   // Faceted hexagonal crystalline shell
   const sides = 8;
@@ -813,7 +832,7 @@ export function drawCrystallineRaidShield2D(
   ctx.lineWidth = 4.0;
   ctx.beginPath();
   ctx.ellipse(
-    f.x,
+    drawFx,
     cy,
     rx * 1.06,
     ry * 1.06,
@@ -830,7 +849,7 @@ export function drawCrystallineRaidShield2D(
   ctx.setLineDash([12, 9]);
   ctx.lineDashOffset = -elapsed * 46;
   ctx.beginPath();
-  ctx.ellipse(f.x, cy, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
+  ctx.ellipse(drawFx, cy, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
@@ -843,6 +862,7 @@ export function drawCrystallineRaidShield2D(
 export function drawCinematicKOAndSurgeFlash2D(
   ctx: CanvasRenderingContext2D,
   state: GameState,
+  alpha = 1,
 ): void {
   // 1. Slow-Mo KO Finisher inverted ink-flash frames (first 160ms of KO blow)
   const kc: KOFinisherCamState | null = state.koFinisherCam;
@@ -866,16 +886,20 @@ export function drawCinematicKOAndSurgeFlash2D(
   // 2. Super-Freeze opening ink-flash & elemental color-grade vignette
   if (state.superFreeze) {
     const sf = state.superFreeze;
+    const sfElapsed =
+      sf.prevElapsed !== undefined && sf.elapsed >= sf.prevElapsed
+        ? sf.prevElapsed + (sf.elapsed - sf.prevElapsed) * alpha
+        : sf.elapsed;
     const fSpec = FIGHTER_SPECS[sf.style];
     ctx.save();
-    if (sf.elapsed < 0.065) {
+    if (sfElapsed < 0.065) {
       ctx.globalCompositeOperation = 'difference';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
-    } else if (sf.elapsed < 0.16) {
+    } else if (sfElapsed < 0.16) {
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = fSpec.accentPrimary;
-      ctx.globalAlpha = (1 - (sf.elapsed - 0.065) / 0.095) * 0.24;
+      ctx.globalAlpha = (1 - (sfElapsed - 0.065) / 0.095) * 0.24;
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
     ctx.restore();
@@ -904,6 +928,7 @@ export function drawMagicEnergyPillar2D(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   elapsed: number,
+  alpha = 1,
 ): void {
   const drawBeam = (
     x: number,
@@ -1020,22 +1045,37 @@ export function drawMagicEnergyPillar2D(
   // Super-Freeze dramatic beam erupting around the casting fighter
   if (state.superFreeze) {
     const sf = state.superFreeze;
+    const sfElapsed =
+      sf.prevElapsed !== undefined && sf.elapsed >= sf.prevElapsed
+        ? sf.prevElapsed + (sf.elapsed - sf.prevElapsed) * alpha
+        : sf.elapsed;
     const caster = sf.actorId === 'p1' ? state.p1 : state.p2;
     const spec = FIGHTER_SPECS[sf.style];
-    const progress = sf.elapsed / Math.max(0.01, sf.duration);
+    const progress = sfElapsed / Math.max(0.01, sf.duration);
     const intensity = Math.sin(Math.min(1, progress) * Math.PI) * 0.95;
     drawBeam(caster.x, FLOOR_Y, spec.accentPrimary, spec.accentSecondary, intensity, 1.25);
   }
 
   // Active Elemental Surge or peak Signature Skill pillars
-  for (const f of [state.p1, state.p2]) {
+  for (let fi = 0; fi < 2; fi++) {
+    const f = fi === 0 ? state.p1 : state.p2;
     const spec = FIGHTER_SPECS[f.style];
+    const fx =
+      f.prevX !== undefined && Math.abs(f.x - f.prevX) < 120
+        ? f.prevX + (f.x - f.prevX) * alpha
+        : f.x;
+    const fActionTime =
+      f.prevAction === f.action &&
+      f.prevActionTime !== undefined &&
+      f.actionTime >= f.prevActionTime
+        ? f.prevActionTime + (f.actionTime - f.prevActionTime) * alpha
+        : f.actionTime;
     if (f.action === 'surge') {
-      const p = f.actionTime / Math.max(0.01, f.actionDuration);
+      const p = fActionTime / Math.max(0.01, f.actionDuration);
       if (p > 0.14 && p < 0.72) {
         const bell = Math.sin(((p - 0.14) / 0.58) * Math.PI);
         drawBeam(
-          f.x + f.facing * 24,
+          fx + f.facing * 24,
           FLOOR_Y,
           spec.accentPrimary,
           spec.accentSecondary,
@@ -1044,11 +1084,11 @@ export function drawMagicEnergyPillar2D(
         );
       }
     } else if (f.activeSkillSlot === 3) {
-      const p = f.actionTime / Math.max(0.01, f.actionDuration);
+      const p = fActionTime / Math.max(0.01, f.actionDuration);
       if (p > 0.22 && p < 0.54) {
         const bell = Math.sin(((p - 0.22) / 0.32) * Math.PI);
         drawBeam(
-          f.x + f.facing * 42,
+          fx + f.facing * 42,
           FLOOR_Y,
           spec.accentPrimary,
           spec.accentSecondary,

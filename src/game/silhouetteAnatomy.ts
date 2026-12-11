@@ -675,8 +675,9 @@ export function drawSculptedTorso(
   const baseFill = ctx.fillStyle;
   if (st === 'magma') {
     // Goro: angular jagged volcanic shoulder plates with ember-red -> cinder-orange rims
-    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
-      const side = sh === pose.frontShoulder ? 1 : -1;
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
+      const side = si === 0 ? -1 : 1;
       ctx.beginPath();
       ctx.moveTo(sh.x - 10.2 * facing * side, sh.y + 3.2);
       ctx.lineTo(sh.x - 7.8 * facing * side, sh.y - 9.4);
@@ -750,8 +751,9 @@ export function drawSculptedTorso(
       ctx.stroke();
       ctx.restore();
     }
-    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
-      const side = sh === pose.frontShoulder ? 1 : -1;
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
+      const side = si === 0 ? -1 : 1;
       for (let tier = 0; tier < 2; tier++) {
         const ty = sh.y - 4.6 + tier * 4.4;
         const tw = 9.8 - tier * 0.7;
@@ -858,8 +860,9 @@ export function drawSculptedTorso(
     }
   } else if (st === 'earth' || build.garment === 'bruiser') {
     // Tetsu: angular sculpted stone-plated pauldrons with burnished bronze-amber edge plates
-    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
-      const side = sh === pose.frontShoulder ? 1 : -1;
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
+      const side = si === 0 ? -1 : 1;
       ctx.beginPath();
       ctx.moveTo(sh.x - 10.5 * facing * side, sh.y + 3.5);
       ctx.quadraticCurveTo(sh.x - 8.5 * facing * side, sh.y - 6.5, sh.x - 5.5 * facing * side, sh.y - 10.8);
@@ -907,8 +910,9 @@ export function drawSculptedTorso(
     }
   } else if (st === 'fire' || build.garment === 'ronin') {
     // Kazan: iconic 3-tier layered samurai sode shoulder armor + crimson obi waist knot
-    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
-      const side = sh === pose.frontShoulder ? 1 : -1;
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
+      const side = si === 0 ? -1 : 1;
       for (let tier = 0; tier < 3; tier++) {
         const ty = sh.y - 5.2 + tier * 3.9;
         const tw = 10.6 - tier * 0.65;
@@ -1026,7 +1030,7 @@ export function drawSculptedTorso(
     }
     ctx.fillStyle = baseFill;
 
-    for (const side of [-1, 1]) {
+    for (let side = -1; side <= 1; side += 2) {
       const px = pose.pelvis.x + fx * (hw * 0.96 * side);
       const py = pose.pelvis.y + 1.5;
       ctx.beginPath();
@@ -1038,7 +1042,8 @@ export function drawSculptedTorso(
     }
   } else if (st === 'light' || build.garment === 'monk') {
     // Sora: sleeveless temple vest shoulder caps + warm solar-gold trim & waist sash knot
-    for (const sh of [pose.backShoulder, pose.frontShoulder]) {
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
       ctx.beginPath();
       ctx.moveTo(sh.x - 7.5 * facing, sh.y + 1.8);
       ctx.lineTo(sh.x - 4.5 * facing, sh.y - 5.2);
@@ -1103,10 +1108,9 @@ export function drawSculptedTorso(
     ctx.fill();
 
     // Layered samurai shoulder sode armor plates on back and front shoulders
-    for (const [sh, dirSign] of [
-      [pose.backShoulder, -facing],
-      [pose.frontShoulder, facing],
-    ] as const) {
+    for (let si = 0; si < 2; si++) {
+      const sh = si === 0 ? pose.backShoulder : pose.frontShoulder;
+      const dirSign = si === 0 ? -facing : facing;
       for (let tier = 0; tier < 2; tier++) {
         const ty = tier * 7.2;
         const wPlate = (12.8 - tier * 1.4) * dirSign;
@@ -1177,10 +1181,9 @@ export function drawFighterLimbAccents(
 
   if (style === 'earth') {
     // Tetsu: heavy spiked gauntlet studs + bronze-amber edge plate bands on wrists
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1197,7 +1200,8 @@ export function drawFighterLimbAccents(
         ctx.stroke();
       }
       ctx.fillStyle = colored ? '#d97706' : fill;
-      for (const t of [0.56, 0.78]) {
+      for (let ti = 0; ti < 2; ti++) {
+        const t = ti === 0 ? 0.56 : 0.78;
         const bx = el.x + dx * t + nx * 4.8;
         const by = el.y + dy * t + ny * 4.8;
         ctx.beginPath();
@@ -1210,10 +1214,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'wind') {
     // Hayate: emerald shinobi forearm guard blades protruding from outer forearm
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1244,19 +1247,19 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'water' && colored) {
     // Kaito: deep ocean-blue ankle wrap cuffs near feet
-    for (const [kn, ft] of [
-      [pose.frontKnee, pose.frontFoot],
-      [pose.backKnee, pose.backFoot],
-    ]) {
+    for (let li = 0; li < 2; li++) {
+      const kn = li === 0 ? pose.frontKnee : pose.backKnee;
+      const ft = li === 0 ? pose.frontFoot : pose.backFoot;
       const dx = ft.x - kn.x;
       const dy = ft.y - kn.y;
       const len = Math.hypot(dx, dy) || 1;
       const nx = (-dy / len) * 5.2;
       const ny = (dx / len) * 5.2;
-      for (const t of [0.78, 0.87]) {
+      for (let ti = 0; ti < 2; ti++) {
+        const t = ti === 0 ? 0.78 : 0.87;
         const cx = kn.x + dx * t;
         const cy = kn.y + dy * t;
-        ctx.strokeStyle = t === 0.78 ? '#0284c7' : '#38bdf8';
+        ctx.strokeStyle = ti === 0 ? '#0284c7' : '#38bdf8';
         ctx.lineWidth = 2.0;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1267,16 +1270,16 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'lightning' && colored) {
     // Raiden: electric-gold banded shin guards
-    for (const [kn, ft] of [
-      [pose.frontKnee, pose.frontFoot],
-      [pose.backKnee, pose.backFoot],
-    ]) {
+    for (let li = 0; li < 2; li++) {
+      const kn = li === 0 ? pose.frontKnee : pose.backKnee;
+      const ft = li === 0 ? pose.frontFoot : pose.backFoot;
       const dx = ft.x - kn.x;
       const dy = ft.y - kn.y;
       const len = Math.hypot(dx, dy) || 1;
       const nx = (-dy / len) * 5.6;
       const ny = (dx / len) * 5.6;
-      for (const t of [0.42, 0.74]) {
+      for (let ti = 0; ti < 2; ti++) {
+        const t = ti === 0 ? 0.42 : 0.74;
         const cx = kn.x + dx * t;
         const cy = kn.y + dy * t;
         ctx.strokeStyle = '#eab308';
@@ -1290,10 +1293,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'ice' && colored) {
     // Yuki: frosted silver-blue greave cuff accents
-    for (const [kn, ft] of [
-      [pose.frontKnee, pose.frontFoot],
-      [pose.backKnee, pose.backFoot],
-    ]) {
+    for (let li = 0; li < 2; li++) {
+      const kn = li === 0 ? pose.frontKnee : pose.backKnee;
+      const ft = li === 0 ? pose.frontFoot : pose.backFoot;
       const dx = ft.x - kn.x;
       const dy = ft.y - kn.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1319,10 +1321,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'void') {
     // Sovereign Kurai: armored shogun wrist plates & clawed gauntlet tips with crimson-violet glints
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const ang = Math.atan2(dy, dx);
@@ -1337,7 +1338,8 @@ export function drawFighterLimbAccents(
         ctx.lineTo(el.x + dx * 0.86 + nx, el.y + dy * 0.86 + ny);
         ctx.stroke();
       }
-      for (const spread of [-0.34, 0, 0.34]) {
+      for (let ci = 0; ci < 3; ci++) {
+        const spread = (ci - 1) * 0.34;
         const ca = ang + spread;
         const px = -Math.sin(ca) * 1.1;
         const py = Math.cos(ca) * 1.1;
@@ -1360,19 +1362,19 @@ export function drawFighterLimbAccents(
     }
     if (colored) {
       // Shogun shin greave trim
-      for (const [kn, ft] of [
-        [pose.frontKnee, pose.frontFoot],
-        [pose.backKnee, pose.backFoot],
-      ]) {
+      for (let li = 0; li < 2; li++) {
+        const kn = li === 0 ? pose.frontKnee : pose.backKnee;
+        const ft = li === 0 ? pose.frontFoot : pose.backFoot;
         const dx = ft.x - kn.x;
         const dy = ft.y - kn.y;
         const len = Math.hypot(dx, dy) || 1;
         const nx = (-dy / len) * 5.5;
         const ny = (dx / len) * 5.5;
-        for (const t of [0.46, 0.78]) {
+        for (let ti = 0; ti < 2; ti++) {
+          const t = ti === 0 ? 0.46 : 0.78;
           const cx = kn.x + dx * t;
           const cy = kn.y + dy * t;
-          ctx.strokeStyle = t === 0.46 ? '#e11d48' : '#a855f7';
+          ctx.strokeStyle = ti === 0 ? '#e11d48' : '#a855f7';
           ctx.lineWidth = 1.9;
           ctx.beginPath();
           ctx.moveTo(cx - nx, cy - ny);
@@ -1383,20 +1385,17 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'wood' && colored) {
     // Ren: wrapped botanical jade-green & lime shin bindings
-    for (const [kn, ft] of [
-      [pose.frontKnee, pose.frontFoot],
-      [pose.backKnee, pose.backFoot],
-    ]) {
+    for (let li = 0; li < 2; li++) {
+      const kn = li === 0 ? pose.frontKnee : pose.backKnee;
+      const ft = li === 0 ? pose.frontFoot : pose.backFoot;
       const dx = ft.x - kn.x;
       const dy = ft.y - kn.y;
       const len = Math.hypot(dx, dy) || 1;
       const nx = (-dy / len) * 5.2;
       const ny = (dx / len) * 5.2;
-      for (const [t, c] of [
-        [0.44, '#22c55e'],
-        [0.64, '#4ade80'],
-        [0.82, '#bef264'],
-      ] as const) {
+      for (let bi = 0; bi < 3; bi++) {
+        const t = bi === 0 ? 0.44 : bi === 1 ? 0.64 : 0.82;
+        const c = bi === 0 ? '#22c55e' : bi === 1 ? '#4ade80' : '#bef264';
         const cx = kn.x + dx * t;
         const cy = kn.y + dy * t;
         ctx.strokeStyle = c;
@@ -1410,10 +1409,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'metal') {
     // Jin: segmented platinum-silver forearm gauntlets
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1438,7 +1436,8 @@ export function drawFighterLimbAccents(
         ctx.stroke();
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.4;
-        for (const t of [0.54, 0.72]) {
+        for (let ti = 0; ti < 2; ti++) {
+          const t = ti === 0 ? 0.54 : 0.72;
           ctx.beginPath();
           ctx.moveTo(el.x + dx * t - nx * 4.4, el.y + dy * t - ny * 4.4);
           ctx.lineTo(el.x + dx * t + nx * 4.4, el.y + dy * t + ny * 4.4);
@@ -1448,10 +1447,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'magma') {
     // Goro: volcanic spiky forearm ridges
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1460,7 +1458,8 @@ export function drawFighterLimbAccents(
       const nx = -uy * facing;
       const ny = ux * facing;
       ctx.fillStyle = colored ? '#ef4444' : fill;
-      for (const t of [0.52, 0.76]) {
+      for (let ti = 0; ti < 2; ti++) {
+        const t = ti === 0 ? 0.52 : 0.76;
         const bx = el.x + dx * t + nx * 4.6;
         const by = el.y + dy * t + ny * 4.6;
         ctx.beginPath();
@@ -1481,10 +1480,9 @@ export function drawFighterLimbAccents(
     }
   } else if (style === 'venom' && colored) {
     // Mei: sleek violet & lime shinobi wrist/ankle cuff accents
-    for (const [el, ha] of [
-      [pose.frontElbow, pose.frontHand],
-      [pose.backElbow, pose.backHand],
-    ]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const el = ai === 0 ? pose.frontElbow : pose.backElbow;
+      const ha = ai === 0 ? pose.frontHand : pose.backHand;
       const dx = ha.x - el.x;
       const dy = ha.y - el.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1869,10 +1867,10 @@ export function drawFrontWaistTare(
   } else if (style === 'earth' || style === 'magma') {
     // Tetsu & Goro: rugged dual armored kusazuri tasset plates
     const len = Math.min(37, kneeDy * 0.80);
-    for (const [x0, x1, off] of [
-      [1.5, 13.2, 1],
-      [-11.8, -1.2, -1],
-    ] as const) {
+    for (let ti = 0; ti < 2; ti++) {
+      const x0 = ti === 0 ? 1.5 : -11.8;
+      const x1 = ti === 0 ? 13.2 : -1.2;
+      const off = ti === 0 ? 1 : -1;
       const s = off === 1 ? swayA * 0.45 : swayB * 0.45;
       ctx.beginPath();
       ctx.moveTo(px + x0 * facing, py);
@@ -1930,10 +1928,10 @@ export function drawFrontWaistTare(
   } else if (style === 'metal') {
     // Jin: crisp dual beveled samurai tassets
     const len = Math.min(40, kneeDy * 0.86);
-    for (const [x0, x1, off] of [
-      [1.2, 12.2, 1],
-      [-10.4, -0.8, -1],
-    ] as const) {
+    for (let ti = 0; ti < 2; ti++) {
+      const x0 = ti === 0 ? 1.2 : -10.4;
+      const x1 = ti === 0 ? 12.2 : -0.8;
+      const off = ti === 0 ? 1 : -1;
       const s = off === 1 ? swayA * 0.6 : swayB * 0.6;
       ctx.beginPath();
       ctx.moveTo(px + x0 * facing, py);
@@ -1956,11 +1954,10 @@ export function drawFrontWaistTare(
   } else {
     // Sovereign Kurai: layered samurai kusazuri waist tassets with crimson-violet rim trim
     const len = Math.min(46, kneeDy * 1.0);
-    for (const [x0, x1, off] of [
-      [-10.5, -2.0, -1.2],
-      [-2.0, 5.0, 0.2],
-      [4.5, 11.2, 1.4],
-    ] as const) {
+    for (let ti = 0; ti < 3; ti++) {
+      const x0 = ti === 0 ? -10.5 : ti === 1 ? -2.0 : 4.5;
+      const x1 = ti === 0 ? -2.0 : ti === 1 ? 5.0 : 11.2;
+      const off = ti === 0 ? -1.2 : ti === 1 ? 0.2 : 1.4;
       const s = off > 0 ? swayA * 0.7 : swayB * 0.7;
       ctx.fillStyle = fill;
       ctx.beginPath();
@@ -1971,7 +1968,7 @@ export function drawFrontWaistTare(
       ctx.closePath();
       ctx.fill();
       if (fill === '#070505') {
-        ctx.strokeStyle = off === 0.2 ? '#a855f7' : '#e11d48';
+        ctx.strokeStyle = ti === 1 ? '#a855f7' : '#e11d48';
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(px + (x0 + off * 0.5) * facing + s, py + len - 2.5);

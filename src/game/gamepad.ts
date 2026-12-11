@@ -98,10 +98,14 @@ export function loadGamepadMap(): GamepadButtonMap {
   try {
     const raw = window.localStorage.getItem(GAMEPAD_MAP_STORAGE_KEY);
     if (!raw) return {...DEFAULT_GAMEPAD_MAP};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {...DEFAULT_GAMEPAD_MAP};
+    }
+    const obj = parsed as Record<string, unknown>;
     const out: GamepadButtonMap = {...DEFAULT_GAMEPAD_MAP};
     for (const key of Object.keys(DEFAULT_GAMEPAD_MAP) as GamepadActionId[]) {
-      const val = parsed[key];
+      const val = obj[key];
       if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 24) {
         out[key] = val;
       }
@@ -174,6 +178,15 @@ export function createGamepadPollTracker(): GamepadPollTracker {
     lastLeftTapAt: -9999,
     lastRightTapAt: -9999,
   };
+}
+
+export function resetGamepadPollTracker(tracker: GamepadPollTracker): void {
+  tracker.prevButtons.fill(false);
+  tracker.prevLeft = false;
+  tracker.prevRight = false;
+  tracker.prevUp = false;
+  tracker.lastLeftTapAt = -9999;
+  tracker.lastRightTapAt = -9999;
 }
 
 function isBtnPressed(pad: Gamepad, index: number): boolean {

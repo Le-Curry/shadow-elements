@@ -1,4 +1,6 @@
 import {useCallback, useSyncExternalStore} from 'react';
+import {MARTIAL_PERK_LIST, PLAYABLE_STYLES} from './constants';
+import {sanitizeNameplateStyle, sanitizeTrailStyle} from './cosmetics';
 import {
   FighterCosmetics,
   MartialPerkId,
@@ -149,51 +151,37 @@ const EMPTY_PRESET_STORE: FighterPresetStore = {
 };
 
 const VALID_ENCHANTS = new Set<string>(['lifesteal', 'overcharge', 'iron_will']);
+const VALID_PERKS = new Set<string>(MARTIAL_PERK_LIST);
 
 function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const enchantment =
     typeof obj.enchantment === 'string' && VALID_ENCHANTS.has(obj.enchantment)
       ? (obj.enchantment as WeaponEnchantment)
       : 'lifesteal';
   const rawPerks = Array.isArray(obj.perks) ? obj.perks : [];
-  const validPerks = new Set<string>([
-    'shockwave_guard',
-    'headhunter',
-    'iron_grip',
-    'acrobat',
-    'energy_siphon',
-    'second_wind',
-  ]);
   const p0: MartialPerkId =
-    typeof rawPerks[0] === 'string' && validPerks.has(rawPerks[0])
+    typeof rawPerks[0] === 'string' && VALID_PERKS.has(rawPerks[0])
       ? (rawPerks[0] as MartialPerkId)
       : 'headhunter';
   const p1: MartialPerkId =
     typeof rawPerks[1] === 'string' &&
-    validPerks.has(rawPerks[1]) &&
+    VALID_PERKS.has(rawPerks[1]) &&
     rawPerks[1] !== p0
       ? (rawPerks[1] as MartialPerkId)
       : p0 === 'iron_grip'
         ? 'acrobat'
         : 'iron_grip';
   const rawCos =
-    obj.cosmetics && typeof obj.cosmetics === 'object'
+    obj.cosmetics &&
+    typeof obj.cosmetics === 'object' &&
+    !Array.isArray(obj.cosmetics)
       ? (obj.cosmetics as Record<string, unknown>)
       : {};
-  const validTrails = new Set(['default', 'solar_gold', 'shadow_ink', 'prismatic']);
-  const validNameplates = new Set(['default', 'adept', 'master', 'grandmaster']);
   const cosmetics: FighterCosmetics = {
-    trailStyle:
-      typeof rawCos.trailStyle === 'string' && validTrails.has(rawCos.trailStyle)
-        ? (rawCos.trailStyle as FighterCosmetics['trailStyle'])
-        : 'default',
-    nameplateStyle:
-      typeof rawCos.nameplateStyle === 'string' &&
-      validNameplates.has(rawCos.nameplateStyle)
-        ? (rawCos.nameplateStyle as FighterCosmetics['nameplateStyle'])
-        : 'default',
+    trailStyle: sanitizeTrailStyle(rawCos.trailStyle),
+    nameplateStyle: sanitizeNameplateStyle(rawCos.nameplateStyle),
   };
   return {
     enchantment,
@@ -207,34 +195,26 @@ export function loadFighterPresetStore(): FighterPresetStore {
   try {
     const raw = window.localStorage.getItem(LOADOUT_PRESETS_STORAGE_KEY);
     if (!raw) return {activeSlotByFighter: {}, slotsByFighter: {}};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {activeSlotByFighter: {}, slotsByFighter: {}};
     }
+    const parsedObj = parsed as Record<string, unknown>;
     const activeSlotByFighter: FighterPresetStore['activeSlotByFighter'] = {};
     const slotsByFighter: FighterPresetStore['slotsByFighter'] = {};
     const rawActive =
-      parsed.activeSlotByFighter && typeof parsed.activeSlotByFighter === 'object'
-        ? (parsed.activeSlotByFighter as Record<string, unknown>)
+      parsedObj.activeSlotByFighter &&
+      typeof parsedObj.activeSlotByFighter === 'object' &&
+      !Array.isArray(parsedObj.activeSlotByFighter)
+        ? (parsedObj.activeSlotByFighter as Record<string, unknown>)
         : {};
     const rawSlots =
-      parsed.slotsByFighter && typeof parsed.slotsByFighter === 'object'
-        ? (parsed.slotsByFighter as Record<string, unknown>)
+      parsedObj.slotsByFighter &&
+      typeof parsedObj.slotsByFighter === 'object' &&
+      !Array.isArray(parsedObj.slotsByFighter)
+        ? (parsedObj.slotsByFighter as Record<string, unknown>)
         : {};
-    const styles: PlayableElementStyle[] = [
-      'fire',
-      'earth',
-      'water',
-      'wind',
-      'lightning',
-      'ice',
-      'light',
-      'wood',
-      'metal',
-      'magma',
-      'venom',
-    ];
-    for (const s of styles) {
+    for (const s of PLAYABLE_STYLES) {
       const a = rawActive[s];
       if (a === 0 || a === 1 || a === 2) {
         activeSlotByFighter[s] = a;

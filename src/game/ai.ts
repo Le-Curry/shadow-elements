@@ -83,17 +83,24 @@ export function computeAIInput(
     preferNonCounter = true,
   ): SkillSlot | null => {
     const skills = FIGHTER_COMBO_SKILLS[aiFighter.style];
-    const candidates: SkillSlot[] = [];
-    for (const slot of [3, 2, 1] as SkillSlot[]) {
+    let c0: SkillSlot | null = null;
+    let c1: SkillSlot | null = null;
+    let c2: SkillSlot | null = null;
+    let count = 0;
+    for (let slot = 3 as SkillSlot; slot >= 1; slot = (slot - 1) as SkillSlot) {
       if (aiFighter.skillCooldowns[slot - 1] > 0) continue;
       const s = skills[slot];
       if (preferNonCounter && s.isCounterSkill) continue;
       if (dist >= s.aiMinRange - 25 && dist <= s.aiMaxRange + 20) {
-        candidates.push(slot);
+        if (count === 0) c0 = slot;
+        else if (count === 1) c1 = slot;
+        else c2 = slot;
+        count += 1;
       }
     }
-    if (candidates.length === 0) return null;
-    return candidates[Math.floor(Math.random() * candidates.length)];
+    if (count === 0) return null;
+    const pick = Math.floor(Math.random() * count);
+    return pick === 0 ? c0 : pick === 1 ? c1 : c2;
   };
 
   if (state.phase !== 'FIGHTING') {

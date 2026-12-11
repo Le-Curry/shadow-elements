@@ -102,6 +102,35 @@ export function exportSaveBackupCode(): string {
   return BACKUP_PREFIX + encodeUtf8Base64(JSON.stringify(payload));
 }
 
+function isSectionShapeValid(
+  section: BackupSectionKey,
+  val: Record<string, unknown>,
+): boolean {
+  switch (section) {
+    case 'stats':
+      return (
+        (val.matchesPlayed === undefined ||
+          (typeof val.matchesPlayed === 'number' && Number.isFinite(val.matchesPlayed))) &&
+        (val.arcadeClears === undefined || Array.isArray(val.arcadeClears))
+      );
+    case 'mastery':
+      return (
+        (val.xpByFighter === undefined || isPlainObject(val.xpByFighter)) &&
+        (val.bounties === undefined || Array.isArray(val.bounties))
+      );
+    case 'presets':
+      return (
+        (val.activeSlotByFighter === undefined || isPlainObject(val.activeSlotByFighter)) &&
+        (val.slotsByFighter === undefined || isPlainObject(val.slotsByFighter))
+      );
+    case 'trials':
+    case 'cosmetics':
+    case 'raid':
+    case 'touchLayout':
+      return true;
+  }
+}
+
 export function importSaveBackupCode(
   inputRaw: string,
 ): {ok: true; restoredCount: number; summary: string} | {ok: false; error: string} {
@@ -146,7 +175,7 @@ export function importSaveBackupCode(
     if (rawVal === undefined || rawVal === null) continue;
     if (!isPlainObject(rawVal)) continue;
     const safeVal = stripUnsafeKeys(rawVal);
-    if (!isPlainObject(safeVal)) continue;
+    if (!isPlainObject(safeVal) || !isSectionShapeValid(section, safeVal)) continue;
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(safeVal));
       restoredCount += 1;

@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -812,7 +812,7 @@ export function SettingsModal({
                   <p className="text-xs text-amber-100/65 mt-0.5">
                     {showFpsCounter
                       ? 'Shows a zero-overhead live FPS & frame-time readout beneath the round clock (Emerald 55+, Amber 40–54, Crimson <40).'
-                      : 'Hidden during matches. Enable to verify locked 60 FPS frame pacing on mobile or desktop.'}
+                      : 'Hidden during matches. Enable to monitor real-time native refresh frame pacing on mobile or desktop.'}
                   </p>
                 </div>
 
@@ -911,7 +911,7 @@ export function SettingsModal({
                     </h3>
                     <p className="text-xs text-amber-100/65 mt-0.5">
                       {graphics.preset === 'low'
-                        ? 'Low: 1.0x DPR, 30% particles, all extra visual layers OFF for maximum battery life & 60 FPS on older phones.'
+                        ? 'Low: 1.0x DPR, 30% particles, all extra visual layers OFF for maximum battery life & smooth frame pacing on older phones.'
                         : graphics.preset === 'medium'
                           ? 'Medium: 1.25x DPR, 65% particles, rim lighting, parallax & weapon smears ON (balanced mobile default).'
                           : graphics.preset === 'high'
@@ -1711,7 +1711,6 @@ export function SettingsModal({
           {activeTab === 'fighters' && (
             <FightersStatsTab
               initialStyle={p1Style}
-              stats={stats}
               masteryState={masteryState}
               onViewMovelist={(style) => {
                 setMovelistOverrideTab(style);

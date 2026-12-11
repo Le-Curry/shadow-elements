@@ -1,3 +1,4 @@
+import {PLAYABLE_STYLES} from './constants';
 import {PlayableElementStyle} from './types';
 
 const MASTERY_STORAGE_KEY = 'shadow_elements_mastery_v1';
@@ -208,20 +209,6 @@ export interface MatchBountyReport {
   bonusXp?: number;
 }
 
-const ALL_STYLES: PlayableElementStyle[] = [
-  'fire',
-  'earth',
-  'water',
-  'wind',
-  'lightning',
-  'ice',
-  'light',
-  'wood',
-  'metal',
-  'magma',
-  'venom',
-];
-
 function getTodayKey(): string {
   try {
     const d = new Date();
@@ -307,47 +294,55 @@ export function loadMasteryState(): MasteryAndBountiesState {
   try {
     const raw = window.localStorage.getItem(MASTERY_STORAGE_KEY);
     if (!raw) return createDefaultMasteryState();
-    const parsed = JSON.parse(raw) as Partial<MasteryAndBountiesState>;
-    if (!parsed || typeof parsed !== 'object') {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return createDefaultMasteryState();
     }
+    const obj = parsed as Partial<MasteryAndBountiesState>;
     const xpByFighter = emptyXpMap();
-    if (parsed.xpByFighter && typeof parsed.xpByFighter === 'object') {
-      for (const s of ALL_STYLES) {
-        const val = (parsed.xpByFighter as Record<string, unknown>)[s];
+    if (
+      obj.xpByFighter &&
+      typeof obj.xpByFighter === 'object' &&
+      !Array.isArray(obj.xpByFighter)
+    ) {
+      for (const s of PLAYABLE_STYLES) {
+        const val = (obj.xpByFighter as Record<string, unknown>)[s];
         if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
           xpByFighter[s] = Math.floor(val);
         }
       }
     }
     const today = getTodayKey();
-    const validBounties = Array.isArray(parsed.bounties)
-      ? parsed.bounties.filter(
+    const validBounties = Array.isArray(obj.bounties)
+      ? obj.bounties.filter(
           (b): b is ActiveDojoBounty =>
             Boolean(b) &&
+            typeof b === 'object' &&
+            !Array.isArray(b) &&
             typeof b.id === 'string' &&
             typeof b.kind === 'string' &&
             typeof b.title === 'string' &&
-            typeof b.target === 'number',
+            typeof b.target === 'number' &&
+            Number.isFinite(b.target) &&
+            b.target > 0,
         )
       : [];
     const bounties =
       validBounties.length === 3 ? validBounties : rollThreeBounties();
-    const lastActiveFighter: PlayableElementStyle = ALL_STYLES.includes(
-      parsed.lastActiveFighter as PlayableElementStyle,
+    const lastActiveFighter: PlayableElementStyle = PLAYABLE_STYLES.includes(
+      obj.lastActiveFighter as PlayableElementStyle,
     )
-      ? (parsed.lastActiveFighter as PlayableElementStyle)
+      ? (obj.lastActiveFighter as PlayableElementStyle)
       : 'fire';
     return {
       xpByFighter,
       bounties,
       lastRefreshDay:
-        typeof parsed.lastRefreshDay === 'string'
-          ? parsed.lastRefreshDay
-          : today,
+        typeof obj.lastRefreshDay === 'string' ? obj.lastRefreshDay : today,
       bountiesCompletedTotal:
-        typeof parsed.bountiesCompletedTotal === 'number'
-          ? Math.max(0, Math.floor(parsed.bountiesCompletedTotal))
+        typeof obj.bountiesCompletedTotal === 'number' &&
+        Number.isFinite(obj.bountiesCompletedTotal)
+          ? Math.max(0, Math.floor(obj.bountiesCompletedTotal))
           : 0,
       lastActiveFighter,
     };

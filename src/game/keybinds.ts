@@ -131,7 +131,7 @@ function sanitizeProfile(
   fallback: KeybindMap,
 ): KeybindMap {
   const result: KeybindMap = {...fallback};
-  if (!raw || typeof raw !== 'object') return result;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
   const obj = raw as Record<string, unknown>;
   for (const {action} of KEYBIND_ACTION_LIST) {
     const val = obj[action];
@@ -154,11 +154,15 @@ export function loadKeybinds(): KeybindConfig {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return defaults;
+    }
+    const obj = parsed as Record<string, unknown>;
     return {
-      single: sanitizeProfile(parsed.single, defaults.single),
-      p1: sanitizeProfile(parsed.p1, defaults.p1),
-      p2: sanitizeProfile(parsed.p2, defaults.p2),
+      single: sanitizeProfile(obj.single, defaults.single),
+      p1: sanitizeProfile(obj.p1, defaults.p1),
+      p2: sanitizeProfile(obj.p2, defaults.p2),
     };
   } catch {
     return defaults;

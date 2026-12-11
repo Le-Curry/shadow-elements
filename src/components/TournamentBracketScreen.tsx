@@ -536,6 +536,13 @@ export function TournamentBracketScreen({
   onSaveGrandFinalReplay,
 }: TournamentBracketScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const actionLockUntilRef = useRef(0);
+  const runGuardedAction = (fn: () => void) => {
+    const now = performance.now();
+    if (now < actionLockUntilRef.current) return;
+    actionLockUntilRef.current = now + 350;
+    fn();
+  };
 
   const backdropTheme: ArenaStageId =
     arenaSelection === 'random' ? 'sunset' : arenaSelection;
@@ -685,7 +692,7 @@ export function TournamentBracketScreen({
                 </button>
               )}
               <button
-                type="button" onClick={onNewTournament}
+                type="button" onClick={() => runGuardedAction(onNewTournament)}
                 className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200/25 bg-white/5 hover:bg-white/12 text-xs font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -853,7 +860,7 @@ export function TournamentBracketScreen({
             <div className="flex flex-wrap items-center gap-2">
               {!tournament.champion && onSimulateRestOfBracket && (
                 <button
-                  type="button" onClick={onSimulateRestOfBracket}
+                  type="button" onClick={() => runGuardedAction(onSimulateRestOfBracket)}
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-amber-300/45 bg-amber-500/18 hover:bg-amber-500/28 text-xs font-bold uppercase tracking-wider text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FastForward className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -861,7 +868,7 @@ export function TournamentBracketScreen({
                 </button>
               )}
               <button
-                type="button" onClick={onNewTournament}
+                type="button" onClick={() => runGuardedAction(onNewTournament)}
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-display text-xs font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -885,7 +892,7 @@ export function TournamentBracketScreen({
             grandFinalReplay={grandFinalReplay}
             grandFinalReplaySaved={grandFinalReplaySaved}
             onSaveGrandFinalReplay={onSaveGrandFinalReplay}
-            onNewTournament={onNewTournament}
+            onNewTournament={() => runGuardedAction(onNewTournament)}
           />
         )}
 
@@ -912,7 +919,7 @@ export function TournamentBracketScreen({
                   <div className="flex flex-wrap items-center gap-2">
                     {onPlayMatch && (
                       <button
-                        type="button" onClick={() => onPlayMatch(playerActiveMatch)}
+                        type="button" onClick={() => runGuardedAction(() => onPlayMatch(playerActiveMatch))}
                         className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Swords className="w-4 h-4 shrink-0" />
@@ -921,7 +928,7 @@ export function TournamentBracketScreen({
                     )}
                     {pendingRivals.length > 0 && onSimulateRoundRivals && (
                       <button
-                        type="button" onClick={onSimulateRoundRivals}
+                        type="button" onClick={() => runGuardedAction(onSimulateRoundRivals)}
                         className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -943,7 +950,7 @@ export function TournamentBracketScreen({
                   </div>
                   {onSimulateRoundRivals && (
                     <button
-                      type="button" onClick={onSimulateRoundRivals}
+                      type="button" onClick={() => runGuardedAction(onSimulateRoundRivals)}
                       className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <FastForward className="w-4 h-4 shrink-0" />
@@ -972,14 +979,14 @@ export function TournamentBracketScreen({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  type="button" onClick={() => onWatchMatch(nextMatch)}
+                  type="button" onClick={() => runGuardedAction(() => onWatchMatch(nextMatch))}
                   className="min-h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Watch Match Live</span>
                 </button>
                 <button
-                  type="button" onClick={() => onQuickSimulate(nextMatch)}
+                  type="button" onClick={() => runGuardedAction(() => onQuickSimulate(nextMatch))}
                   className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-200/30 bg-black/55 hover:bg-white/10 text-xs sm:text-sm font-bold text-amber-100 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FastForward className="w-4 h-4 text-amber-300 shrink-0" />
@@ -1008,9 +1015,11 @@ export function TournamentBracketScreen({
                     match={m}
                     tournamentKind={tournament.kind}
                     isNext={nextMatch?.id === m.id}
-                    onPlay={onPlayMatch ? () => onPlayMatch(m) : undefined}
-                    onWatch={() => onWatchMatch(m)}
-                    onSimulate={() => onQuickSimulate(m)}
+                    onPlay={
+                      onPlayMatch ? () => runGuardedAction(() => onPlayMatch(m)) : undefined
+                    }
+                    onWatch={() => runGuardedAction(() => onWatchMatch(m))}
+                    onSimulate={() => runGuardedAction(() => onQuickSimulate(m))}
                   />
                 ))}
               </div>
@@ -1028,9 +1037,11 @@ export function TournamentBracketScreen({
                     match={m}
                     tournamentKind={tournament.kind}
                     isNext={nextMatch?.id === m.id}
-                    onPlay={onPlayMatch ? () => onPlayMatch(m) : undefined}
-                    onWatch={() => onWatchMatch(m)}
-                    onSimulate={() => onQuickSimulate(m)}
+                    onPlay={
+                      onPlayMatch ? () => runGuardedAction(() => onPlayMatch(m)) : undefined
+                    }
+                    onWatch={() => runGuardedAction(() => onWatchMatch(m))}
+                    onSimulate={() => runGuardedAction(() => onQuickSimulate(m))}
                   />
                 ))}
               </div>
@@ -1046,9 +1057,13 @@ export function TournamentBracketScreen({
                   match={finalMatch}
                   tournamentKind={tournament.kind}
                   isNext={nextMatch?.id === finalMatch.id}
-                  onPlay={onPlayMatch ? () => onPlayMatch(finalMatch) : undefined}
-                  onWatch={() => onWatchMatch(finalMatch)}
-                  onSimulate={() => onQuickSimulate(finalMatch)}
+                  onPlay={
+                    onPlayMatch
+                      ? () => runGuardedAction(() => onPlayMatch(finalMatch))
+                      : undefined
+                  }
+                  onWatch={() => runGuardedAction(() => onWatchMatch(finalMatch))}
+                  onSimulate={() => runGuardedAction(() => onQuickSimulate(finalMatch))}
                 />
                 {tournament.champion && (
                   <div className="mt-4 rounded-xl border border-amber-300/45 bg-amber-950/35 px-4 py-3 text-center">

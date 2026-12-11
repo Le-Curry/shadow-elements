@@ -2,9 +2,9 @@
  * Lightweight 4-node Verlet/spring-damper cloth & ribbon chains, explicit 75ms pose
  * cross-blending with staggered limb follow-through, and landing squash tracker.
  * Stored in bounded module-level maps (never React state) for zero re-renders and
- * locked 60 FPS performance on Android devices.
+ * smooth uncapped native-refresh performance on mobile & desktop devices.
  */
-import type {JointAngles, Vec2} from './animations';
+import type {JointAngles} from './animations';
 
 export interface ClothNode {
   x: number;
@@ -17,6 +17,7 @@ export interface ClothChain {
   nodes: ClothNode[];
   segLen: number;
   lastTime: number;
+  lastDt: number;
   lastFacing: 1 | -1;
 }
 
@@ -72,7 +73,7 @@ export function stepClothChain(
       const ny = anchorY + i * segLen * restDirY;
       nodes.push({x: nx, y: ny, px: nx, py: ny});
     }
-    chain = {nodes, segLen, lastTime: elapsed, lastFacing: facing};
+    chain = {nodes, segLen, lastTime: elapsed, lastDt: 1 / 60, lastFacing: facing};
     chainPool.set(key, chain);
     return nodes;
   }
@@ -94,13 +95,14 @@ export function stepClothChain(
       nodes[i].py = ny;
     }
     chain.lastTime = elapsed;
+    chain.lastDt = 1 / 60;
     chain.segLen = segLen;
     chain.lastFacing = facing;
     return nodes;
   }
 
   // Same frame re-draw (e.g. afterimage or outline pass): return without re-stepping
-  if (rawDt <= 0.0005) {
+  if (rawDt <= 0.00005) {
     return nodes;
   }
 
@@ -120,9 +122,13 @@ export function stepClothChain(
     }
   }
 
-  const dt = Math.min(0.033, rawDt);
+  const dt = Math.min(0.05, rawDt);
   const dtSq = dt * dt;
+  const dtRatio =
+    chain.lastDt > 0.00005 ? Math.min(4, Math.max(0.25, dt / chain.lastDt)) : 1;
+  const timeDamp = Math.pow(damping, dt * 60);
   chain.lastTime = elapsed;
+  chain.lastDt = dt;
   chain.segLen = segLen;
 
   // Pin root node to world anchor
@@ -134,13 +140,14 @@ export function stepClothChain(
   const baseWindX = (opts.windX ?? 0) - facing * 135;
   const flutterAmp = opts.flutterAmp ?? 190;
   const flutterFreq = opts.flutterFreq ?? 9.5;
-  const maxStepVel = Math.max(6, segLen * 1.15);
+  const stepScale = Math.max(0.3, Math.min(1.5, dt * 60));
+  const maxStepVel = Math.max(2.5, segLen * 1.15 * stepScale);
 
-  // Verlet integration for trailing nodes
+  // Time-normalized Verlet integration for trailing nodes (identical drape at 60Hz, 120Hz, 144Hz+)
   for (let i = 1; i < count; i++) {
     const n = nodes[i];
-    let vx = (n.x - n.px) * damping;
-    let vy = (n.y - n.py) * damping;
+    let vx = (n.x - n.px) * dtRatio * timeDamp;
+    let vy = (n.y - n.py) * dtRatio * timeDamp;
     if (vx > maxStepVel) vx = maxStepVel;
     else if (vx < -maxStepVel) vx = -maxStepVel;
     if (vy > maxStepVel) vy = maxStepVel;
@@ -188,7 +195,7 @@ export function stepClothChain(
 
 /**
  * Draws a tapered, smooth quadratic cloth ribbon from a 3-4 node ClothNode chain.
- * Zero ctx.shadowBlur and zero per-frame array allocations for locked 60 FPS on Android.
+ * Zero ctx.shadowBlur and zero per-frame array allocations for smooth native-refresh rendering.
  */
 export function drawTaperedClothRibbon(
   ctx: CanvasRenderingContext2D,
@@ -323,7 +330,7 @@ export function smoothJointAngles(
     prev.lastAction = action;
     return target;
   }
-  if (dt <= 0.0005) {
+  if (dt <= 0.00005) {
     return prev.angles;
   }
 
@@ -347,7 +354,7 @@ export function smoothJointAngles(
 
   const a = prev.angles;
   if (prev.blendElapsed < prev.blendDuration) {
-    prev.blendElapsed += Math.min(0.033, dt);
+    prev.blendElapsed += Math.min(0.05, dt);
     const u = Math.min(1, prev.blendElapsed / prev.blendDuration);
     // Staggered martial-arts chain: hips/torso lead -> legs/shoulders -> elbows -> weapon
     const kCore = easeOutCubic(Math.min(1, u * 1.12));
@@ -449,13 +456,13 @@ export function sampleLandingSquash(
     st.lastTime = elapsed;
     return 0;
   }
-  if (dt > 0.0005) {
+  if (dt > 0.00005) {
     if (isGrounded && !st.wasGrounded) {
       const impact = Math.min(1, Math.max(0.45, Math.abs(st.lastVy) / 560));
       st.squashAmp = impact;
       st.squashTimer = 0.145;
     } else if (st.squashTimer > 0) {
-      st.squashTimer = Math.max(0, st.squashTimer - Math.min(0.033, dt));
+      st.squashTimer = Math.max(0, st.squashTimer - Math.min(0.05, dt));
     }
     st.wasGrounded = isGrounded;
     st.lastVy = vy;

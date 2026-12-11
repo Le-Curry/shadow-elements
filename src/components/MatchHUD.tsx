@@ -546,36 +546,6 @@ const VOID_STANCE_BADGES: Record<
   },
 };
 
-function getHpGradient(style: ElementStyle, dir: 'left' | 'right'): string {
-  const d = dir === 'left' ? 'bg-gradient-to-r' : 'bg-gradient-to-l';
-  switch (style) {
-    case 'fire':
-      return `${d} from-red-700 via-orange-600 to-amber-500`;
-    case 'earth':
-      return `${d} from-amber-700 via-amber-500 to-yellow-400`;
-    case 'water':
-      return `${d} from-blue-700 via-cyan-500 to-sky-300`;
-    case 'wind':
-      return `${d} from-emerald-700 via-emerald-400 to-teal-200`;
-    case 'lightning':
-      return `${d} from-indigo-800 via-indigo-500 to-violet-300`;
-    case 'ice':
-      return `${d} from-sky-800 via-sky-400 to-cyan-200`;
-    case 'light':
-      return `${d} from-amber-600 via-yellow-400 to-yellow-100`;
-    case 'void':
-      return `${d} from-rose-900 via-fuchsia-700 to-purple-400`;
-    case 'wood':
-      return `${d} from-emerald-800 via-green-500 to-lime-300`;
-    case 'metal':
-      return `${d} from-slate-700 via-slate-300 to-rose-400`;
-    case 'magma':
-      return `${d} from-red-800 via-orange-500 to-yellow-300`;
-    case 'venom':
-      return `${d} from-purple-900 via-purple-500 to-lime-300`;
-  }
-}
-
 function getEnergyGradient(
   style: ElementStyle,
   dir: 'left' | 'right',
@@ -1081,7 +1051,7 @@ export const MatchHUD = memo(function MatchHUD({
                     if (liveRefs) liveRefs.current.fpsCounterText = el;
                   }}
                 >
-                  60 FPS (16.7 ms)
+                  -- FPS (-- ms)
                 </span>
               </div>
             )}

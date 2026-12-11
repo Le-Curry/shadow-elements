@@ -172,6 +172,7 @@ class SoundEngine {
       ctxRef
         .resume()
         .then(() => {
+          if (this.tabHidden || this.ctx !== ctxRef) return;
           this.resyncBgmAfterResume();
         })
         .catch(() => {});
@@ -355,7 +356,7 @@ class SoundEngine {
     }
     if (!this.ctx) return;
     const finishUnlock = (ctx: AudioContext) => {
-      if (ctx.state !== 'running') return;
+      if (this.ctx !== ctx || ctx.state !== 'running') return;
       if (!this.silentUnlocked) {
         try {
           const buf = ctx.createBuffer(1, 1, 22050);
@@ -372,6 +373,7 @@ class SoundEngine {
       } else {
         this.detachUnlockListeners();
       }
+      if (this.tabHidden) return;
       if (this.bgmTargetTrack && !this.trackBuses.has(this.bgmTargetTrack)) {
         this.crossfadeToTrack(this.bgmTargetTrack, BGM_CROSSFADE_SEC);
       }
@@ -2417,7 +2419,19 @@ class SoundEngine {
     this.musicDuckUntil = 0;
     if (this.ctx) {
       const now = this.ctx.currentTime;
-      for (const bus of this.trackBuses.values()) {
+      const isRunning = this.ctx.state === 'running';
+      for (const [id, bus] of this.trackBuses.entries()) {
+        if (!isRunning) {
+          try {
+            bus.gain.gain.cancelScheduledValues(now);
+            bus.gain.gain.setValueAtTime(0, now);
+            bus.gain.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+          this.trackBuses.delete(id);
+          continue;
+        }
         const cur = this.computeBusLevel(bus, now);
         bus.gain.gain.cancelScheduledValues(now);
         bus.gain.gain.setValueAtTime(cur, now);
@@ -2542,8 +2556,17 @@ class SoundEngine {
     }
 
     const now = this.ctx.currentTime;
-    for (const bus of this.trackBuses.values()) {
+    for (const [id, bus] of this.trackBuses.entries()) {
       const isTarget = bus.id === this.bgmTargetTrack;
+      if (!isTarget && bus.fadeTargetLevel === 0 && now >= bus.fadeEndTime + 0.05) {
+        try {
+          bus.gain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+        this.trackBuses.delete(id);
+        continue;
+      }
       const isFadingOut = bus.fadeTargetLevel === 0 && now < bus.fadeEndTime;
       if (!isTarget && !isFadingOut) continue;
 

@@ -26,39 +26,30 @@ import {
   DODGE_INVULN_DURATION,
   DODGE_SPEED,
   DYNAMIC_COMBO_ENERGY_BONUS_PCT,
-  EMBER_COUNTER_DURATION,
   FIGHTER_SPECS,
   FLOOR_Y,
-  GLACIAL_MIRROR_DURATION,
   GRAVITY,
   GRAPPLE_SPECS,
   HEAD_HIT_MULTIPLIER,
   INPUT_BUFFER_WINDOW,
   IRON_WILL_COOLDOWN,
-  KICK_SPECS,
-  KNEE_STRIKE_MAX_RANGE,
   KickVariant,
   MARTIAL_PERK_LIST,
-  MIST_ZONE_DURATION,
   PLAYABLE_STYLES,
   ROUND_TIME_SECONDS,
   ROUNDS_TO_WIN,
-  SKILL_COOLDOWN,
   SLOW_MO_DURATION,
   SLOW_MO_SCALE,
   STAGE_LEFT,
   STAGE_RIGHT,
-  STONE_SKIN_DURATION,
   SUPER_FREEZE_DURATION,
   SWEEP_KNOCKDOWN_SPECS,
   TRAINING_RESET_DELAY,
   THROW_COOLDOWN,
   THROW_SPECS,
   UNARMED_SPECS,
-  VOID_PHASE_DURATION,
   VOID_STANCE_CYCLE,
   VOID_STANCE_DURATION,
-  WALL_JUMP_EDGE_MARGIN,
   getComboDamageScale,
   getKickAttackSpec,
 } from './constants';
@@ -449,6 +440,10 @@ function resetTransientFighterState(f: Fighter, pools?: VfxObjectPools) {
   if (f.grounded) f.y = FLOOR_Y;
   f.action = 'idle';
   f.actionTime = 0;
+  f.prevX = f.x;
+  f.prevY = f.y;
+  f.prevAction = f.action;
+  f.prevActionTime = 0;
   f.actionDuration = 0;
   f.attackPhase = 'none';
   f.hasHitCurrentAttack = false;
@@ -492,6 +487,7 @@ function resetTransientFighterState(f: Fighter, pools?: VfxObjectPools) {
   f.activeSkillUsingFallback = false;
   f.activeSkillVisualAction = 'idle';
   f.activeSkillVisualTime = 0;
+  f.prevActiveSkillVisualTime = 0;
   f.counterStanceTimer = 0;
   f.counterFlashTimer = 0;
   f.stoneArmorTimer = 0;
@@ -526,9 +522,12 @@ function resetGlobalTransientMatchState(state: GameState) {
   state.slowMoTimer = 0;
   state.slowMoDuration = SLOW_MO_DURATION;
   state.cameraZoom = 1;
+  state.prevCameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.prevCameraFocusX = ARENA_WIDTH * 0.5;
   state.cameraFocusY = FLOOR_Y - 120;
+  state.prevCameraFocusY = FLOOR_Y - 120;
   state.windGustVx = 0;
   state.windGustTimer = 0;
   state.windGustCooldown = 6.5;
@@ -749,6 +748,8 @@ function spawnCrewAssist(state: GameState, side: 'p1' | 'p2') {
     phase: 'enter',
     x: startX,
     y: FLOOR_Y - 70,
+    prevX: startX,
+    prevY: FLOOR_Y - 70,
     startX,
     targetX,
     facing,
@@ -1422,12 +1423,18 @@ const ROUND1_POST_INTRO_DURATION = 1.15;
 function resetFighterToIntroAnchor(f: Fighter) {
   f.x = f.id === 'p1' ? 360 : 920;
   f.y = FLOOR_Y;
+  f.prevX = f.x;
+  f.prevY = f.y;
   f.vx = 0;
   f.vy = 0;
   f.facing = f.id === 'p1' ? 1 : -1;
   f.grounded = true;
   f.action = 'idle';
   f.actionTime = 0;
+  f.prevAction = 'idle';
+  f.prevActionTime = 0;
+  f.activeSkillVisualTime = 0;
+  f.prevActiveSkillVisualTime = 0;
   f.actionDuration = 0;
   f.attackPhase = 'none';
   f.buffer = null;
@@ -1439,9 +1446,12 @@ function resetFighterToIntroAnchor(f: Fighter) {
 function finishRound1IntroPose(state: GameState) {
   state.introActive = false;
   state.cameraZoom = 1;
+  state.prevCameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.prevCameraFocusX = ARENA_WIDTH * 0.5;
   state.cameraFocusY = FLOOR_Y - 120;
+  state.prevCameraFocusY = FLOOR_Y - 120;
   resetFighterToIntroAnchor(state.p1);
   resetFighterToIntroAnchor(state.p2);
 }
@@ -1923,6 +1933,8 @@ function createFighter(
     isBoss,
     x,
     y: FLOOR_Y,
+    prevX: x,
+    prevY: FLOOR_Y,
     vx: 0,
     vy: 0,
     facing,
@@ -1935,6 +1947,8 @@ function createFighter(
     roundsWon,
     action: 'idle',
     actionTime: 0,
+    prevAction: 'idle',
+    prevActionTime: 0,
     actionDuration: 0,
     attackPhase: 'none',
     hasHitCurrentAttack: false,
@@ -1990,6 +2004,7 @@ function createFighter(
     activeSkillUsingFallback: false,
     activeSkillVisualAction: 'idle',
     activeSkillVisualTime: 0,
+    prevActiveSkillVisualTime: 0,
     activeSkillVisualComboStep: 1,
     activeSkillVisualVariant: 'neutral',
     counterStanceTimer: 0,
@@ -2274,10 +2289,14 @@ export function createMatchState(
   const hasRound1Intro = !isTraining;
   if (hasRound1Intro) {
     p1.action = 'intro';
+    p1.prevAction = 'intro';
     p1.actionTime = 0;
+    p1.prevActionTime = 0;
     p1.actionDuration = INTRO_ENTRANCE_DURATION;
     p2.action = 'intro';
+    p2.prevAction = 'intro';
     p2.actionTime = 0;
+    p2.prevActionTime = 0;
     p2.actionDuration = INTRO_ENTRANCE_DURATION;
   }
 
@@ -2308,16 +2327,21 @@ export function createMatchState(
     roundTimer: isRaid ? 120 : ROUND_TIME_SECONDS,
     phaseTimer: isTraining ? 0 : INTRO_ENTRANCE_DURATION + ROUND1_POST_INTRO_DURATION,
     elapsed: 0,
+    prevElapsed: 0,
     stageElapsed: 0,
+    prevStageElapsed: 0,
     hitStopTimer: 0,
     shakeTimer: 0,
     shakeIntensity: 0,
     slowMoTimer: 0,
     slowMoDuration: SLOW_MO_DURATION,
     cameraZoom: hasRound1Intro ? 1.06 : 1,
+    prevCameraZoom: hasRound1Intro ? 1.06 : 1,
     cameraTargetZoom: 1,
     cameraFocusX: ARENA_WIDTH * 0.5,
+    prevCameraFocusX: ARENA_WIDTH * 0.5,
     cameraFocusY: FLOOR_Y - 120,
+    prevCameraFocusY: FLOOR_Y - 120,
     superFreeze: null,
     surgeClash: null,
     koFinisherCam: null,
@@ -2546,9 +2570,12 @@ function resetForNextRound(state: GameState) {
   state.slowMoTimer = 0;
   state.slowMoDuration = SLOW_MO_DURATION;
   state.cameraZoom = 1;
+  state.prevCameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.prevCameraFocusX = ARENA_WIDTH * 0.5;
   state.cameraFocusY = FLOOR_Y - 120;
+  state.prevCameraFocusY = FLOOR_Y - 120;
   state.winnerId = null;
   state.superFreeze = null;
   state.introActive = false;
@@ -2663,9 +2690,12 @@ function advanceSurvivalBout(state: GameState) {
   state.slowMoTimer = 0;
   state.slowMoDuration = SLOW_MO_DURATION;
   state.cameraZoom = 1;
+  state.prevCameraZoom = 1;
   state.cameraTargetZoom = 1;
   state.cameraFocusX = ARENA_WIDTH * 0.5;
+  state.prevCameraFocusX = ARENA_WIDTH * 0.5;
   state.cameraFocusY = FLOOR_Y - 120;
+  state.prevCameraFocusY = FLOOR_Y - 120;
   state.winnerId = null;
   state.superFreeze = null;
   state.introActive = false;
@@ -3751,6 +3781,7 @@ function startSuperFreezeForActor(
     actorId,
     style: actor.style,
     elapsed: 0,
+    prevElapsed: 0,
     duration: SUPER_FREEZE_DURATION,
     queuedActorIds,
     unleashActorIds,
@@ -4817,7 +4848,6 @@ function updateFighter(
 
         if (overlaps) {
           const prevHp = opponent.hp;
-          const prevAction = opponent.action;
           const impactX = (f.x + opponent.x) * 0.5 + f.facing * 18;
           const impactY = opponent.y + Math.max(-145, Math.min(-38, step.hitboxOffsetY * 0.65));
 
@@ -8377,6 +8407,69 @@ export interface StepReplayOptions {
   onResolvedInputs?: (p1: InputState, p2: InputState) => void;
 }
 
+function snapshotFighterPrevVisualState(f: Fighter) {
+  f.prevX = f.x;
+  f.prevY = f.y;
+  f.prevAction = f.action;
+  f.prevActionTime = f.actionTime;
+  f.prevActiveSkillVisualTime = f.activeSkillVisualTime;
+}
+
+function snapshotPrevVisualState(state: GameState) {
+  state.prevElapsed = state.elapsed;
+  state.prevStageElapsed = state.stageElapsed;
+  state.prevCameraZoom = state.cameraZoom;
+  state.prevCameraFocusX = state.cameraFocusX;
+  state.prevCameraFocusY = state.cameraFocusY;
+
+  snapshotFighterPrevVisualState(state.p1);
+  snapshotFighterPrevVisualState(state.p2);
+
+  const pArr = state.particles;
+  for (let i = 0; i < pArr.length; i++) {
+    const p = pArr[i];
+    p.prevX = p.x;
+    p.prevY = p.y;
+  }
+
+  const swArr = state.shockwaves;
+  for (let i = 0; i < swArr.length; i++) {
+    const sw = swArr[i];
+    sw.prevX = sw.x;
+  }
+
+  const dwArr = state.droppedWeapons;
+  for (let i = 0; i < dwArr.length; i++) {
+    const dw = dwArr[i];
+    dw.prevX = dw.x;
+    dw.prevY = dw.y;
+    dw.prevAngle = dw.angle;
+  }
+
+  const ftArr = state.floatingTexts;
+  for (let i = 0; i < ftArr.length; i++) {
+    const ft = ftArr[i];
+    ft.prevY = ft.y;
+  }
+
+  const assistArr = state.activeAssists;
+  for (let i = 0; i < assistArr.length; i++) {
+    const a = assistArr[i];
+    a.prevX = a.x;
+    a.prevY = a.y;
+  }
+
+  if (state.superFreeze) {
+    state.superFreeze.prevElapsed = state.superFreeze.elapsed;
+    const sfParticles = state.superFreeze.particles;
+    for (let i = 0; i < sfParticles.length; i++) {
+      const p = sfParticles[i];
+      p.prevX = p.x;
+      p.prevY = p.y;
+    }
+  }
+}
+
 export function stepGame(
   state: GameState,
   playerInput: InputState,
@@ -8384,7 +8477,8 @@ export function stepGame(
   p2InputOverride?: InputState,
   replayOptions?: StepReplayOptions,
 ) {
-  const realDt = Math.min(0.033, Math.max(0, rawDt));
+  snapshotPrevVisualState(state);
+  const realDt = Math.min(0.05, Math.max(0, rawDt));
 
   // Interactive Surge Clash (Ult-vs-Ult tug-of-war)
   if (state.surgeClash) {
@@ -8725,7 +8819,7 @@ export function stepGame(
     return;
   }
 
-  // Zero-allocation in-place compaction + bounded pools for locked 60 FPS on mobile
+  // Zero-allocation in-place compaction + bounded pools for smooth uncapped-Hz mobile rendering
   const pools = getStatePools(state);
   const MAX_COMBAT_PARTICLES = 110;
   const pArr = state.particles;

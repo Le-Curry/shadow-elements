@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   Award,
   Check,
@@ -58,6 +58,20 @@ export function BattleRecordsContent({
     text: string;
   } | null>(null);
 
+  const copyTimerRef = useRef<number | null>(null);
+  const reloadTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      if (reloadTimerRef.current !== null) {
+        window.clearTimeout(reloadTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopySaveCode = async () => {
     try {
       const code = exportSaveBackupCode();
@@ -72,7 +86,13 @@ export function BattleRecordsContent({
         kind: 'ok',
         text: 'Save backup code copied to clipboard!',
       });
-      window.setTimeout(() => setCopiedCode(false), 2200);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedCode(false);
+      }, 2200);
     } catch {
       const code = exportSaveBackupCode();
       setBackupInput(code);
@@ -94,7 +114,11 @@ export function BattleRecordsContent({
       kind: 'ok',
       text: `${res.summary} Reloading saved state...`,
     });
-    window.setTimeout(() => {
+    if (reloadTimerRef.current !== null) {
+      window.clearTimeout(reloadTimerRef.current);
+    }
+    reloadTimerRef.current = window.setTimeout(() => {
+      reloadTimerRef.current = null;
       try {
         window.location.reload();
       } catch {

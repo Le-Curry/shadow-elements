@@ -6,7 +6,7 @@ import {
   PlayerStats,
   TrailStyleId,
 } from './types';
-import {FIGHTER_SPECS} from './constants';
+import {FIGHTER_SPECS, PLAYABLE_STYLES} from './constants';
 
 const COSMETICS_STORAGE_KEY = 'shadow_elements_cosmetics_v1';
 
@@ -125,31 +125,12 @@ export function getNameplateStyleSpec(
   );
 }
 
-const VALID_TRAILS = new Set<TrailStyleId>([
-  'default',
-  'solar_gold',
-  'shadow_ink',
-  'prismatic',
-]);
-const VALID_NAMEPLATES = new Set<NameplateStyleId>([
-  'default',
-  'adept',
-  'master',
-  'grandmaster',
-]);
-const VALID_STYLES: PlayableElementStyle[] = [
-  'fire',
-  'earth',
-  'water',
-  'wind',
-  'lightning',
-  'ice',
-  'light',
-  'wood',
-  'metal',
-  'magma',
-  'venom',
-];
+const VALID_TRAILS = new Set<TrailStyleId>(
+  TRAIL_STYLE_SPECS.map((s) => s.id),
+);
+const VALID_NAMEPLATES = new Set<NameplateStyleId>(
+  NAMEPLATE_STYLE_SPECS.map((s) => s.id),
+);
 
 export function sanitizeTrailStyle(raw: unknown): TrailStyleId {
   return typeof raw === 'string' && VALID_TRAILS.has(raw as TrailStyleId)
@@ -168,14 +149,17 @@ export function loadEquippedCosmetics(): EquippedCosmeticsMap {
   try {
     const raw = window.localStorage.getItem(COSMETICS_STORAGE_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const obj = parsed as Record<string, unknown>;
     const out: EquippedCosmeticsMap = {};
-    for (const style of VALID_STYLES) {
-      const entry = parsed[style] as
+    for (const style of PLAYABLE_STYLES) {
+      const entry = obj[style] as
         | {trailStyle?: string; nameplateStyle?: string}
         | undefined;
-      if (!entry || typeof entry !== 'object') continue;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
       out[style] = {
         trailStyle: sanitizeTrailStyle(entry.trailStyle),
         nameplateStyle: sanitizeNameplateStyle(entry.nameplateStyle),
@@ -190,7 +174,7 @@ export function loadEquippedCosmetics(): EquippedCosmeticsMap {
 export function saveEquippedCosmetics(map: EquippedCosmeticsMap): void {
   try {
     const clean: EquippedCosmeticsMap = {};
-    for (const style of VALID_STYLES) {
+    for (const style of PLAYABLE_STYLES) {
       const entry = map[style];
       if (!entry) continue;
       clean[style] = {

@@ -1194,6 +1194,7 @@ export default function App() {
         onChangeDifficultyPreset={handleChangeTournamentDifficulty}
         onChangeRoundFormat={handleChangeTournamentRoundFormat}
         onChangeLoadoutPreset={handleChangeTournamentLoadout}
+        onChangeMutator={!isPlayerTourney ? handleChangeTournamentMutator : undefined}
         onPlayMatch={isPlayerTourney ? handleWatchTournamentMatch : undefined}
         onWatchMatch={handleWatchTournamentMatch}
         onQuickSimulate={handleQuickSimulateTournamentMatch}
@@ -1501,7 +1502,6 @@ export default function App() {
       opponentChoice={opponentChoice}
       onSelectOpponent={handleSelectOpponent}
       aiEnchantment={aiEnchantment}
-      aiPerks={aiPerks}
       dummyStyle={dummyStyle}
       onSelectDummyStyle={setDummyStyle}
       dummyEnchantment={dummyEnchantment}

@@ -77,6 +77,8 @@ export interface ActiveAssistActor {
   phase: 'enter' | 'attack' | 'exit';
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   startX: number;
   targetX: number;
   facing: 1 | -1;
@@ -363,6 +365,8 @@ export interface Fighter {
   isBoss: boolean;
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   facing: 1 | -1;
@@ -376,6 +380,8 @@ export interface Fighter {
 
   action: FighterAction;
   actionTime: number;
+  prevAction?: FighterAction;
+  prevActionTime?: number;
   actionDuration: number;
   attackPhase: AttackPhase;
   hasHitCurrentAttack: boolean;
@@ -450,6 +456,7 @@ export interface Fighter {
   activeSkillUsingFallback: boolean;
   activeSkillVisualAction: FighterAction;
   activeSkillVisualTime: number;
+  prevActiveSkillVisualTime?: number;
   activeSkillVisualComboStep: 1 | 2 | 3;
   activeSkillVisualVariant: AttackVariant;
   counterStanceTimer: number;
@@ -525,6 +532,7 @@ export interface Shockwave {
   projectileStyle?: ElementStyle;
   originX: number;
   x: number;
+  prevX?: number;
   y: number;
   vx: number;
   width: number;
@@ -545,6 +553,8 @@ export interface Shockwave {
 export interface Particle {
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   size: number;
@@ -560,6 +570,7 @@ export interface FloatingText {
   id: number;
   x: number;
   y: number;
+  prevY?: number;
   vy: number;
   text: string;
   color: string;
@@ -573,9 +584,12 @@ export interface DroppedWeapon {
   style: ElementStyle;
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   vx: number;
   vy: number;
   angle: number;
+  prevAngle?: number;
   vAngle: number;
   facing: 1 | -1;
   life: number;
@@ -957,6 +971,7 @@ export interface SuperFreezeState {
   actorId: 'p1' | 'p2';
   style: ElementStyle;
   elapsed: number;
+  prevElapsed?: number;
   duration: number;
   queuedActorIds: Array<'p1' | 'p2'>;
   unleashActorIds: Array<'p1' | 'p2'>;
@@ -990,7 +1005,9 @@ export interface GameState {
   roundTimer: number;
   phaseTimer: number;
   elapsed: number;
+  prevElapsed?: number;
   stageElapsed: number;
+  prevStageElapsed?: number;
   hitStopTimer: number;
   shakeTimer: number;
   shakeIntensity: number;
@@ -998,9 +1015,12 @@ export interface GameState {
   slowMoTimer: number;
   slowMoDuration: number;
   cameraZoom: number;
+  prevCameraZoom?: number;
   cameraTargetZoom: number;
   cameraFocusX: number;
+  prevCameraFocusX?: number;
   cameraFocusY: number;
+  prevCameraFocusY?: number;
   superFreeze: SuperFreezeState | null;
   surgeClash: SurgeClashState | null;
   koFinisherCam: KOFinisherCamState | null;

@@ -117,7 +117,6 @@ interface FighterSelectProps {
   opponentChoice: OpponentChoice;
   onSelectOpponent: (choice: OpponentChoice) => void;
   aiEnchantment: WeaponEnchantment;
-  aiPerks: [MartialPerkId, MartialPerkId];
   dummyStyle: PlayableElementStyle;
   onSelectDummyStyle: (style: PlayableElementStyle) => void;
   dummyEnchantment: WeaponEnchantment;
@@ -485,7 +484,6 @@ export function FighterSelect({
   opponentChoice,
   onSelectOpponent,
   aiEnchantment,
-  aiPerks,
   dummyStyle,
   onSelectDummyStyle,
   dummyEnchantment,
@@ -587,6 +585,23 @@ export function FighterSelect({
   );
   const [randomFlashMsg, setRandomFlashMsg] = useState<string | null>(null);
   const suppressPresetAutoSaveRef = useRef(false);
+  const startGuardUntilRef = useRef(0);
+  const randomFlashTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (randomFlashTimerRef.current !== null) {
+        window.clearTimeout(randomFlashTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleStartGuarded = () => {
+    const now = performance.now();
+    if (now < startGuardUntilRef.current) return;
+    startGuardUntilRef.current = now + 350;
+    onStartMatch();
+  };
   const activeDifficultySpec =
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === aiDifficultyLevel) ??
     AI_DIFFICULTY_OPTIONS[1];
@@ -843,8 +858,14 @@ export function FighterSelect({
         onSelectEnchantment(randEnch);
       }
     }
+    if (randomFlashTimerRef.current !== null) {
+      window.clearTimeout(randomFlashTimerRef.current);
+    }
     setRandomFlashMsg(`Rolled ${FIGHTER_SPECS[picked].name}!`);
-    window.setTimeout(() => setRandomFlashMsg(null), 1400);
+    randomFlashTimerRef.current = window.setTimeout(() => {
+      randomFlashTimerRef.current = null;
+      setRandomFlashMsg(null);
+    }, 1400);
   };
 
   const handleRandomizeStage = () => {
@@ -852,8 +873,14 @@ export function FighterSelect({
     const pool: ArenaStageId[] = [...BASE_ARENA_IDS, 'void_eclipse'];
     const picked = pool[Math.floor(Math.random() * pool.length)] ?? 'sunset';
     onSelectArena(picked);
+    if (randomFlashTimerRef.current !== null) {
+      window.clearTimeout(randomFlashTimerRef.current);
+    }
     setRandomFlashMsg(`Stage: ${ARENA_SPECS[picked].name}`);
-    window.setTimeout(() => setRandomFlashMsg(null), 1400);
+    randomFlashTimerRef.current = window.setTimeout(() => {
+      randomFlashTimerRef.current = null;
+      setRandomFlashMsg(null);
+    }, 1400);
   };
 
   const renderFighterStrip = (
@@ -2328,7 +2355,7 @@ export function FighterSelect({
       <footer className="fighter-footer-compact safe-footer relative z-10 shrink-0 w-full bg-[#09070a]/86 border-t border-amber-200/18 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] px-4 sm:px-6 py-2.5 sm:py-3">
         <div className="w-full max-w-5xl mx-auto flex justify-center">
           <button
-            type="button" onClick={onStartMatch}
+            type="button" onClick={handleStartGuarded}
             className={`w-full max-w-md min-h-[42px] sm:min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-2 sm:py-3 rounded-xl font-display text-fight-cta font-extrabold tracking-[0.18em] sm:tracking-[0.2em] uppercase text-[#0b0709] bg-gradient-to-r hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${MODE_META[mode].ctaGlow}`}
           >
             {tournamentSetup ? (

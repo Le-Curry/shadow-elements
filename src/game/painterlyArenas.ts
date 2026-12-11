@@ -608,7 +608,7 @@ function drawDemonWastelandArena(
   hornGrad.addColorStop(0.45, '#7e2618');
   hornGrad.addColorStop(1, '#2b0d0a');
   ctx.fillStyle = hornGrad;
-  for (const dir of [-1, 1]) {
+  for (let dir = -1; dir <= 1; dir += 2) {
     ctx.beginPath();
     ctx.moveTo(sx + dir * sr * 0.58, sy - sr * 0.28);
     ctx.bezierCurveTo(
@@ -662,7 +662,7 @@ function drawDemonWastelandArena(
   ctx.stroke();
 
   // Deep cavernous eye sockets & glowing fiery-red eyes
-  for (const dir of [-1, 1]) {
+  for (let dir = -1; dir <= 1; dir += 2) {
     const ex = sx + dir * sr * 0.32;
     const ey = sy + sr * 0.04;
     ctx.fillStyle = '#140404';
@@ -1295,7 +1295,7 @@ function drawEclipseSanctuaryArena(
 
   // Cathedral-like organic cavern arches left & right
   ctx.fillStyle = 'rgba(34, 12, 54, 0.78)';
-  for (const dir of [-1, 1]) {
+  for (let dir = -1; dir <= 1; dir += 2) {
     const base = dir === -1 ? 0 : w;
     ctx.beginPath();
     ctx.moveTo(base, 0);

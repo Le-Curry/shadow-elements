@@ -559,9 +559,15 @@ export function TouchControls({
 
     const onWindowBlur = () => {
       resetDpad();
+      lastDpadTapRef.current = {left: 0, right: 0};
       buttonTouchMapRef.current.clear();
       mouseActiveButtonRef.current = null;
       syncPressedButtonsState();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        onWindowBlur();
+      }
     };
 
     dpadEl?.addEventListener('touchstart', onDpadTouchStart, {passive: false});
@@ -573,6 +579,7 @@ export function TouchControls({
       passive: false,
     });
     window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       dpadEl?.removeEventListener('touchstart', onDpadTouchStart);
@@ -583,6 +590,7 @@ export function TouchControls({
       window.removeEventListener('touchend', onWindowTouchEndOrCancel);
       window.removeEventListener('touchcancel', onWindowTouchEndOrCancel);
       window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [disabled, assistAvailable]);
 

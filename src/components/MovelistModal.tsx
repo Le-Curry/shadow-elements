@@ -20,7 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import {MAX_CANVAS_DPR, syncCanvasDpr} from '../game/canvas';
+import {syncCanvasDpr} from '../game/canvas';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from '../game/constants';
 import {
   DEFAULT_KEYBINDS,
@@ -527,7 +527,7 @@ function PlayerMovelistPane({
     let frameCount = 0;
 
     const frame = (now: number) => {
-      const rawDt = Math.min(0.033, Math.max(0, (now - lastNow) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
       elapsedRef.current += rawDt * (slowMoRef.current ? 0.5 : 1);
 

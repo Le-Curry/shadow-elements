@@ -145,15 +145,20 @@ export function loadRaidClears(): RaidClearsMap {
   try {
     const raw = window.localStorage.getItem(RAID_CLEARS_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const obj = parsed as Record<string, unknown>;
     const out: RaidClearsMap = {};
     for (const id of RAID_BOSS_LIST) {
-      const arr = parsed[id];
+      const arr = obj[id];
       if (Array.isArray(arr)) {
-        out[id] = arr.filter(
-          (d): d is RaidDifficulty =>
-            d === 'normal' || d === 'heroic' || d === 'mythic',
+        out[id] = Array.from(
+          new Set(
+            arr.filter(
+              (d): d is RaidDifficulty =>
+                d === 'normal' || d === 'heroic' || d === 'mythic',
+            ),
+          ),
         );
       }
     }

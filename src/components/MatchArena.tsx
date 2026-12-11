@@ -67,6 +67,7 @@ import {
   drawInputHistoryTape,
   mergeGamepadIntoInput,
   pushInputHistoryFrame,
+  resetGamepadPollTracker,
 } from '../game/gamepad';
 import {
   createEmptyInput,
@@ -339,6 +340,13 @@ export function MatchArena({
   }
   const replayFrameRef = useRef(0);
   const simAccumRef = useRef(0);
+  const transitionLockUntilRef = useRef(0);
+  const guardTransitionAction = (fn: () => void) => {
+    const now = performance.now();
+    if (now < transitionLockUntilRef.current) return;
+    transitionLockUntilRef.current = now + 350;
+    fn();
+  };
   const vfxPoolsRef = useRef<VfxObjectPools | null>(null);
   if (!vfxPoolsRef.current) {
     vfxPoolsRef.current = createVfxObjectPools();
@@ -667,6 +675,8 @@ export function MatchArena({
     };
     lastTapP1Ref.current = {left: 0, right: 0};
     lastTapP2Ref.current = {left: 0, right: 0};
+    resetGamepadPollTracker(gamepadP1Ref.current);
+    resetGamepadPollTracker(gamepadP2Ref.current);
   };
 
   const applyPausedState = (next: boolean | ((prev: boolean) => boolean)) => {
@@ -1444,7 +1454,7 @@ export function MatchArena({
     };
 
     const onBlur = () => {
-      keysHeldRef.current.clear();
+      clearPendingInputs();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1474,7 +1484,7 @@ export function MatchArena({
         lastTimeRef.current = performance.now();
         simAccumRef.current = 0;
       } else {
-        keysHeldRef.current.clear();
+        clearPendingInputs();
       }
     };
     window.addEventListener('resize', updateCachedTextScale, {passive: true});
@@ -1513,10 +1523,10 @@ export function MatchArena({
 
     const tick = (now: number) => {
       const rawDeltaMs = Math.max(0, now - lastTimeRef.current);
-      const dt = Math.min(0.033, rawDeltaMs / 1000);
+      const dt = Math.min(0.05, rawDeltaMs / 1000);
       lastTimeRef.current = now;
 
-      // Zero-overhead rolling FPS & frame-time monitor (updated every 250ms via DOM refs only)
+      // Zero-overhead rolling FPS & frame-time monitor (updated every 500ms via DOM refs only)
       if (showFpsCounterRef.current) {
         const fpsTextEl = hudLiveRefs.current.fpsCounterText;
         const fpsBadgeEl = hudLiveRefs.current.fpsCounterBadge;
@@ -1525,7 +1535,7 @@ export function MatchArena({
             fpsElapsedMs += rawDeltaMs;
             fpsFrameCount += 1;
           }
-          if (fpsElapsedMs >= 250 && fpsFrameCount > 0) {
+          if (fpsElapsedMs >= 500 && fpsFrameCount > 0) {
             const avgMs = fpsElapsedMs / fpsFrameCount;
             const avgFps = Math.round(1000 / Math.max(0.1, avgMs));
             fpsTextEl.textContent = `${avgFps} FPS (${avgMs.toFixed(1)} ms)`;
@@ -1738,17 +1748,25 @@ export function MatchArena({
             if (firstSubstep) {
               try {
                 const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-                const activePads: Gamepad[] = [];
+                let pad0: Gamepad | null = null;
+                let pad1: Gamepad | null = null;
                 for (let pi = 0; pi < pads.length; pi++) {
                   const gp = pads[pi];
-                  if (gp && gp.connected) activePads.push(gp);
+                  if (gp && gp.connected) {
+                    if (!pad0) {
+                      pad0 = gp;
+                    } else {
+                      pad1 = gp;
+                      break;
+                    }
+                  }
                 }
-                if (activePads[0]) {
-                  const r1 = mergeGamepadIntoInput(activePads[0], gamepadP1Ref.current, p1Raw, now);
+                if (pad0) {
+                  const r1 = mergeGamepadIntoInput(pad0, gamepadP1Ref.current, p1Raw, now);
                   if (r1.pausePressed) setPaused((prev) => !prev);
                 }
-                if (activePads[1]) {
-                  const r2 = mergeGamepadIntoInput(activePads[1], gamepadP2Ref.current, p2Raw, now);
+                if (pad1) {
+                  const r2 = mergeGamepadIntoInput(pad1, gamepadP2Ref.current, p2Raw, now);
                   if (r2.pausePressed) setPaused((prev) => !prev);
                 }
               } catch {
@@ -1877,6 +1895,7 @@ export function MatchArena({
           }
           firstSubstep = false;
           if (isAiVsAi && isCinematicMoment(state)) {
+            simAccumRef.current = Math.min(simAccumRef.current, FIXED_SIM_DT);
             break;
           }
         }
@@ -1939,7 +1958,13 @@ export function MatchArena({
         ARENA_HEIGHT,
         getEffectiveCanvasDprCap(),
       );
-      renderGameFrame(ctx, state, cachedTextScale);
+      const isSimPaused =
+        pausedRef.current ||
+        (Boolean(activeReplayData) && !replayPlayingRef.current);
+      const renderAlpha = isSimPaused
+        ? 1
+        : Math.max(0, Math.min(1, simAccumRef.current / FIXED_SIM_DT));
+      renderGameFrame(ctx, state, cachedTextScale, renderAlpha);
       if (
         (mode === 'training' || isReplayMode) &&
         showInputHistoryRef.current
@@ -1947,7 +1972,7 @@ export function MatchArena({
         drawInputHistoryTape(ctx, inputHistoryBufRef.current, ARENA_HEIGHT);
       }
 
-      // Direct 60 FPS GPU-composited DOM bar & combo fade updates (zero React re-renders)
+      // Direct native-refresh GPU-composited DOM bar & combo fade updates (zero React re-renders)
       const refs = hudLiveRefs.current;
       const p1 = state.p1;
       const p2 = state.p2;
@@ -3447,12 +3472,14 @@ export function MatchArena({
                 {tournamentMatchLabel && onTournamentMatchComplete ? (
                   <button
                     type="button" onClick={() =>
-                      onTournamentMatchComplete(
-                        hud.winnerId === 'p2' ? 'p2' : 'p1',
-                        hud.p1.roundsWon,
-                        hud.p2.roundsWon,
-                        buildCurrentReplay(),
-                        replaySaved,
+                      guardTransitionAction(() =>
+                        onTournamentMatchComplete(
+                          hud.winnerId === 'p2' ? 'p2' : 'p1',
+                          hud.p1.roundsWon,
+                          hud.p2.roundsWon,
+                          buildCurrentReplay(),
+                          replaySaved,
+                        ),
                       )
                     }
                     className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 rounded-lg hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shadow-[0_0_24px_rgba(245,158,11,0.35)]"
@@ -3464,7 +3491,7 @@ export function MatchArena({
                   <>
                     {mode === 'ai_vs_ai' && onRandomizeSpectatorRematch && (
                       <button
-                        type="button" onClick={onRandomizeSpectatorRematch}
+                        type="button" onClick={() => guardTransitionAction(onRandomizeSpectatorRematch)}
                         className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 rounded-lg hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Shuffle className="w-4 h-4" />
@@ -3473,7 +3500,7 @@ export function MatchArena({
                     )}
                     <div className="flex flex-col sm:flex-row gap-2.5">
                       <button
-                        type="button" onClick={handleRestartMatch}
+                        type="button" onClick={() => guardTransitionAction(handleRestartMatch)}
                         className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                           mode === 'ai_vs_ai'
                             ? 'text-amber-100 bg-amber-500/20 border border-amber-400/50 hover:bg-amber-500/30'
@@ -3484,7 +3511,7 @@ export function MatchArena({
                         <span>Rematch</span>
                       </button>
                       <button
-                        type="button" onClick={onExitToSelect}
+                        type="button" onClick={() => guardTransitionAction(onExitToSelect)}
                         className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Fighter Select
@@ -3587,13 +3614,13 @@ export function MatchArena({
 
                   <div className="mt-6 flex flex-col sm:flex-row gap-3">
                     <button
-                      type="button" onClick={onArcadeStageWin}
+                      type="button" onClick={() => onArcadeStageWin && guardTransitionAction(onArcadeStageWin)}
                       className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <span>Next Match</span>
                     </button>
                     <button
-                      type="button" onClick={onExitToSelect}
+                      type="button" onClick={() => guardTransitionAction(onExitToSelect)}
                       className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Exit to Menu
@@ -3644,10 +3671,12 @@ export function MatchArena({
                   <div className="mt-6 flex flex-col sm:flex-row gap-3">
                     {continuesRemaining > 0 ? (
                       <button
-                        type="button" onClick={() => {
-                          onArcadeUseContinue?.();
-                          handleRestartMatch();
-                        }}
+                        type="button" onClick={() =>
+                          guardTransitionAction(() => {
+                            onArcadeUseContinue?.();
+                            handleRestartMatch();
+                          })
+                        }
                         className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="w-4 h-4" />
@@ -3655,7 +3684,7 @@ export function MatchArena({
                       </button>
                     ) : (
                       <button
-                        type="button" onClick={onArcadeRestartRun}
+                        type="button" onClick={() => onArcadeRestartRun && guardTransitionAction(onArcadeRestartRun)}
                         className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-bold text-[#0b0709] bg-gradient-to-r from-amber-400 to-orange-500 rounded-lg hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="w-4 h-4" />
@@ -3663,7 +3692,7 @@ export function MatchArena({
                       </button>
                     )}
                     <button
-                      type="button" onClick={onExitToSelect}
+                      type="button" onClick={() => guardTransitionAction(onExitToSelect)}
                       className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Exit to Menu
@@ -3713,7 +3742,7 @@ export function MatchArena({
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    (onExitToTitle ?? onExitToSelect)();
+                    guardTransitionAction(onExitToTitle ?? onExitToSelect);
                   }}
                   aria-label="Main Menu"
                   className="pointer-events-auto min-h-[40px] px-4 py-1.5 rounded-full bg-[#120d16]/94 border border-amber-200/38 text-amber-50 hover:text-white hover:bg-[#1e1524] hover:border-amber-300/70 active:scale-95 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
