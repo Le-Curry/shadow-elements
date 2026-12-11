@@ -1405,4 +1405,11 @@
   }
 }
 
+@media only screen and (min-width: 1025px) {
+  .mobile-tablet-only {
+    display: none !important;
+  }
+}
+
+
 

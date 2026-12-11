@@ -14,27 +14,15 @@ import {
 } from 'lucide-react';
 import {MovePreviewId} from '../game/movelist';
 import {PlayableElementStyle} from '../game/types';
+import {isMobileOrTabletViewport} from '../game/touchLayout';
 import type {TouchUiPreference} from './TouchControls';
 
 export function isTouchControlUiActive(pref: TouchUiPreference): boolean {
-  if (pref === 'on') return true;
-  if (pref === 'off') return false;
   if (typeof window === 'undefined') return false;
-
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  if (w <= 1024 || h <= 559) return true;
-
-  const hasCoarse =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const hasFine =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: fine)').matches;
-
-  // Large tablets (e.g., iPad Pro 12.9") have coarse pointer without fine mouse
-  if (hasCoarse && !hasFine) return true;
-  return false;
+  if (!isMobileOrTabletViewport()) return false;
+  if (pref === 'off') return false;
+  if (pref === 'on') return true;
+  return true;
 }
 
 export function useTouchControlUi(pref: TouchUiPreference = 'auto'): boolean {
@@ -51,7 +39,7 @@ export function useTouchControlUi(pref: TouchUiPreference = 'auto'): boolean {
     window.addEventListener('orientationchange', update);
     const mq =
       typeof window.matchMedia === 'function'
-        ? window.matchMedia('(pointer: coarse)')
+        ? window.matchMedia('(max-width: 1024px)')
         : null;
     mq?.addEventListener?.('change', update);
 

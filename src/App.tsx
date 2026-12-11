@@ -1085,6 +1085,8 @@ export default function App() {
             onToggleMute={toggleMute}
             touchUiMode={touchUiMode}
             onChangeTouchUiMode={handleChangeTouchUiMode}
+            touchLayout={touchLayout}
+            onChangeTouchLayout={handleChangeTouchLayout}
             comboHudMode={comboHudMode}
             onChangeComboHudMode={handleChangeComboHudMode}
             showAiInputDisplay={showAiInputDisplay}
@@ -1438,6 +1440,8 @@ export default function App() {
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
         onChangeTouchUiMode={handleChangeTouchUiMode}
+        touchLayout={touchLayout}
+        onChangeTouchLayout={handleChangeTouchLayout}
         comboHudMode={comboHudMode}
         onChangeComboHudMode={handleChangeComboHudMode}
         showAiInputDisplay={showAiInputDisplay}

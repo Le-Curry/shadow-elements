@@ -9,6 +9,7 @@ import {
   Gamepad2,
   Home,
   LogOut,
+  Move,
   Pause,
   Pencil,
   Play,
@@ -121,12 +122,14 @@ import {AIInputVisualizer} from './AIInputVisualizer';
 import {MatchHUD, MatchHUDLiveRefs} from './MatchHUD';
 import {MovelistModal} from './MovelistModal';
 import {SettingsModal} from './SettingsModal';
+import {TouchControlCustomizer} from './TouchControlCustomizer';
 import {
   DEFAULT_TOUCH_LAYOUT,
   TouchControls,
   TouchInputState,
   TouchLayoutConfig,
   TouchUiPreference,
+  useIsMobileOrTabletViewport,
 } from './TouchControls';
 import {TouchActionPill, TouchDirPill} from './TouchInputBadges';
 
@@ -420,6 +423,8 @@ export function MatchArena({
   const [landscapeHintDismissed, setLandscapeHintDismissed] = useState(false);
   const [movelistOpen, setMovelistOpen] = useState(false);
   const [keybindsOpen, setKeybindsOpen] = useState(false);
+  const [touchCustomizerOpen, setTouchCustomizerOpen] = useState(false);
+  const isMobileTablet = useIsMobileOrTabletViewport();
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -443,6 +448,8 @@ export function MatchArena({
   movelistOpenRef.current = movelistOpen;
   const keybindsOpenRef = useRef(false);
   keybindsOpenRef.current = keybindsOpen;
+  const touchCustomizerOpenRef = useRef(false);
+  touchCustomizerOpenRef.current = touchCustomizerOpen;
   const keybindsRef = useRef(keybinds);
   keybindsRef.current = keybinds;
   const wasPausedBeforeModalRef = useRef(false);
@@ -1025,7 +1032,13 @@ export function MatchArena({
 
     const onKeyDown = (e: KeyboardEvent) => {
       sound.unlock();
-      if (movelistOpenRef.current || keybindsOpenRef.current) return;
+      if (
+        movelistOpenRef.current ||
+        keybindsOpenRef.current ||
+        touchCustomizerOpenRef.current
+      ) {
+        return;
+      }
 
       const code = e.code;
       const kb = keybindsRef.current;
@@ -2142,7 +2155,7 @@ export function MatchArena({
     tournamentMatchLabel?.toLowerCase().includes('final'),
   );
   let matchBgmTrack: BgmTrackId;
-  if (paused && (movelistOpen || keybindsOpen)) {
+  if (paused && (movelistOpen || keybindsOpen || touchCustomizerOpen)) {
     matchBgmTrack = 'prep';
   } else if (hud.phase === 'MATCH_END') {
     const won = isSoloPlayerMode
@@ -2163,7 +2176,7 @@ export function MatchArena({
   }
 
   const matchBgmDucked =
-    !(paused && (movelistOpen || keybindsOpen)) &&
+    !(paused && (movelistOpen || keybindsOpen || touchCustomizerOpen)) &&
     (paused ||
       (isReplayMode &&
         !replayPlaying &&
@@ -2247,7 +2260,9 @@ export function MatchArena({
   const showTouchControls =
     !isReplayMode &&
     mode !== 'ai_vs_ai' &&
-    (touchUiMode === 'on' || (touchUiMode === 'auto' && hasTouchDevice));
+    isMobileTablet &&
+    touchUiMode !== 'off' &&
+    (hasTouchDevice || isMobileTablet);
 
   const handleArenaPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isReplayMode || pausedRef.current) return;
@@ -2275,7 +2290,9 @@ export function MatchArena({
     <div
       onPointerDown={handleArenaPointerDown}
       className={`relative w-full screen-dvh bg-[#09070a] flex items-center justify-center overflow-hidden select-none ${
-        movelistOpen || keybindsOpen || paused ? 'touch-auto' : 'touch-none'
+        movelistOpen || keybindsOpen || touchCustomizerOpen || paused
+          ? 'touch-auto'
+          : 'touch-none'
       }`}
     >
       {/* Scaled 16:9 Arena Canvas (Fixed 1280x720 Logical Coordinates) */}
@@ -3235,6 +3252,19 @@ export function MatchArena({
                   />
                 )}
               </button>
+              {isMobileTablet && !isReplayMode && mode !== 'ai_vs_ai' && onChangeTouchLayout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.unlock();
+                    setTouchCustomizerOpen(true);
+                  }}
+                  className="mobile-tablet-only w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-bold text-amber-200 bg-amber-500/15 border border-amber-300/40 rounded-lg hover:bg-amber-500/25 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Move className="w-4 h-4 text-amber-300" />
+                  <span>Customize Controls</span>
+                </button>
+              )}
               <button
                 type="button" onClick={handleRestartMatch}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/15 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
@@ -3954,7 +3984,13 @@ export function MatchArena({
           assistCooldown={hud.p1.assistCooldown}
           assistStyle={hud.crew?.p1NextAssistStyle ?? undefined}
           layout={touchLayout}
-          disabled={paused || movelistOpen || keybindsOpen || hud.phase === 'MATCH_END'}
+          disabled={
+            paused ||
+            movelistOpen ||
+            keybindsOpen ||
+            touchCustomizerOpen ||
+            hud.phase === 'MATCH_END'
+          }
         />
       )}
 
@@ -4299,6 +4335,17 @@ export function MatchArena({
           p2Style={hud.p2.style}
           initialMovelistTab={initialMovelistTab}
           initialTab="general" onClose={closeKeybinds}
+        />
+      )}
+
+      {touchCustomizerOpen && isMobileTablet && onChangeTouchLayout && (
+        <TouchControlCustomizer
+          initialLayout={touchLayout}
+          onSave={(next) => {
+            onChangeTouchLayout(next);
+            setTouchCustomizerOpen(false);
+          }}
+          onCancel={() => setTouchCustomizerOpen(false)}
         />
       )}
     </div>

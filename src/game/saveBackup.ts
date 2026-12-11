@@ -126,8 +126,15 @@ function isSectionShapeValid(
     case 'trials':
     case 'cosmetics':
     case 'raid':
-    case 'touchLayout':
       return true;
+    case 'touchLayout':
+      return (
+        (val.scale === undefined ||
+          (typeof val.scale === 'number' && Number.isFinite(val.scale))) &&
+        (val.opacity === undefined ||
+          (typeof val.opacity === 'number' && Number.isFinite(val.opacity))) &&
+        (val.controls === undefined || isPlainObject(val.controls))
+      );
   }
 }
 

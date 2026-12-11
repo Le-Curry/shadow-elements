@@ -15,7 +15,7 @@ import {
   PlayerStats,
 } from '../game/types';
 import {SettingsModal, SettingsTabId} from './SettingsModal';
-import {TouchUiPreference} from './TouchControls';
+import {TouchLayoutConfig, TouchUiPreference} from './TouchControls';
 
 interface TitleScreenProps {
   onPlay: () => void;
@@ -34,6 +34,8 @@ interface TitleScreenProps {
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
   onChangeTouchUiMode: (next: TouchUiPreference) => void;
+  touchLayout?: TouchLayoutConfig;
+  onChangeTouchLayout?: (next: TouchLayoutConfig) => void;
   comboHudMode: ComboHudMode;
   onChangeComboHudMode: (next: ComboHudMode) => void;
   showAiInputDisplay: boolean;
@@ -69,6 +71,8 @@ export function TitleScreen({
   onToggleMute,
   touchUiMode,
   onChangeTouchUiMode,
+  touchLayout,
+  onChangeTouchLayout,
   comboHudMode,
   onChangeComboHudMode,
   showAiInputDisplay,
@@ -206,6 +210,8 @@ export function TitleScreen({
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}
           onChangeTouchUiMode={onChangeTouchUiMode}
+          touchLayout={touchLayout}
+          onChangeTouchLayout={onChangeTouchLayout}
           comboHudMode={comboHudMode}
           onChangeComboHudMode={onChangeComboHudMode}
           showAiInputDisplay={showAiInputDisplay}

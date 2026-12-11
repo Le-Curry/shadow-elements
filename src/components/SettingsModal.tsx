@@ -8,6 +8,7 @@ import {
   Gamepad2,
   Gauge,
   Keyboard,
+  Move,
   Music,
   RotateCcw,
   SlidersHorizontal,
@@ -68,11 +69,13 @@ import {BattleRecordsContent} from './BattleRecordsModal';
 import {FightersStatsTab} from './FightersStatsTab';
 import {MatchReplaysContent} from './MatchReplaysContent';
 import {MovelistContent} from './MovelistModal';
+import {TouchControlCustomizer} from './TouchControlCustomizer';
 import {
+  countCustomTouchOverrides,
   DEFAULT_TOUCH_LAYOUT,
   TouchLayoutConfig,
-  TouchSpacing,
   TouchUiPreference,
+  useIsMobileOrTabletViewport,
 } from './TouchControls';
 import {TouchControlsOverview, useTouchControlUi} from './TouchInputBadges';
 
@@ -312,6 +315,7 @@ export function SettingsModal({
   const [listeningGamepadAction, setListeningGamepadAction] =
     useState<GamepadActionId | null>(null);
   const [connectedPadCount, setConnectedPadCount] = useState(0);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
 
   // Poll connected gamepad count & capture button press when remapping a gamepad action
   useEffect(() => {
@@ -411,12 +415,13 @@ export function SettingsModal({
     conflictsByProfile.p1.size > 0 ||
     conflictsByProfile.p2.size > 0;
 
+  const isMobileTablet = useIsMobileOrTabletViewport();
   const isTouchUi = useTouchControlUi(touchUiMode);
   const isControlsTab = activeTab === 'controls';
   const isFightersTab = activeTab === 'fighters';
   const isMovelistTab = activeTab === 'movelist';
   const isLockedTwoPaneTab = isMovelistTab || isFightersTab;
-  const showKeyboardRebinds = !isTouchUi;
+  const showKeyboardRebinds = !isMobileTablet || !isTouchUi;
   const activeConflicts = conflictsByProfile[activeProfile];
   const activeTabMeta =
     SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0];
@@ -448,6 +453,7 @@ export function SettingsModal({
       }
 
       if (e.key === 'Escape') {
+        if (customizerOpen) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -459,6 +465,7 @@ export function SettingsModal({
   }, [
     activeProfile,
     activeTab,
+    customizerOpen,
     keybinds,
     listeningAction,
     onClose,
@@ -683,43 +690,45 @@ export function SettingsModal({
                 </div>
               </section>
 
-              {/* On-Screen Touch Controls Section */}
-              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
-                <div>
-                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
-                    <Gamepad2 className="w-4 h-4 text-amber-300" />
-                    <span>On-Screen Touch Controls</span>
-                  </h3>
-                  <p className="text-xs text-amber-100/65 mt-0.5">
-                    {activeTouchDetail}
-                  </p>
-                </div>
+              {/* On-Screen Touch Controls Section (Mobile & Tablet Only) */}
+              {isMobileTablet && (
+                <section className="mobile-tablet-only rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
+                  <div>
+                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                      <Gamepad2 className="w-4 h-4 text-amber-300" />
+                      <span>On-Screen Touch Controls</span>
+                    </h3>
+                    <p className="text-xs text-amber-100/65 mt-0.5">
+                      {activeTouchDetail}
+                    </p>
+                  </div>
 
-                <div
-                  className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12" role="radiogroup" aria-label="On-Screen Touch Controls Mode"
-                >
-                  {TOUCH_OPTIONS.map((opt) => {
-                    const active = touchUiMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button" role="radio" aria-checked={active}
-                        onClick={() => {
-                          sound.unlock();
-                          onChangeTouchUiMode(opt.id);
-                        }}
-                        className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] shadow-sm'
-                            : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                  <div
+                    className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/55 border border-amber-100/12" role="radiogroup" aria-label="On-Screen Touch Controls Mode"
+                  >
+                    {TOUCH_OPTIONS.map((opt) => {
+                      const active = touchUiMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button" role="radio" aria-checked={active}
+                          onClick={() => {
+                            sound.unlock();
+                            onChangeTouchUiMode(opt.id);
+                          }}
+                          className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709] shadow-sm'
+                              : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* Combo HUD Display Section */}
               <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3">
@@ -1217,8 +1226,37 @@ export function SettingsModal({
 
           {activeTab === 'controls' && (
             <>
-              {!showKeyboardRebinds ? (
-                <div className="space-y-3">
+              {/* Mobile & Tablet Exclusive: Prominent Customize Controls Card + Mode Switch */}
+              {isMobileTablet && (
+                <div className="mobile-tablet-only space-y-3">
+                  {onChangeTouchLayout && (
+                    <section className="rounded-xl border border-amber-300/35 bg-gradient-to-r from-amber-500/12 via-orange-500/8 to-black/55 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="inline-flex items-center gap-2 font-display text-sm font-extrabold tracking-wider uppercase text-amber-200">
+                          <Move className="w-4 h-4 text-amber-300 shrink-0" />
+                          <span>Touch HUD Layout</span>
+                        </h3>
+                        <p className="text-[11px] text-amber-100/75 mt-0.5">
+                          Reposition, resize (65%–150%), fade (20%–100%) &amp; swap icons for all 10 controls.
+                          {countCustomTouchOverrides(touchLayout) > 0
+                            ? ` · ${countCustomTouchOverrides(touchLayout)} customized`
+                            : ' · Default layout active'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.unlock();
+                          setCustomizerOpen(true);
+                        }}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 text-[#0b0709] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:brightness-110 active:scale-[0.98] transition-all inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Move className="w-4 h-4 shrink-0" />
+                        <span>Customize Controls</span>
+                      </button>
+                    </section>
+                  )}
+
                   {/* On-Screen Touch Controls Mode Selector */}
                   <section className="rounded-xl border border-amber-100/14 bg-black/40 p-3.5 sm:p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -1263,265 +1301,11 @@ export function SettingsModal({
                     </div>
                   </section>
 
-                  {/* Touch Control Layout Customizer (Mobile & Tablet Only) */}
-                  {onChangeTouchLayout && (
-                    <section className="rounded-xl border border-amber-300/22 bg-black/45 p-3.5 sm:p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div>
-                          <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-200">
-                            <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" />
-                            <span>Touch Layout Customizer</span>
-                          </h3>
-                          <p className="text-[11px] text-amber-100/65 mt-0.5">
-                            Adjust D-Pad &amp; 7 action buttons for comfortable thumb reach.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            sound.unlock();
-                            onChangeTouchLayout({...DEFAULT_TOUCH_LAYOUT});
-                          }}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-amber-100/85 bg-white/5 border border-amber-100/18 hover:bg-white/10 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Reset Touch Defaults</span>
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Button Scale (80% - 125%) */}
-                        <label className="block space-y-1">
-                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
-                            <span>Button Scale</span>
-                            <span className="font-mono-tabular text-amber-300">
-                              {Math.round(touchLayout.scale * 100)}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={80}
-                            max={125}
-                            step={1}
-                            value={Math.round(touchLayout.scale * 100)}
-                            onChange={(e) =>
-                              onChangeTouchLayout({
-                                ...touchLayout,
-                                scale: Number(e.target.value) / 100,
-                              })
-                            }
-                            className="w-full accent-amber-400 cursor-pointer"
-                          />
-                        </label>
-
-                        {/* Button Opacity (35% - 100%) */}
-                        <label className="block space-y-1">
-                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
-                            <span>Button Opacity</span>
-                            <span className="font-mono-tabular text-amber-300">
-                              {Math.round(touchLayout.opacity * 100)}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={35}
-                            max={100}
-                            step={1}
-                            value={Math.round(touchLayout.opacity * 100)}
-                            onChange={(e) =>
-                              onChangeTouchLayout({
-                                ...touchLayout,
-                                opacity: Number(e.target.value) / 100,
-                              })
-                            }
-                            className="w-full accent-amber-400 cursor-pointer"
-                          />
-                        </label>
-                      </div>
-
-                      {/* Thumb Spacing (Compact / Standard / Wide) */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-100/85">
-                          Thumb Spacing
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
-                          {(['compact', 'standard', 'wide'] as TouchSpacing[]).map((sp) => {
-                            const active = touchLayout.spacing === sp;
-                            return (
-                              <button
-                                key={sp}
-                                type="button"
-                                onClick={() => {
-                                  sound.unlock();
-                                  onChangeTouchLayout({...touchLayout, spacing: sp});
-                                }}
-                                className={`min-h-[34px] rounded-md text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-all ${
-                                  active
-                                    ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709]'
-                                    : 'text-amber-100/70 hover:text-amber-50 hover:bg-white/5'
-                                }`}
-                              >
-                                {sp}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Live Mini Preview Diagram */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-200/70">
-                          <span>Live Mini Preview</span>
-                          <span>
-                            {Math.round(touchLayout.scale * 100)}% ·{' '}
-                            {Math.round(touchLayout.opacity * 100)}% ·{' '}
-                            {touchLayout.spacing}
-                          </span>
-                        </div>
-                        <div
-                          aria-hidden="true"
-                          className="relative h-[108px] rounded-lg border border-amber-100/16 bg-gradient-to-b from-[#1a1014] to-[#0a0709] overflow-hidden flex items-end justify-between"
-                          style={{
-                            padding:
-                              touchLayout.spacing === 'compact'
-                                ? '6px 8px'
-                                : touchLayout.spacing === 'wide'
-                                  ? '10px 18px'
-                                  : '8px 12px',
-                          }}
-                        >
-                          <div className="pointer-events-none absolute inset-x-0 bottom-2.5 h-px bg-amber-300/15" />
-                          {/* Mini D-Pad */}
-                          <div
-                            className="origin-bottom-left flex items-center justify-center rounded-full border border-amber-200/45 bg-[#0e1118]/90"
-                            style={{
-                              width: Math.round(52 * touchLayout.scale),
-                              height: Math.round(52 * touchLayout.scale),
-                              opacity: touchLayout.opacity,
-                            }}
-                          >
-                            <span
-                              className="rounded-full bg-amber-400/35 border border-amber-300/70"
-                              style={{
-                                width: Math.round(18 * touchLayout.scale),
-                                height: Math.round(18 * touchLayout.scale),
-                              }}
-                            />
-                          </div>
-                          {/* Mini 8-Button Cluster (SKILL 3/2/1 · THROW/KICK/LIGHT · SURGE/HEAVY) */}
-                          <div
-                            className="flex items-end"
-                            style={{
-                              opacity: touchLayout.opacity,
-                              gap:
-                                touchLayout.spacing === 'compact'
-                                  ? 2
-                                  : touchLayout.spacing === 'wide'
-                                    ? 6
-                                    : 4,
-                            }}
-                          >
-                            <div
-                              className="flex flex-col items-center"
-                              style={{
-                                gap:
-                                  touchLayout.spacing === 'compact'
-                                    ? 2
-                                    : touchLayout.spacing === 'wide'
-                                      ? 5
-                                      : 3,
-                              }}
-                            >
-                              {[
-                                'bg-pink-400/35 border-pink-300/75',
-                                'bg-amber-400/35 border-amber-300/75',
-                                'bg-sky-400/35 border-sky-300/75',
-                              ].map((cls, i) => (
-                                <span
-                                  key={i}
-                                  className={`rounded-full border ${cls}`}
-                                  style={{
-                                    width: Math.round(16 * touchLayout.scale),
-                                    height: Math.round(16 * touchLayout.scale),
-                                  }}
-                                />
-                              ))}
-                            </div>
-                            <div
-                              className="flex flex-col items-center"
-                              style={{
-                                gap:
-                                  touchLayout.spacing === 'compact'
-                                    ? 2
-                                    : touchLayout.spacing === 'wide'
-                                      ? 5
-                                      : 3,
-                              }}
-                            >
-                              <span
-                                className="rounded-full border bg-fuchsia-400/35 border-fuchsia-300/75"
-                                style={{
-                                  width: Math.round(16 * touchLayout.scale),
-                                  height: Math.round(16 * touchLayout.scale),
-                                }}
-                              />
-                              <span
-                                className="rounded-full border bg-rose-400/35 border-rose-300/75"
-                                style={{
-                                  width: Math.round(20 * touchLayout.scale),
-                                  height: Math.round(20 * touchLayout.scale),
-                                }}
-                              />
-                              <span
-                                className="rounded-full border bg-amber-400/40 border-amber-300/80"
-                                style={{
-                                  width: Math.round(20 * touchLayout.scale),
-                                  height: Math.round(20 * touchLayout.scale),
-                                }}
-                              />
-                            </div>
-                            <div
-                              className="flex flex-col items-center"
-                              style={{
-                                gap:
-                                  touchLayout.spacing === 'compact'
-                                    ? 2
-                                    : touchLayout.spacing === 'wide'
-                                      ? 5
-                                      : 3,
-                              }}
-                            >
-                              <span
-                                className="rounded-full border bg-emerald-400/35 border-emerald-300/75"
-                                style={{
-                                  width: Math.round(16 * touchLayout.scale),
-                                  height: Math.round(16 * touchLayout.scale),
-                                }}
-                              />
-                              <span
-                                className="rounded-full border bg-violet-400/35 border-violet-300/75"
-                                style={{
-                                  width: Math.round(20 * touchLayout.scale),
-                                  height: Math.round(20 * touchLayout.scale),
-                                }}
-                              />
-                              <span
-                                className="rounded-full border bg-orange-400/40 border-orange-300/80"
-                                style={{
-                                  width: Math.round(20 * touchLayout.scale),
-                                  height: Math.round(20 * touchLayout.scale),
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </section>
-                  )}
-
-                  <TouchControlsOverview />
+                  {!showKeyboardRebinds && <TouchControlsOverview />}
                 </div>
-              ) : (
+              )}
+
+              {showKeyboardRebinds && (
                 <>
               {/* Profile Sub-Tabs: 1P Modes | 2P - Player 1 | 2P - Player 2 */}
               <div
@@ -1785,6 +1569,17 @@ export function SettingsModal({
           </button>
         </div>
       </div>
+
+      {customizerOpen && isMobileTablet && onChangeTouchLayout && (
+        <TouchControlCustomizer
+          initialLayout={touchLayout}
+          onSave={(next) => {
+            onChangeTouchLayout(next);
+            setCustomizerOpen(false);
+          }}
+          onCancel={() => setCustomizerOpen(false)}
+        />
+      )}
     </div>
   );
 }
