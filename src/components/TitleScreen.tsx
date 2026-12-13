@@ -1,7 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {SlidersHorizontal, Swords} from 'lucide-react';
+import {Maximize2, Minimize2, SlidersHorizontal, Swords} from 'lucide-react';
 import {syncCanvasDpr} from '../game/canvas';
 import {ARENA_HEIGHT, ARENA_WIDTH} from '../game/constants';
+import {toggleAppFullscreen, useFullscreenStatus} from '../game/fullscreen';
 import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
 import {KeybindConfig} from '../game/keybinds';
 import {renderTitleBackdrop} from '../game/renderer';
@@ -30,6 +31,8 @@ interface TitleScreenProps {
   onChangeSfxVolume: (nextVolume: number) => void;
   musicVolume: number;
   onChangeMusicVolume: (nextVolume: number) => void;
+  uiVolume?: number;
+  onChangeUiVolume?: (nextVolume: number) => void;
   muted: boolean;
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
@@ -67,6 +70,8 @@ export function TitleScreen({
   onChangeSfxVolume,
   musicVolume,
   onChangeMusicVolume,
+  uiVolume,
+  onChangeUiVolume,
   muted,
   onToggleMute,
   touchUiMode,
@@ -92,6 +97,7 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const playGuardUntilRef = useRef(0);
+  const isFullscreen = useFullscreenStatus();
   const [settingsOpen, setSettingsOpen] = useState(
     () => autoOpenSettingsTab !== null && autoOpenSettingsTab !== undefined,
   );
@@ -165,6 +171,36 @@ export function TitleScreen({
       <div className="fixed inset-0 bg-gradient-to-b from-[#09070a]/62 via-[#09070a]/34 to-[#09070a]/78 pointer-events-none" />
       <div className="fixed inset-0 bg-[radial-gradient(circle_at_center,rgba(9,7,10,0.42)_0%,rgba(9,7,10,0.08)_58%,rgba(9,7,10,0.62)_100%)] pointer-events-none" />
 
+      {/* Sleek Corner Fullscreen Toggle */}
+      <div className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20">
+        <button
+          type="button"
+          onClick={() => {
+            void toggleAppFullscreen();
+          }}
+          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          title={
+            isFullscreen
+              ? 'Exit Fullscreen'
+              : 'Fullscreen Mode (Hide Browser Bar)'
+          }
+          className={`min-h-[40px] min-w-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            isFullscreen
+              ? 'bg-amber-400/20 border-amber-300/60 text-amber-100 hover:bg-amber-400/30'
+              : 'bg-[#110c12]/88 border-amber-200/25 text-amber-100/85 hover:text-white hover:border-amber-300/55 hover:bg-[#1a1016]/92'
+          }`}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          ) : (
+            <Maximize2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          )}
+          <span className="hidden xs:inline sm:inline">
+            {isFullscreen ? 'Exit FS' : 'Fullscreen'}
+          </span>
+        </button>
+      </div>
+
       {/* Centered Minimalist Stack: Title, PLAY, SETTINGS */}
       <main className="title-stack-compact relative z-10 w-full max-w-3xl flex flex-col items-center text-center gap-8 sm:gap-11 md:gap-12 px-2">
         {/* 1. Stylized Game Title */}
@@ -206,6 +242,8 @@ export function TitleScreen({
           onChangeSfxVolume={onChangeSfxVolume}
           musicVolume={musicVolume}
           onChangeMusicVolume={onChangeMusicVolume}
+          uiVolume={uiVolume}
+          onChangeUiVolume={onChangeUiVolume}
           muted={muted}
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}

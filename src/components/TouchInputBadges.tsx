@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useMemo} from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -14,43 +14,22 @@ import {
 } from 'lucide-react';
 import {MovePreviewId} from '../game/movelist';
 import {PlayableElementStyle} from '../game/types';
-import {isMobileOrTabletViewport} from '../game/touchLayout';
+import {
+  isTouchMobileOrTablet,
+  useIsMobileOrTabletViewport,
+} from '../game/touchLayout';
 import type {TouchUiPreference} from './TouchControls';
 
 export function isTouchControlUiActive(pref: TouchUiPreference): boolean {
   if (typeof window === 'undefined') return false;
-  if (!isMobileOrTabletViewport()) return false;
+  if (!isTouchMobileOrTablet()) return false;
   if (pref === 'off') return false;
-  if (pref === 'on') return true;
   return true;
 }
 
 export function useTouchControlUi(pref: TouchUiPreference = 'auto'): boolean {
-  const [active, setActive] = useState<boolean>(() =>
-    isTouchControlUiActive(pref),
-  );
-
-  useEffect(() => {
-    const update = () => setActive(isTouchControlUiActive(pref));
-    update();
-
-    if (typeof window === 'undefined') return;
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
-    const mq =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(max-width: 1024px)')
-        : null;
-    mq?.addEventListener?.('change', update);
-
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
-      mq?.removeEventListener?.('change', update);
-    };
-  }, [pref]);
-
-  return active;
+  const isMobileOrTablet = useIsMobileOrTabletViewport();
+  return useMemo(() => isMobileOrTablet && pref !== 'off', [isMobileOrTablet, pref]);
 }
 
 export type TouchActionButton =

@@ -1,4 +1,8 @@
-import {LOADOUT_PRESETS_STORAGE_KEY} from './qolSettings';
+import {
+  FAVORITE_FIGHTERS_STORAGE_KEY,
+  LOADOUT_PRESETS_STORAGE_KEY,
+} from './qolSettings';
+import {TOUCH_LAYOUT_SLOTS_STORAGE_KEY} from './touchLayout';
 
 const BACKUP_PREFIX = 'SEBK1:';
 const MAX_BACKUP_LENGTH = 65536;
@@ -10,7 +14,9 @@ const ALLOWLISTED_KEYS = {
   mastery: 'shadow_elements_mastery_v1',
   raid: 'shadow_elements_raid_clears_v1',
   presets: LOADOUT_PRESETS_STORAGE_KEY,
+  favorites: FAVORITE_FIGHTERS_STORAGE_KEY,
   touchLayout: 'shadow_elements_touch_layout_v1',
+  touchLayoutSlots: TOUCH_LAYOUT_SLOTS_STORAGE_KEY,
 } as const;
 
 type BackupSectionKey = keyof typeof ALLOWLISTED_KEYS;
@@ -123,6 +129,8 @@ function isSectionShapeValid(
         (val.activeSlotByFighter === undefined || isPlainObject(val.activeSlotByFighter)) &&
         (val.slotsByFighter === undefined || isPlainObject(val.slotsByFighter))
       );
+    case 'favorites':
+      return val.fighters === undefined || Array.isArray(val.fighters);
     case 'trials':
     case 'cosmetics':
     case 'raid':
@@ -134,6 +142,14 @@ function isSectionShapeValid(
         (val.opacity === undefined ||
           (typeof val.opacity === 'number' && Number.isFinite(val.opacity))) &&
         (val.controls === undefined || isPlainObject(val.controls))
+      );
+    case 'touchLayoutSlots':
+      return (
+        (val.activeSlot === undefined ||
+          val.activeSlot === 'slot1' ||
+          val.activeSlot === 'slot2' ||
+          val.activeSlot === 'slot3') &&
+        (val.slots === undefined || isPlainObject(val.slots))
       );
   }
 }
@@ -171,7 +187,9 @@ export function importSaveBackupCode(
     mastery: 'Mastery & Bounties',
     raid: 'Raid Clears',
     presets: 'Loadout Presets',
+    favorites: 'Favorite Fighters',
     touchLayout: 'Touch Layout',
+    touchLayoutSlots: 'Touch Layout Slots',
   };
 
   let restoredCount = 0;

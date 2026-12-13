@@ -16,7 +16,12 @@ import {getMasteryRankInfo} from '../game/mastery';
 import {RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from '../game/raid';
 import {ELEMENTAL_RESONANCES} from '../game/resonance';
 import {getFighterComboSkillList} from '../game/skills';
-import {getActiveElementalStatusPills} from '../game/elementalEffects';
+import {
+  ElementalStatusId,
+  getActiveElementalStatusPills,
+} from '../game/elementalEffects';
+import {useColorblindAssist} from '../game/qolSettings';
+import {useIsMobileOrTabletViewport} from '../game/touchLayout';
 import {
   AIDifficultyLevel,
   ComboHudMode,
@@ -30,6 +35,107 @@ import {
   WeaponEnchantment,
 } from '../game/types';
 
+function ElementalStatusIcon({id}: {id: ElementalStatusId}) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      className="w-2.5 h-2.5 shrink-0"
+      fill="none"
+      aria-hidden="true"
+    >
+      {id === 'burn' && (
+        <path
+          d="M6 1.2C7.4 3.1 9.5 4.7 9.5 7.2a3.5 3.5 0 1 1-7 0c0-1.6.9-3 2-4 .1 1 .8 1.7 1.5 1.9-.2-1.4-.1-2.6 0-3.9Z"
+          fill="currentColor"
+        />
+      )}
+      {id === 'cracked' && (
+        <path
+          d="M6 1.2 10.5 6 6 10.8 1.5 6 6 1.2Zm0 2.3L4.7 6l2.1.7L5.5 9"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      )}
+      {id === 'soaked' && (
+        <path
+          d="M6 1.3C7.9 3.9 9.2 5.6 9.2 7.4a3.2 3.2 0 1 1-6.4 0c0-1.8 1.3-3.5 3.2-6.1Z"
+          fill="currentColor"
+        />
+      )}
+      {(id === 'tailwind' || id === 'gale_lift') && (
+        <path
+          d="M2.2 4.5 6 1.8l3.8 2.7M2.2 8.7 6 6l3.8 2.7"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      {id === 'shocked' && (
+        <path
+          d="M7 1.2 2.8 6.4h3L4.8 10.8l4.4-5.4H6.1L7 1.2Z"
+          fill="currentColor"
+        />
+      )}
+      {id === 'chilled' && (
+        <path
+          d="M6 1.2v9.6M1.8 3.6l8.4 4.8M10.2 3.6 1.8 8.4"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      )}
+      {id === 'dazzled' && (
+        <path
+          d="M6 1 7.3 4.7 11 6 7.3 7.3 6 11 4.7 7.3 1 6l3.7-1.3L6 1Z"
+          fill="currentColor"
+        />
+      )}
+      {id === 'siphon' && (
+        <path
+          d="M9.5 3.2A4 4 0 1 0 9.5 8.8 3 3 0 1 1 9.5 3.2Z"
+          fill="currentColor"
+        />
+      )}
+      {id === 'entangle' && (
+        <path
+          d="M9.8 2.2C5.2 2.2 2.5 5 2.5 9.5c4.5 0 7.3-2.7 7.3-7.3Zm-6.6 6.6 4.2-4.2"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      {id === 'bleed' && (
+        <path
+          d="M2.2 2.2 9.8 9.8M9.8 2.2 2.2 9.8"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+        />
+      )}
+      {id === 'meltdown' && (
+        <path
+          d="M6 1.6 10.6 9.8H1.4L6 1.6Zm0 3.3v2.3"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {id === 'venom' && (
+        <path
+          d="M6 1.5 9.8 4.4 8.5 9.8H3.5L2.2 4.4 6 1.5Z"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
+
 function ElementalStatusBadges({
   fighter,
   alignRight = false,
@@ -37,7 +143,8 @@ function ElementalStatusBadges({
   fighter: HUDStateSnapshot['p1'] | HUDStateSnapshot['p2'];
   alignRight?: boolean;
 }) {
-  const pills = getActiveElementalStatusPills(fighter);
+  const [colorblindAssist] = useColorblindAssist();
+  const pills = getActiveElementalStatusPills(fighter, colorblindAssist);
   if (pills.length === 0) return null;
   return (
     <>
@@ -56,6 +163,7 @@ function ElementalStatusBadges({
               color: p.color,
             }}
           >
+            {colorblindAssist && <ElementalStatusIcon id={p.id} />}
             <span>{p.label}</span>
             <span className="font-mono-tabular opacity-85 text-[8.5px] sm:text-[9px]">
               {p.remaining.toFixed(1)}s
@@ -654,6 +762,8 @@ export const MatchHUD = memo(function MatchHUD({
   const isLocalPvP = hud.mode === 'local_pvp';
   const isAiVsAi = hud.mode === 'ai_vs_ai';
   const isSurvival = hud.mode === 'survival';
+  const isMobileTablet = useIsMobileOrTabletViewport();
+  const hideKeyboardKeycaps = Boolean(touchControlsVisible || isMobileTablet);
   const controllerBadges = resolveControllerBadges({
     mode: hud.mode,
     isReplayMode,
@@ -720,7 +830,9 @@ export const MatchHUD = memo(function MatchHUD({
   return (
     <>
       <div
-        className={`hud-top-safe pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 ${
+        className={`hud-top-safe ${
+          isTraining ? 'hud-top-safe-training' : ''
+        } pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 ${
           isTraining
             ? 'px-3 sm:pl-4 sm:pr-56 lg:px-60'
             : 'px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56'
@@ -753,7 +865,7 @@ export const MatchHUD = memo(function MatchHUD({
                     {p1Mastery.label}
                   </span>
                 )}
-                <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
+                <span className="hidden md:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {p1Spec.weaponName}
                 </span>
               </div>
@@ -817,8 +929,8 @@ export const MatchHUD = memo(function MatchHUD({
                 }`}
               >
                 {p1SurgeReady
-                  ? isAiVsAi
-                    ? 'Surge Ready'
+                  ? isAiVsAi || hideKeyboardKeycaps
+                    ? `${p1Spec.surgeName} Ready`
                     : `${p1Spec.surgeName} Ready (${p1SurgeKey})`
                   : `${Math.floor(p1EnergyPct)}%`}
               </span>
@@ -862,7 +974,7 @@ export const MatchHUD = memo(function MatchHUD({
                       }`}
                     >
                       {hud.p1.assistCooldown <= 0
-                        ? `ASSIST READY${isAiVsAi ? '' : ' (Q)'}`
+                        ? `ASSIST READY${isAiVsAi || hideKeyboardKeycaps ? '' : ' (Q)'}`
                         : `ASSIST ${hud.p1.assistCooldown.toFixed(1)}s`}
                     </span>
                   )}
@@ -931,7 +1043,11 @@ export const MatchHUD = memo(function MatchHUD({
                         ? 'border-amber-200/45 bg-black/62 text-amber-100'
                         : 'border-amber-100/14 bg-black/50 text-amber-100/45'
                     }`}
-                    title={`Skill ${sk.slot}: ${sk.name} (${p1SkillKeys[idx]})`}
+                    title={
+                      hideKeyboardKeycaps
+                        ? `Skill ${sk.slot}: ${sk.name}`
+                        : `Skill ${sk.slot}: ${sk.name} (${p1SkillKeys[idx]})`
+                    }
                   >
                     <span
                       className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -939,7 +1055,9 @@ export const MatchHUD = memo(function MatchHUD({
                     />
                     <span>
                       {ready
-                        ? `S${sk.slot} ${p1SkillKeys[idx]}`
+                        ? hideKeyboardKeycaps
+                          ? `S${sk.slot}`
+                          : `S${sk.slot} ${p1SkillKeys[idx]}`
                         : `S${sk.slot} ${cd.toFixed(1)}s`}
                     </span>
                   </span>
@@ -1074,7 +1192,7 @@ export const MatchHUD = memo(function MatchHUD({
                 >
                   {hud.p2.name}
                 </span>
-                <span className="hidden sm:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
+                <span className="hidden md:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
                   {isTraining
                     ? `Dummy · ${p2Spec.weaponName}`
                     : hud.raid?.active
@@ -1167,7 +1285,7 @@ export const MatchHUD = memo(function MatchHUD({
                 }`}
               >
                 {p2SurgeReady
-                  ? isLocalPvP
+                  ? isLocalPvP && !hideKeyboardKeycaps
                     ? `${p2Spec.surgeName} Ready (${p2SurgeKey})`
                     : 'Surge Ready'
                   : `${Math.floor(p2EnergyPct)}%`}
@@ -1305,7 +1423,9 @@ export const MatchHUD = memo(function MatchHUD({
                         ? 'border-cyan-200/40 bg-black/62 text-cyan-100'
                         : 'border-amber-100/14 bg-black/50 text-amber-100/45'
                     }`}
-                    title={`Skill ${sk.slot}: ${sk.name}${isLocalPvP ? ` (${p2SkillKeys[idx]})` : ''}`}
+                    title={`Skill ${sk.slot}: ${sk.name}${
+                      isLocalPvP && !hideKeyboardKeycaps ? ` (${p2SkillKeys[idx]})` : ''
+                    }`}
                   >
                     <span
                       className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -1313,7 +1433,7 @@ export const MatchHUD = memo(function MatchHUD({
                     />
                     <span>
                       {ready
-                        ? isLocalPvP
+                        ? isLocalPvP && !hideKeyboardKeycaps
                           ? `S${sk.slot} ${p2SkillKeys[idx]}`
                           : `S${sk.slot}`
                         : `S${sk.slot} ${cd.toFixed(1)}s`}

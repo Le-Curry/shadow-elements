@@ -6,6 +6,10 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import {DODGE_COOLDOWN, FIGHTER_SPECS} from '../game/constants';
+import {
+  useNegativeEdgeEnabled,
+  useTouchInputStyle,
+} from '../game/qolSettings';
 import {ASSIST_COOLDOWN} from '../game/resonance';
 import {getFighterComboSkill, SKILL_SLOT_COOLDOWNS} from '../game/skills';
 import {sound} from '../game/sound';
@@ -13,8 +17,11 @@ import {
   computeTouchMetrics,
   DEFAULT_TOUCH_CONTROL_ICONS,
   DEFAULT_TOUCH_LAYOUT,
+  readSafeViewportInsets,
   resolveAllControlPositions,
   resolveSafeBoundsForControl,
+  type SafeViewportInsets,
+  TOUCH_JOYSTICK_DEADZONE_DEFAULT,
   type TouchLayoutConfig,
   type TouchViewportMetrics,
   useIsMobileOrTabletViewport,
@@ -60,10 +67,12 @@ export interface TouchInputState {
   surgePressed: boolean;
   assistPressed?: boolean;
   dashDir: -1 | 0 | 1;
+  dashButtonPressed?: boolean;
   dodgePressed?: boolean;
 }
 
 type ActionButtonId =
+  | 'dash'
   | 'light'
   | 'heavy'
   | 'kick'
@@ -74,6 +83,16 @@ type ActionButtonId =
   | 'skill3'
   | 'surge'
   | 'assist';
+
+const NEGATIVE_EDGE_BTNS = new Set<ActionButtonId>([
+  'light',
+  'heavy',
+  'kick',
+  'grapple',
+  'skill1',
+  'skill2',
+  'skill3',
+]);
 
 interface TouchControlsProps {
   inputRef: MutableRefObject<TouchInputState>;
@@ -172,15 +191,16 @@ const DOUBLE_TAP_MS = 280;
 function compute8WayFromClient(
   clientX: number,
   clientY: number,
-  rect: DOMRect,
+  cx: number,
+  cy: number,
+  padWidth: number,
+  deadzonePct = TOUCH_JOYSTICK_DEADZONE_DEFAULT,
 ): DpadVisual {
-  const cx = rect.left + rect.width * 0.5;
-  const cy = rect.top + rect.height * 0.5;
   const dx = clientX - cx;
   const dy = clientY - cy;
   const dist = Math.hypot(dx, dy);
-  const maxOffset = rect.width * 0.27;
-  const deadzone = rect.width * 0.11;
+  const maxOffset = padWidth * 0.27;
+  const deadzone = padWidth * 0.5 * deadzonePct;
 
   if (dist < deadzone) {
     return {
@@ -200,8 +220,10 @@ function compute8WayFromClient(
   const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
   const right = Math.abs(deg) <= 67.5;
   const left = Math.abs(deg) >= 112.5;
-  const down = deg >= 22.5 && deg <= 157.5;
-  const up = deg <= -22.5 && deg >= -157.5;
+  // Require a deliberate downward cone & radial threshold past deadzone so slight horizontal walk drifts never crouch
+  const crouchMinDist = Math.max(deadzone * 1.15, padWidth * 0.11);
+  const down = deg >= 38 && deg <= 142 && dist >= crouchMinDist;
+  const up = deg <= -28 && deg >= -152;
 
   return {left, right, up, down, nubX, nubY};
 }
@@ -223,20 +245,45 @@ export function TouchControls({
   const [baseMetrics, setBaseMetrics] = useState<TouchViewportMetrics>(() =>
     computeTouchMetrics(),
   );
+  const [safeInsets, setSafeInsets] = useState<SafeViewportInsets>(() =>
+    readSafeViewportInsets(),
+  );
 
   useEffect(() => {
-    const update = () => setBaseMetrics(computeTouchMetrics());
+    let rafId: number | null = null;
+    let timerId: number | null = null;
+    const update = () => {
+      setBaseMetrics(computeTouchMetrics());
+      setSafeInsets(readSafeViewportInsets());
+    };
+    const onOrientation = () => {
+      update();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(update);
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(update, 120);
+    };
+    update();
     window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    window.addEventListener('orientationchange', onOrientation);
+    window.visualViewport?.addEventListener('resize', update);
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
       window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
+      window.removeEventListener('orientationchange', onOrientation);
+      window.visualViewport?.removeEventListener('resize', update);
     };
   }, []);
 
+  const topClearance =
+    baseMetrics.vw > baseMetrics.vh
+      ? Math.max(76, (safeInsets.top ?? 0) + 68)
+      : 12;
+
   const positions = useMemo(
-    () => resolveAllControlPositions(layout, baseMetrics),
-    [layout, baseMetrics],
+    () => resolveAllControlPositions(layout, baseMetrics, safeInsets, topClearance),
+    [layout, baseMetrics, safeInsets, topClearance],
   );
 
   const assistPosition = useMemo(() => {
@@ -250,6 +297,8 @@ export function TouchControls({
       scaledSize,
       baseMetrics.vw,
       baseMetrics.vh,
+      safeInsets,
+      topClearance,
     );
     return {
       cx: Math.max(bounds.minX, Math.min(bounds.maxX, rawCx)),
@@ -258,9 +307,11 @@ export function TouchControls({
       scale,
       opacity: layout.opacity,
     };
-  }, [positions, layout.scale, layout.opacity, baseMetrics]);
+  }, [positions, layout.scale, layout.opacity, baseMetrics, safeInsets, topClearance]);
 
   const dpadRef = useRef<HTMLDivElement | null>(null);
+  const floatingZoneRef = useRef<HTMLDivElement | null>(null);
+  const dashBtnRef = useRef<HTMLButtonElement | null>(null);
   const lightBtnRef = useRef<HTMLButtonElement | null>(null);
   const heavyBtnRef = useRef<HTMLButtonElement | null>(null);
   const kickBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -272,9 +323,47 @@ export function TouchControls({
   const surgeBtnRef = useRef<HTMLButtonElement | null>(null);
   const assistBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const [touchInputStyle] = useTouchInputStyle();
+  const [negativeEdgeEnabled] = useNegativeEdgeEnabled();
+  const touchInputStyleRef = useRef(touchInputStyle);
+  touchInputStyleRef.current = touchInputStyle;
+  const negativeEdgeRef = useRef(negativeEdgeEnabled);
+  negativeEdgeRef.current = negativeEdgeEnabled;
+  const showDashButton = Boolean(layout.showDashButton);
+
   const dpadTouchIdRef = useRef<number | null>(null);
   const dpadMouseActiveRef = useRef(false);
-  const buttonTouchMapRef = useRef<Map<number, ActionButtonId>>(new Map());
+  const floatingCenterRef = useRef<{cx: number; cy: number} | null>(null);
+  const [floatingCenter, setFloatingCenter] = useState<{
+    cx: number;
+    cy: number;
+  } | null>(null);
+
+  const deadzonePct = layout.joystickDeadzone ?? TOUCH_JOYSTICK_DEADZONE_DEFAULT;
+  const joystickMode = layout.joystickMode ?? 'fixed';
+  const deadzonePctRef = useRef(deadzonePct);
+  deadzonePctRef.current = deadzonePct;
+  const joystickModeRef = useRef(joystickMode);
+  joystickModeRef.current = joystickMode;
+  const joyRestRef = useRef({
+    cx: positions.joystick.cx,
+    cy: positions.joystick.cy,
+    scaledSize: positions.joystick.scaledSize,
+    vw: baseMetrics.vw,
+    vh: baseMetrics.vh,
+  });
+  joyRestRef.current = {
+    cx: positions.joystick.cx,
+    cy: positions.joystick.cy,
+    scaledSize: positions.joystick.scaledSize,
+    vw: baseMetrics.vw,
+    vh: baseMetrics.vh,
+  };
+
+  const buttonTouchMapRef = useRef<Map<number, ActionButtonId | null>>(new Map());
+  const cachedBtnCirclesRef = useRef<
+    Array<{btnId: ActionButtonId; cx: number; cy: number; r: number}>
+  >([]);
   const mouseActiveButtonRef = useRef<ActionButtonId | null>(null);
   const lastTouchTimeRef = useRef(0);
   const lastDpadTapRef = useRef<{left: number; right: number}>({
@@ -293,6 +382,7 @@ export function TouchControls({
   const [pressedBtns, setPressedBtns] = useState<
     Record<ActionButtonId, boolean>
   >({
+    dash: false,
     light: false,
     heavy: false,
     kick: false,
@@ -307,6 +397,7 @@ export function TouchControls({
 
   const syncPressedButtonsState = () => {
     const active: Record<ActionButtonId, boolean> = {
+      dash: false,
       light: false,
       heavy: false,
       kick: false,
@@ -319,13 +410,14 @@ export function TouchControls({
       assist: false,
     };
     buttonTouchMapRef.current.forEach((btnId) => {
-      active[btnId] = true;
+      if (btnId) active[btnId] = true;
     });
     if (mouseActiveButtonRef.current) {
       active[mouseActiveButtonRef.current] = true;
     }
     setPressedBtns((prev) => {
       if (
+        prev.dash === active.dash &&
         prev.light === active.light &&
         prev.heavy === active.heavy &&
         prev.kick === active.kick &&
@@ -354,6 +446,8 @@ export function TouchControls({
   const resetDpad = () => {
     dpadTouchIdRef.current = null;
     dpadMouseActiveRef.current = false;
+    floatingCenterRef.current = null;
+    setFloatingCenter(null);
     applyDpadVector({
       left: false,
       right: false,
@@ -384,7 +478,8 @@ export function TouchControls({
   };
 
   const triggerActionButton = (btnId: ActionButtonId) => {
-    if (btnId === 'light') inputRef.current.lightPressed = true;
+    if (btnId === 'dash') inputRef.current.dashButtonPressed = true;
+    else if (btnId === 'light') inputRef.current.lightPressed = true;
     else if (btnId === 'heavy') inputRef.current.heavyPressed = true;
     else if (btnId === 'kick') inputRef.current.kickPressed = true;
     else if (btnId === 'grapple') inputRef.current.grapplePressed = true;
@@ -410,7 +505,9 @@ export function TouchControls({
     if (!isMobileOrTablet) return;
 
     const dpadEl = dpadRef.current;
+    const floatingZoneEl = floatingZoneRef.current;
     const btnEntries: Array<[HTMLButtonElement | null, ActionButtonId]> = [
+      [dashBtnRef.current, 'dash'],
       [lightBtnRef.current, 'light'],
       [heavyBtnRef.current, 'heavy'],
       [kickBtnRef.current, 'kick'],
@@ -423,49 +520,199 @@ export function TouchControls({
       [assistBtnRef.current, 'assist'],
     ];
 
+    const refreshButtonCircles = () => {
+      const circles: Array<{
+        btnId: ActionButtonId;
+        cx: number;
+        cy: number;
+        r: number;
+      }> = [];
+      for (let i = 0; i < btnEntries.length; i++) {
+        const [el, btnId] = btnEntries[i];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        circles.push({
+          btnId,
+          cx: (r.left + r.right) * 0.5,
+          cy: (r.top + r.bottom) * 0.5,
+          r: Math.max(r.width, r.height) * 0.5 * 1.06,
+        });
+      }
+      cachedBtnCirclesRef.current = circles;
+    };
+
+    const hitTestActionButton = (
+      x: number,
+      y: number,
+    ): ActionButtonId | null => {
+      const circles = cachedBtnCirclesRef.current;
+      let bestId: ActionButtonId | null = null;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < circles.length; i++) {
+        const c = circles[i];
+        const dx = x - c.cx;
+        const dy = y - c.cy;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= c.r * c.r && distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestId = c.btnId;
+        }
+      }
+      return bestId;
+    };
+
+    refreshButtonCircles();
+
+    const getCurrentJoyGeom = () => {
+      const fc = floatingCenterRef.current;
+      if (fc && joystickModeRef.current === 'floating') {
+        return {
+          cx: fc.cx,
+          cy: fc.cy,
+          width: joyRestRef.current.scaledSize,
+        };
+      }
+      if (dpadEl) {
+        const r = dpadEl.getBoundingClientRect();
+        return {
+          cx: r.left + r.width * 0.5,
+          cy: r.top + r.height * 0.5,
+          width: r.width,
+        };
+      }
+      return {
+        cx: joyRestRef.current.cx,
+        cy: joyRestRef.current.cy,
+        width: joyRestRef.current.scaledSize,
+      };
+    };
+
     const onDpadTouchStart = (e: TouchEvent) => {
       e.preventDefault();
       lastTouchTimeRef.current = Date.now();
       sound.unlock();
       if (disabled || !dpadEl) return;
+      if (dpadTouchIdRef.current !== null) return;
 
       const touch = e.changedTouches[0];
       if (!touch) return;
       dpadTouchIdRef.current = touch.identifier;
+
+      if (joystickModeRef.current === 'floating') {
+        const rest = joyRestRef.current;
+        const bounds = resolveSafeBoundsForControl(
+          rest.scaledSize,
+          rest.vw,
+          rest.vh,
+        );
+        const fc = {
+          cx: Math.max(bounds.minX, Math.min(bounds.maxX, touch.clientX)),
+          cy: Math.max(bounds.minY, Math.min(bounds.maxY, touch.clientY)),
+        };
+        floatingCenterRef.current = fc;
+        setFloatingCenter(fc);
+        const vec = compute8WayFromClient(
+          touch.clientX,
+          touch.clientY,
+          fc.cx,
+          fc.cy,
+          rest.scaledSize,
+          deadzonePctRef.current,
+        );
+        applyDpadVector(vec);
+        checkDpadDoubleTap(vec);
+        return;
+      }
+
+      const g = getCurrentJoyGeom();
       const vec = compute8WayFromClient(
         touch.clientX,
         touch.clientY,
-        dpadEl.getBoundingClientRect(),
+        g.cx,
+        g.cy,
+        g.width,
+        deadzonePctRef.current,
       );
       applyDpadVector(vec);
       checkDpadDoubleTap(vec);
     };
 
     const onWindowTouchMove = (e: TouchEvent) => {
-      if (dpadTouchIdRef.current === null || !dpadEl) return;
-      for (let i = 0; i < e.touches.length; i++) {
-        const t = e.touches[i];
-        if (t.identifier === dpadTouchIdRef.current) {
+      if (dpadTouchIdRef.current !== null && dpadEl) {
+        for (let i = 0; i < e.touches.length; i++) {
+          const t = e.touches[i];
+          if (t.identifier === dpadTouchIdRef.current) {
+            e.preventDefault();
+            const g = getCurrentJoyGeom();
+            const vec = compute8WayFromClient(
+              t.clientX,
+              t.clientY,
+              g.cx,
+              g.cy,
+              g.width,
+              deadzonePctRef.current,
+            );
+            applyDpadVector(vec);
+            break;
+          }
+        }
+      }
+
+      if (
+        !disabled &&
+        touchInputStyleRef.current === 'thumb_slide' &&
+        buttonTouchMapRef.current.size > 0
+      ) {
+        let slideChanged = false;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === dpadTouchIdRef.current) continue;
+          if (!buttonTouchMapRef.current.has(t.identifier)) continue;
           e.preventDefault();
-          const vec = compute8WayFromClient(
-            t.clientX,
-            t.clientY,
-            dpadEl.getBoundingClientRect(),
-          );
-          applyDpadVector(vec);
-          return;
+          const prevBtn = buttonTouchMapRef.current.get(t.identifier) ?? null;
+          const nextBtn = hitTestActionButton(t.clientX, t.clientY);
+          if (nextBtn !== prevBtn) {
+            if (
+              prevBtn &&
+              negativeEdgeRef.current &&
+              NEGATIVE_EDGE_BTNS.has(prevBtn)
+            ) {
+              triggerActionButton(prevBtn);
+            }
+            buttonTouchMapRef.current.set(t.identifier, nextBtn);
+            if (nextBtn) {
+              triggerActionButton(nextBtn);
+            }
+            slideChanged = true;
+          }
+        }
+        if (slideChanged) {
+          syncPressedButtonsState();
         }
       }
     };
 
     const onWindowTouchEndOrCancel = (e: TouchEvent) => {
+      const isCancel = e.type === 'touchcancel';
       let buttonsChanged = false;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const id = e.changedTouches[i].identifier;
         if (id === dpadTouchIdRef.current) {
           resetDpad();
         }
-        if (buttonTouchMapRef.current.delete(id)) {
+        if (buttonTouchMapRef.current.has(id)) {
+          const releasedBtn = buttonTouchMapRef.current.get(id) ?? null;
+          buttonTouchMapRef.current.delete(id);
+          if (
+            !isCancel &&
+            !disabled &&
+            releasedBtn &&
+            negativeEdgeRef.current &&
+            NEGATIVE_EDGE_BTNS.has(releasedBtn)
+          ) {
+            triggerActionButton(releasedBtn);
+          }
           buttonsChanged = true;
         }
       }
@@ -499,6 +746,7 @@ export function TouchControls({
         lastTouchTimeRef.current = Date.now();
         sound.unlock();
         if (disabled) return;
+        refreshButtonCircles();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
           buttonTouchMapRef.current.set(t.identifier, btnId);
@@ -524,6 +772,9 @@ export function TouchControls({
     };
 
     dpadEl?.addEventListener('touchstart', onDpadTouchStart, {passive: false});
+    floatingZoneEl?.addEventListener('touchstart', onDpadTouchStart, {
+      passive: false,
+    });
     window.addEventListener('touchmove', onWindowTouchMove, {passive: false});
     window.addEventListener('touchend', onWindowTouchEndOrCancel, {
       passive: false,
@@ -536,6 +787,7 @@ export function TouchControls({
 
     return () => {
       dpadEl?.removeEventListener('touchstart', onDpadTouchStart);
+      floatingZoneEl?.removeEventListener('touchstart', onDpadTouchStart);
       buttonHandlers.forEach(({el, handler}) => {
         el?.removeEventListener('touchstart', handler);
       });
@@ -545,16 +797,33 @@ export function TouchControls({
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [disabled, assistAvailable, isMobileOrTablet]);
+  }, [disabled, assistAvailable, showDashButton, isMobileOrTablet, joystickMode, positions]);
 
   // Pointer fallback for touch-device browsers firing mouse emulation events
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
       if (!dpadMouseActiveRef.current || !dpadRef.current) return;
+      const fc = floatingCenterRef.current;
+      if (fc && joystickModeRef.current === 'floating') {
+        const vec = compute8WayFromClient(
+          e.clientX,
+          e.clientY,
+          fc.cx,
+          fc.cy,
+          joyRestRef.current.scaledSize,
+          deadzonePctRef.current,
+        );
+        applyDpadVector(vec);
+        return;
+      }
+      const r = dpadRef.current.getBoundingClientRect();
       const vec = compute8WayFromClient(
         e.clientX,
         e.clientY,
-        dpadRef.current.getBoundingClientRect(),
+        r.left + r.width * 0.5,
+        r.top + r.height * 0.5,
+        r.width,
+        deadzonePctRef.current,
       );
       applyDpadVector(vec);
     };
@@ -564,7 +833,15 @@ export function TouchControls({
         resetDpad();
       }
       if (mouseActiveButtonRef.current !== null) {
+        const released = mouseActiveButtonRef.current;
         mouseActiveButtonRef.current = null;
+        if (
+          !disabled &&
+          negativeEdgeRef.current &&
+          NEGATIVE_EDGE_BTNS.has(released)
+        ) {
+          triggerActionButton(released);
+        }
         syncPressedButtonsState();
       }
     };
@@ -577,7 +854,7 @@ export function TouchControls({
     };
   }, []);
 
-  // Strictly hidden on Desktop (min-width: 1025px)
+  // Strictly hidden on Desktop (fine pointer & short edge > 1024px)
   if (!isMobileOrTablet) {
     return null;
   }
@@ -587,10 +864,39 @@ export function TouchControls({
     e.preventDefault();
     sound.unlock();
     dpadMouseActiveRef.current = true;
+    if (joystickMode === 'floating') {
+      const rest = joyRestRef.current;
+      const bounds = resolveSafeBoundsForControl(
+        rest.scaledSize,
+        rest.vw,
+        rest.vh,
+      );
+      const fc = {
+        cx: Math.max(bounds.minX, Math.min(bounds.maxX, e.clientX)),
+        cy: Math.max(bounds.minY, Math.min(bounds.maxY, e.clientY)),
+      };
+      floatingCenterRef.current = fc;
+      setFloatingCenter(fc);
+      const vec = compute8WayFromClient(
+        e.clientX,
+        e.clientY,
+        fc.cx,
+        fc.cy,
+        rest.scaledSize,
+        deadzonePct,
+      );
+      applyDpadVector(vec);
+      checkDpadDoubleTap(vec);
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
     const vec = compute8WayFromClient(
       e.clientX,
       e.clientY,
-      e.currentTarget.getBoundingClientRect(),
+      r.left + r.width * 0.5,
+      r.top + r.height * 0.5,
+      r.width,
+      deadzonePct,
     );
     applyDpadVector(vec);
     checkDpadDoubleTap(vec);
@@ -620,34 +926,58 @@ export function TouchControls({
     : Math.max(0, Math.min(1, (DODGE_COOLDOWN - dodgeCooldown) / DODGE_COOLDOWN));
   const dodgeDashOffset = dodgeCircumference * (1 - dodgeProgress);
 
+  const dashPos = positions.dash;
   const surgePos = positions.surge;
   const lightPos = positions.light;
   const heavyPos = positions.heavy;
   const kickPos = positions.kick;
   const grabPos = positions.grapple;
 
+  const isDashCustomIcon = dashPos.icon !== DEFAULT_TOUCH_CONTROL_ICONS.dash;
   const isLightCustomIcon = lightPos.icon !== DEFAULT_TOUCH_CONTROL_ICONS.light;
   const isHeavyCustomIcon = heavyPos.icon !== DEFAULT_TOUCH_CONTROL_ICONS.heavy;
   const isKickCustomIcon = kickPos.icon !== DEFAULT_TOUCH_CONTROL_ICONS.kick;
   const isGrabCustomIcon = grabPos.icon !== DEFAULT_TOUCH_CONTROL_ICONS.grapple;
 
+  const activeJoyCx =
+    joystickMode === 'floating' && floatingCenter ? floatingCenter.cx : joyPos.cx;
+  const activeJoyCy =
+    joystickMode === 'floating' && floatingCenter ? floatingCenter.cy : joyPos.cy;
+  const isJoyOnRightHalf = joyPos.cx > baseMetrics.vw * 0.5;
+
   return (
     <div className="mobile-tablet-only pointer-events-none fixed inset-0 z-20 select-none touch-none">
-      {/* Left Thumb Zone: Translucent Circular Analog Pad with Amber Thumb Puck */}
+      {/* Floating Joystick Touch Capture Zone (covers joystick's half of the screen when Floating mode is enabled) */}
+      {joystickMode === 'floating' && !disabled && (
+        <div
+          ref={floatingZoneRef}
+          onMouseDown={handleDpadMouseDown}
+          aria-hidden="true"
+          className={`pointer-events-auto fixed top-14 bottom-0 z-0 touch-none select-none ${
+            isJoyOnRightHalf ? 'left-1/2 right-0' : 'left-0 right-1/2'
+          }`}
+        />
+      )}
+
+      {/* Left/Mirrored Thumb Zone: Translucent Circular Analog Pad with Amber Thumb Puck */}
       <div
         ref={dpadRef}
         onMouseDown={handleDpadMouseDown}
         role="application"
         aria-label="8-way movement pad"
         style={{
-          left: joyPos.cx,
-          top: joyPos.cy,
+          left: activeJoyCx,
+          top: activeJoyCy,
           width: baseMetrics.dpad,
           height: baseMetrics.dpad,
           opacity: joyPos.opacity * opacityMult,
           transform: `translate3d(-50%, -50%, 0) scale(${joyPos.scale})`,
         }}
-        className="pointer-events-auto absolute rounded-full bg-[#0e1d24]/56 border-2 border-[#05080a]/85 shadow-[0_6px_22px_rgba(0,0,0,0.48)] flex items-center justify-center touch-none select-none cursor-pointer"
+        className={`pointer-events-auto absolute z-10 rounded-full bg-[#0e1d24]/56 border-2 shadow-[0_6px_22px_rgba(0,0,0,0.48)] flex items-center justify-center touch-none select-none cursor-pointer ${
+          joystickMode === 'floating' && floatingCenter
+            ? 'border-cyan-300/75'
+            : 'border-[#05080a]/85'
+        }`}
       >
         <span className="pointer-events-none absolute inset-1.5 rounded-full border border-white/12" />
         <span
@@ -820,6 +1150,65 @@ export function TouchControls({
               {assistCooldown.toFixed(1)}s
             </span>
           )}
+        </button>
+      )}
+
+      {/* Optional 1-Tap Horizontal DASH Button (Mobile & Tablet only) */}
+      {showDashButton && (
+        <button
+          ref={dashBtnRef}
+          type="button"
+          onMouseDown={handleButtonMouseDown('dash')}
+          style={{
+            left: dashPos.cx,
+            top: dashPos.cy,
+            width: dashPos.baseSize,
+            height: dashPos.baseSize,
+            opacity: dashPos.opacity * opacityMult,
+            transform: `translate3d(-50%, -50%, 0) scale(${
+              dashPos.scale * (pressedBtns.dash ? 0.91 : 1)
+            })`,
+          }}
+          aria-label="1-Tap Horizontal Dash"
+          className={`pointer-events-auto absolute overflow-hidden rounded-full border-2 flex flex-col items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition-transform duration-75 touch-none select-none cursor-pointer ${
+            pressedBtns.dash
+              ? 'border-sky-200 bg-sky-500/45 text-sky-50 shadow-[0_0_20px_rgba(56,189,248,0.75)]'
+              : 'border-[#05080a]/85 bg-[#0e1f26]/62 text-sky-100 hover:border-sky-200/80'
+          }`}
+        >
+          <svg
+            viewBox="0 0 48 48"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="21"
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2.6"
+              strokeOpacity={0.9}
+            />
+          </svg>
+          {dashPos.icon !== 'label' && (
+            <span
+              className="relative w-[44%] h-[44%] flex items-center justify-center"
+              style={{
+                color:
+                  isDashCustomIcon || !pressedBtns.dash ? '#38bdf8' : '#e0f2fe',
+              }}
+            >
+              <TouchButtonIcon icon={dashPos.icon} className="w-full h-full" />
+            </span>
+          )}
+          <span
+            className={`relative font-display font-extrabold tracking-wider uppercase text-sky-100 leading-none ${
+              dashPos.icon === 'label' ? 'text-[9.5px]' : 'text-[7.5px] mt-0.5'
+            }`}
+          >
+            DASH
+          </span>
         </button>
       )}
 

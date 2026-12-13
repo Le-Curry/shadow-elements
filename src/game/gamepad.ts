@@ -301,7 +301,7 @@ export function createInputHistoryBuffer(): InputHistoryBuffer {
   };
 }
 
-const MAX_HISTORY_ENTRIES = 13;
+const MAX_HISTORY_ENTRIES = 10;
 
 export function pushInputHistoryFrame(
   buf: InputHistoryBuffer,
@@ -322,16 +322,16 @@ export function pushInputHistoryFrame(
   else if (dx === -1 && dy === -1) dir = '↖';
 
   const buttons: string[] = [];
-  if (input.lightPressed) buttons.push('L');
-  if (input.heavyPressed) buttons.push('H');
-  if (input.kickPressed) buttons.push('K');
-  if (input.grapplePressed) buttons.push('T');
-  if (input.skill1Pressed) buttons.push('S1');
-  if (input.skill2Pressed) buttons.push('S2');
-  if (input.skill3Pressed) buttons.push('S3');
-  if (input.surgePressed) buttons.push('SURGE');
+  if (input.dashDir !== 0) buttons.push('2x Dash');
   if (input.dodgePressed) buttons.push('DODGE');
-  if (input.dashDir !== 0) buttons.push('DASH');
+  if (input.lightPressed) buttons.push('LIGHT');
+  if (input.heavyPressed) buttons.push('HEAVY');
+  if (input.kickPressed) buttons.push('KICK');
+  if (input.grapplePressed) buttons.push('THROW');
+  if (input.skill1Pressed) buttons.push('SK 1');
+  if (input.skill2Pressed) buttons.push('SK 2');
+  if (input.skill3Pressed) buttons.push('SK 3');
+  if (input.surgePressed) buttons.push('SURGE');
   if (input.assistPressed) buttons.push('TAG');
 
   const dirChanged = dir !== buf.prevDir && dir !== '•';
@@ -351,40 +351,38 @@ export function pushInputHistoryFrame(
 }
 
 const BTN_COLORS: Record<string, {bg: string; fg: string}> = {
-  L: {bg: '#f59e0b', fg: '#0a0608'},
-  H: {bg: '#f97316', fg: '#0a0608'},
-  K: {bg: '#10b981', fg: '#04120c'},
-  T: {bg: '#fb7185', fg: '#160409'},
-  S1: {bg: '#38bdf8', fg: '#04101a'},
-  S2: {bg: '#a78bfa', fg: '#0c051a'},
-  S3: {bg: '#e879f9', fg: '#15041a'},
+  LIGHT: {bg: '#f59e0b', fg: '#0a0608'},
+  HEAVY: {bg: '#f97316', fg: '#0a0608'},
+  KICK: {bg: '#10b981', fg: '#04120c'},
+  THROW: {bg: '#fb7185', fg: '#160409'},
+  'SK 1': {bg: '#38bdf8', fg: '#04101a'},
+  'SK 2': {bg: '#fb923c', fg: '#120804'},
+  'SK 3': {bg: '#e879f9', fg: '#15041a'},
   SURGE: {bg: '#fde047', fg: '#0a0608'},
-  DODGE: {bg: '#34d399', fg: '#04140e'},
-  DASH: {bg: '#94a3b8', fg: '#0a0d12'},
+  DODGE: {bg: '#2dd4bf', fg: '#041412'},
+  '2x Dash': {bg: '#94a3b8', fg: '#0a0d12'},
   TAG: {bg: '#2dd4bf', fg: '#041412'},
 };
 
 /**
- * Draws the vertical scrolling input history tape directly onto the arena canvas.
- * Zero ctx.shadowBlur, crisp flat vector pills for locked 60 FPS Android performance.
+ * Draws the vertical scrolling input history strip directly onto the arena canvas.
+ * Zero ctx.shadowBlur, crisp flat vector badges for uncapped 120+ FPS performance.
  */
 export function drawInputHistoryTape(
   ctx: CanvasRenderingContext2D,
   buf: InputHistoryBuffer,
   arenaHeight: number,
 ): void {
-  if (buf.entries.length === 0) return;
-
-  const x = 14;
+  const x = 12;
   const startY = Math.max(122, Math.round(arenaHeight * 0.21));
   const rowH = 22;
-  const panelW = 132;
+  const panelW = 158;
   const rows = Math.min(buf.entries.length, MAX_HISTORY_ENTRIES);
-  const panelH = 18 + rows * rowH + 6;
+  const panelH = rows > 0 ? 22 + rows * rowH + 6 : 44;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(8, 7, 12, 0.72)';
-  ctx.strokeStyle = 'rgba(253, 230, 138, 0.22)';
+  ctx.fillStyle = 'rgba(8, 7, 12, 0.74)';
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.24)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.roundRect(x, startY, panelW, panelH, 6);
@@ -392,15 +390,23 @@ export function drawInputHistoryTape(
   ctx.stroke();
 
   ctx.font = '700 9px monospace';
-  ctx.fillStyle = 'rgba(253, 230, 138, 0.72)';
+  ctx.fillStyle = 'rgba(253, 230, 138, 0.78)';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText('INPUT TAPE', x + 7, startY + 9);
+  ctx.fillText('INPUT HISTORY', x + 8, startY + 11);
+
+  if (rows === 0) {
+    ctx.font = '600 9.5px sans-serif';
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.45)';
+    ctx.fillText('Awaiting input...', x + 8, startY + 30);
+    ctx.restore();
+    return;
+  }
 
   for (let i = 0; i < rows; i++) {
     const entry = buf.entries[i];
-    const ry = startY + 18 + i * rowH;
-    const alpha = Math.max(0.35, 1 - i * 0.055);
+    const ry = startY + 22 + i * rowH;
+    const alpha = Math.max(0.38, 1 - i * 0.06);
     ctx.globalAlpha = alpha;
 
     if (i === 0) {
@@ -408,27 +414,27 @@ export function drawInputHistoryTape(
       ctx.fillRect(x + 2, ry, panelW - 4, rowH - 2);
     }
 
-    // Frame gap number
+    // Frame gap readout (e.g., 4f)
     ctx.font = '700 9px monospace';
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
     ctx.textAlign = 'right';
-    const gapLabel = entry.gapFrames >= 99 ? '99+' : String(entry.gapFrames);
-    ctx.fillText(gapLabel, x + 26, ry + rowH * 0.48);
+    const gapLabel = entry.gapFrames >= 99 ? '99+f' : `${entry.gapFrames}f`;
+    ctx.fillText(gapLabel, x + 31, ry + rowH * 0.48);
 
     // Direction arrow
     ctx.font = '700 13px sans-serif';
     ctx.fillStyle = entry.dir === '•' ? 'rgba(253, 230, 138, 0.32)' : '#fef3c7';
     ctx.textAlign = 'center';
-    ctx.fillText(entry.dir, x + 38, ry + rowH * 0.48);
+    ctx.fillText(entry.dir, x + 44, ry + rowH * 0.48);
 
-    // Button pills
-    let bx = x + 49;
+    // Button badges
+    let bx = x + 56;
     ctx.font = '800 8.5px monospace';
     for (let b = 0; b < entry.buttons.length; b++) {
       const tag = entry.buttons[b];
       const pal = BTN_COLORS[tag] ?? {bg: '#e2e8f0', fg: '#0a0a0c'};
-      const bw = Math.max(15, tag.length * 6 + 6);
-      if (bx + bw > x + panelW - 4) break;
+      const bw = Math.max(24, Math.round(tag.length * 5.8 + 8));
+      if (bx + bw > x + panelW - 5) break;
       ctx.fillStyle = pal.bg;
       ctx.beginPath();
       ctx.roundRect(bx, ry + 3, bw, rowH - 8, 3);
@@ -439,6 +445,99 @@ export function drawInputHistoryTape(
       bx += bw + 3;
     }
   }
+
+  ctx.restore();
+}
+
+export interface FrameAdvantageCanvasReadout {
+  seq: number;
+  frames: number;
+  x: number;
+  y: number;
+  isBlock: boolean;
+  age: number;
+}
+
+/**
+ * Draws the crisp Dojo Frame-Advantage callout badge directly onto the canvas
+ * near the impact point. Zero ctx.shadowBlur, zero React re-renders.
+ */
+export function drawFrameAdvantageBadge(
+  ctx: CanvasRenderingContext2D,
+  readout: FrameAdvantageCanvasReadout | null,
+  arenaWidth: number,
+  arenaHeight: number,
+): void {
+  if (!readout || readout.age >= 2.2) return;
+
+  const fadeAlpha =
+    readout.age > 1.75 ? Math.max(0, 1 - (readout.age - 1.75) / 0.45) : 1;
+  if (fadeAlpha <= 0.01) return;
+
+  const popScale =
+    readout.age < 0.1
+      ? 1 + 0.12 * Math.sin((readout.age / 0.1) * Math.PI)
+      : 1;
+
+  const f = readout.frames;
+  let mainText: string;
+  let borderColor: string;
+  let bgColor: string;
+  let textColor: string;
+
+  if (f > 0) {
+    mainText = `+${f}F ADVANTAGE`;
+    borderColor = '#34d399';
+    bgColor = 'rgba(6, 36, 26, 0.92)';
+    textColor = '#6ee7b7';
+  } else if (f === 0) {
+    mainText = '0F NEUTRAL';
+    borderColor = '#fbbf24';
+    bgColor = 'rgba(42, 26, 6, 0.92)';
+    textColor = '#fde68a';
+  } else {
+    mainText = `${f}F PUNISHABLE`;
+    borderColor = '#fb7185';
+    bgColor = 'rgba(52, 8, 18, 0.92)';
+    textColor = '#fda4af';
+  }
+
+  const subText = readout.isBlock ? 'ON BLOCK' : 'ON HIT';
+  const badgeW = 148;
+  const badgeH = 38;
+  const clampedX = Math.max(
+    badgeW * 0.5 + 16,
+    Math.min(arenaWidth - badgeW * 0.5 - 16, readout.x),
+  );
+  const clampedY = Math.max(
+    118,
+    Math.min(arenaHeight - 130, readout.y),
+  );
+
+  ctx.save();
+  ctx.globalAlpha = fadeAlpha;
+  ctx.translate(clampedX, clampedY);
+  if (popScale !== 1) {
+    ctx.scale(popScale, popScale);
+  }
+
+  ctx.fillStyle = bgColor;
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-badgeW * 0.5, -badgeH * 0.5, badgeW, badgeH, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 11.5px monospace';
+  ctx.fillStyle = textColor;
+  ctx.fillText(mainText, 0, -5);
+
+  ctx.font = '700 8.5px monospace';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillText(subText, 0, 9);
 
   ctx.restore();
 }

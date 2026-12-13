@@ -260,164 +260,219 @@ export interface ActiveStatusPillItem {
   isBuff?: boolean;
 }
 
-export function getActiveElementalStatusPills(f: {
-  burnTimer: number;
-  crackedGuardTimer: number;
-  soakedTimer: number;
-  tailwindTimer: number;
-  shockTimer: number;
-  chillTimer: number;
-  dazzleTimer: number;
-  voidSiphonTimer: number;
-  entangleTimer: number;
-  bleedTimer: number;
-  meltdownTimer: number;
-  venomTimer: number;
-}): ActiveStatusPillItem[] {
+const COLORBLIND_STATUS_OVERRIDES: Partial<
+  Record<
+    ElementStyle,
+    {color: string; bgColor: string; borderColor: string}
+  >
+> = {
+  fire: {
+    color: '#fbbf24',
+    bgColor: 'rgba(180, 83, 9, 0.78)',
+    borderColor: 'rgba(251, 191, 36, 0.88)',
+  },
+  magma: {
+    color: '#f43f5e',
+    bgColor: 'rgba(136, 19, 55, 0.82)',
+    borderColor: 'rgba(244, 63, 94, 0.90)',
+  },
+  wood: {
+    color: '#bef264',
+    bgColor: 'rgba(63, 98, 18, 0.80)',
+    borderColor: 'rgba(163, 230, 53, 0.90)',
+  },
+  wind: {
+    color: '#2dd4bf',
+    bgColor: 'rgba(17, 94, 89, 0.80)',
+    borderColor: 'rgba(45, 212, 191, 0.90)',
+  },
+};
+
+function resolveStatusPalette(
+  style: ElementStyle,
+  colorblind: boolean,
+): {color: string; bgColor: string; borderColor: string} {
+  if (colorblind) {
+    const override = COLORBLIND_STATUS_OVERRIDES[style];
+    if (override) return override;
+  }
+  const s = ELEMENTAL_STYLE_EFFECTS[style];
+  return {color: s.color, bgColor: s.bgColor, borderColor: s.borderColor};
+}
+
+export function getActiveElementalStatusPills(
+  f: {
+    burnTimer: number;
+    crackedGuardTimer: number;
+    soakedTimer: number;
+    tailwindTimer: number;
+    shockTimer: number;
+    chillTimer: number;
+    dazzleTimer: number;
+    voidSiphonTimer: number;
+    entangleTimer: number;
+    bleedTimer: number;
+    meltdownTimer: number;
+    venomTimer: number;
+  },
+  colorblind = false,
+): ActiveStatusPillItem[] {
   const pills: ActiveStatusPillItem[] = [];
   if (f.tailwindTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.wind;
+    const pal = resolveStatusPalette('wind', colorblind);
     pills.push({
       id: 'tailwind',
       label: s.badgeLabel,
       remaining: f.tailwindTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
       isBuff: true,
     });
   }
   if (f.burnTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.fire;
+    const pal = resolveStatusPalette('fire', colorblind);
     pills.push({
       id: 'burn',
       label: s.badgeLabel,
       remaining: f.burnTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.crackedGuardTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.earth;
+    const pal = resolveStatusPalette('earth', colorblind);
     pills.push({
       id: 'cracked',
       label: s.badgeLabel,
       remaining: f.crackedGuardTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.soakedTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.water;
+    const pal = resolveStatusPalette('water', colorblind);
     pills.push({
       id: 'soaked',
       label: s.badgeLabel,
       remaining: f.soakedTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.shockTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.lightning;
+    const pal = resolveStatusPalette('lightning', colorblind);
     pills.push({
       id: 'shocked',
       label: s.badgeLabel,
       remaining: f.shockTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.chillTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.ice;
+    const pal = resolveStatusPalette('ice', colorblind);
     pills.push({
       id: 'chilled',
       label: s.badgeLabel,
       remaining: f.chillTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.dazzleTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.light;
+    const pal = resolveStatusPalette('light', colorblind);
     pills.push({
       id: 'dazzled',
       label: s.badgeLabel,
       remaining: f.dazzleTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.voidSiphonTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.void;
+    const pal = resolveStatusPalette('void', colorblind);
     pills.push({
       id: 'siphon',
       label: s.badgeLabel,
       remaining: f.voidSiphonTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.entangleTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.wood;
+    const pal = resolveStatusPalette('wood', colorblind);
     pills.push({
       id: 'entangle',
       label: s.badgeLabel,
       remaining: f.entangleTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.bleedTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.metal;
+    const pal = resolveStatusPalette('metal', colorblind);
     pills.push({
       id: 'bleed',
       label: s.badgeLabel,
       remaining: f.bleedTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.meltdownTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.magma;
+    const pal = resolveStatusPalette('magma', colorblind);
     pills.push({
       id: 'meltdown',
       label: s.badgeLabel,
       remaining: f.meltdownTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   if (f.venomTimer > 0) {
     const s = ELEMENTAL_STYLE_EFFECTS.venom;
+    const pal = resolveStatusPalette('venom', colorblind);
     pills.push({
       id: 'venom',
       label: s.badgeLabel,
       remaining: f.venomTimer,
       maxDuration: s.duration,
-      color: s.color,
-      bgColor: s.bgColor,
-      borderColor: s.borderColor,
+      color: pal.color,
+      bgColor: pal.bgColor,
+      borderColor: pal.borderColor,
     });
   }
   return pills;

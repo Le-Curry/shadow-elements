@@ -425,6 +425,49 @@
   }
 }
 
+/* Coarse-pointer / tablet Landscape safe-area & top-HUD guarantees even when width > 1024px */
+:root[data-device-mode="mobile"] .safe-screen {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+}
+
+:root[data-device-mode="mobile"] .safe-header {
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+:root[data-device-mode="mobile"] .safe-footer {
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+:root[data-device-mode="mobile"] .safe-modal-backdrop {
+  padding:
+    max(0.45rem, env(safe-area-inset-top))
+    max(0.45rem, env(safe-area-inset-right))
+    max(0.45rem, env(safe-area-inset-bottom))
+    max(0.45rem, env(safe-area-inset-left));
+}
+
+:root[data-device-mode="mobile"] .hud-corner-safe {
+  top: max(0.5rem, env(safe-area-inset-top));
+  right: max(0.65rem, env(safe-area-inset-right));
+}
+
+:root[data-device-mode="mobile"][data-viewport-orientation="landscape"] .hud-top-safe {
+  padding-top: max(0.45rem, env(safe-area-inset-top));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(6.75rem, calc(env(safe-area-inset-right) + 6.25rem));
+}
+
+:root[data-device-mode="mobile"][data-viewport-orientation="landscape"] .hud-top-safe.hud-top-safe-training {
+  padding-right: max(12.25rem, calc(env(safe-area-inset-right) + 11.25rem));
+}
+
 /* Narrow Mobile Portrait (max-width: 640px & min-height: 560px) */
 @media (max-width: 640px) and (min-height: 560px) {
   .mode-select-grid {
@@ -1181,10 +1224,10 @@
 }
 
 /* ==========================================================================
-   Desktop-Only UI Optimization (Mobile & Tablet <=1024px / <=559px untouched)
+   Desktop-Only UI Optimization (Mobile & Tablet Portrait + Landscape untouched)
    ========================================================================== */
 
-@media only screen and (min-width: 1025px) and (min-height: 560px) {
+@media only screen and (min-width: 1025px) and (min-height: 560px) and (pointer: fine) and (hover: hover) {
   /* Expand Settings & Movelist modals to utilize Desktop viewport cleanly */
   .desktop-settings-shell {
     width: min(1240px, 92vw);
@@ -1405,11 +1448,17 @@
   }
 }
 
-@media only screen and (min-width: 1025px) {
-  .mobile-tablet-only {
+/* Strictly hide mobile/tablet-only elements ONLY on Desktop-class sessions */
+:root[data-device-mode="desktop"] .mobile-tablet-only {
+  display: none !important;
+}
+
+@media only screen and (min-width: 1025px) and (min-height: 1025px) and (pointer: fine) and (hover: hover) {
+  :root:not([data-device-mode="mobile"]) .mobile-tablet-only {
     display: none !important;
   }
 }
+
 
 
 

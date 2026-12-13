@@ -65,7 +65,15 @@ import {
   ROUND_FORMAT_OPTIONS,
 } from './game/constants';
 import {BgmTrackId} from './game/bgm';
+import {
+  triggerAutoFullscreenForMatch,
+  useFullscreenToast,
+} from './game/fullscreen';
 import {getDefaultWeatherForArena} from './game/mutators';
+import {
+  advanceShuffledArenaAndWeather,
+  getStageShuffleEnabled,
+} from './game/qolSettings';
 import {sound} from './game/sound';
 import {useBgmSchedulerRoot, useBgmSync} from './game/useBgmSync';
 import {
@@ -181,7 +189,7 @@ function buildArcadeStages(playerStyle: PlayableElementStyle): ArcadeStage[] {
   ];
 }
 
-export default function App() {
+function AppContent() {
   useBgmSchedulerRoot();
   const [titleSettingsOpen, setTitleSettingsOpen] = useState(false);
   const [screen, setScreen] = useState<
@@ -233,6 +241,7 @@ export default function App() {
   const [musicVolume, setMusicVolume] = useState<number>(() =>
     sound.getMusicVolume(),
   );
+  const [uiVolume, setUiVolume] = useState<number>(() => sound.getUiVolume());
   const [muted, setMuted] = useState<boolean>(() => sound.isMuted());
   const [touchUiMode, setTouchUiMode] = useState<TouchUiPreference>(() =>
     loadTouchUiPreference(),
@@ -418,6 +427,7 @@ export default function App() {
 
   const handleWatchReplay = useCallback((replay: SavedReplay) => {
     sound.unlock();
+    triggerAutoFullscreenForMatch();
     setAutoOpenSettingsTab(null);
     setActiveReplay(replay);
   }, []);
@@ -581,6 +591,7 @@ export default function App() {
     (match: TournamentMatchNode) => {
       if (!match.p1 || !match.p2 || match.completed) return;
       sound.unlock();
+      triggerAutoFullscreenForMatch();
       setActiveTournamentMatchId(match.id);
       setScreen('match');
     },
@@ -740,6 +751,7 @@ export default function App() {
     setMuted(sound.isMuted());
     setSfxVolume(sound.getVolume());
     setMusicVolume(sound.getMusicVolume());
+    setUiVolume(sound.getUiVolume());
   }, []);
 
   const handleChangeSfxVolume = useCallback((nextVolume: number) => {
@@ -753,6 +765,13 @@ export default function App() {
     sound.unlock();
     sound.setMusicVolume(nextVolume);
     setMusicVolume(sound.getMusicVolume());
+    setMuted(sound.isMuted());
+  }, []);
+
+  const handleChangeUiVolume = useCallback((nextVolume: number) => {
+    sound.unlock();
+    sound.setUiVolume(nextVolume);
+    setUiVolume(sound.getUiVolume());
     setMuted(sound.isMuted());
   }, []);
 
@@ -784,6 +803,7 @@ export default function App() {
 
   const handleStartMatch = () => {
     sound.unlock();
+    triggerAutoFullscreenForMatch();
 
     if (matchMode === 'arcade') {
       setArcadeRun(
@@ -855,17 +875,45 @@ export default function App() {
     setSpectatorMatchKey((k) => k + 1);
   }, [arenaSelection]);
 
+  const handleStageShuffled = useCallback(
+    (nextArena: ArenaStageId, nextWeather: StageWeatherPreset) => {
+      if (arenaSelection !== 'random') {
+        setArenaSelection(nextArena);
+      }
+      setActiveArena(nextArena);
+      setWeatherPreset(nextWeather);
+    },
+    [arenaSelection],
+  );
+
   const handleExitToSelect = useCallback(() => {
     if (matchMode === 'versus' || matchMode === 'survival') {
       setAiEnchantment(pickRandomEnchantment());
       setAiPerks(pickRandomPerks());
     }
+    if (
+      getStageShuffleEnabled() &&
+      (matchMode === 'versus' ||
+        matchMode === 'local_pvp' ||
+        matchMode === 'survival')
+    ) {
+      const nextStage = advanceShuffledArenaAndWeather(
+        activeArena,
+        weatherPreset,
+      );
+      if (arenaSelection !== 'random') {
+        setArenaSelection(nextStage.arena);
+      }
+      setActiveArena(nextStage.arena);
+      setWeatherPreset(nextStage.weatherPreset);
+    }
     setArcadeRun(null);
     setScreen('select');
-  }, [matchMode]);
+  }, [activeArena, arenaSelection, matchMode, weatherPreset]);
 
   const handleArcadeStartNextMatch = useCallback(() => {
     sound.unlock();
+    triggerAutoFullscreenForMatch();
     setArcadeRun((prev) => (prev ? {...prev, screen: 'match'} : null));
   }, []);
 
@@ -1017,6 +1065,8 @@ export default function App() {
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
         onChangeMusicVolume={handleChangeMusicVolume}
+        uiVolume={uiVolume}
+        onChangeUiVolume={handleChangeUiVolume}
         muted={muted}
         onToggleMute={toggleMute}
         touchUiMode="off"
@@ -1081,6 +1131,8 @@ export default function App() {
             onChangeSfxVolume={handleChangeSfxVolume}
             musicVolume={musicVolume}
             onChangeMusicVolume={handleChangeMusicVolume}
+            uiVolume={uiVolume}
+            onChangeUiVolume={handleChangeUiVolume}
             muted={muted}
             onToggleMute={toggleMute}
             touchUiMode={touchUiMode}
@@ -1140,6 +1192,8 @@ export default function App() {
           onChangeSfxVolume={handleChangeSfxVolume}
           musicVolume={musicVolume}
           onChangeMusicVolume={handleChangeMusicVolume}
+          uiVolume={uiVolume}
+          onChangeUiVolume={handleChangeUiVolume}
           muted={muted}
           onToggleMute={toggleMute}
           touchUiMode="off"
@@ -1278,6 +1332,8 @@ export default function App() {
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
         onChangeMusicVolume={handleChangeMusicVolume}
+        uiVolume={uiVolume}
+        onChangeUiVolume={handleChangeUiVolume}
         muted={muted}
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
@@ -1384,6 +1440,8 @@ export default function App() {
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
         onChangeMusicVolume={handleChangeMusicVolume}
+        uiVolume={uiVolume}
+        onChangeUiVolume={handleChangeUiVolume}
         muted={muted}
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
@@ -1412,6 +1470,7 @@ export default function App() {
         onResetStats={handleResetStats}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
+        onStageShuffled={handleStageShuffled}
         onExitToSelect={handleExitToSelect}
         onExitToTitle={handleExitToTitle}
       />
@@ -1436,6 +1495,8 @@ export default function App() {
         onChangeSfxVolume={handleChangeSfxVolume}
         musicVolume={musicVolume}
         onChangeMusicVolume={handleChangeMusicVolume}
+        uiVolume={uiVolume}
+        onChangeUiVolume={handleChangeUiVolume}
         muted={muted}
         onToggleMute={toggleMute}
         touchUiMode={touchUiMode}
@@ -1540,6 +1601,8 @@ export default function App() {
       onChangeSfxVolume={handleChangeSfxVolume}
       musicVolume={musicVolume}
       onChangeMusicVolume={handleChangeMusicVolume}
+      uiVolume={uiVolume}
+      onChangeUiVolume={handleChangeUiVolume}
       muted={muted}
       onToggleMute={toggleMute}
       touchUiMode={touchUiMode}
@@ -1588,5 +1651,23 @@ export default function App() {
       tournamentRoundFormat={tournamentRoundFormat}
       onSelectTournamentRoundFormat={setTournamentRoundFormat}
     />
+  );
+}
+
+export default function App() {
+  const fullscreenToast = useFullscreenToast();
+  return (
+    <>
+      <AppContent />
+      {fullscreenToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-[120] px-3.5 py-1.5 rounded-xl border border-amber-300/60 bg-[#140d11]/96 text-amber-100 text-xs font-bold uppercase tracking-wider shadow-[0_10px_28px_rgba(0,0,0,0.75)] whitespace-nowrap"
+        >
+          {fullscreenToast}
+        </div>
+      )}
+    </>
   );
 }

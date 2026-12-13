@@ -37,6 +37,8 @@ export function useBgmSync(opts: BgmSyncOptions) {
   const enabled = opts.enabled !== false;
   const track = opts.track;
   const ducked = Boolean(opts.ducked);
+  const pauseDucked = Boolean(opts.pauseDucked);
+  const paused = Boolean(opts.paused);
   const lowHpTension = Boolean(opts.lowHpTension);
   const bossIntensified = Boolean(opts.bossIntensified);
 
@@ -45,8 +47,10 @@ export function useBgmSync(opts: BgmSyncOptions) {
     sound.setBgmState({
       track: latestRef.current.track,
       ducked: Boolean(latestRef.current.ducked),
+      pauseDucked: Boolean(latestRef.current.pauseDucked),
+      paused: Boolean(latestRef.current.paused),
       lowHpTension: Boolean(latestRef.current.lowHpTension),
       bossIntensified: Boolean(latestRef.current.bossIntensified),
     });
-  }, [enabled, track, ducked, lowHpTension, bossIntensified]);
+  }, [enabled, track, ducked, pauseDucked, paused, lowHpTension, bossIntensified]);
 }

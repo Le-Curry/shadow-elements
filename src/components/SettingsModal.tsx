@@ -1,16 +1,22 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Bell,
   BookOpen,
   Bot,
+  Check,
+  Eye,
   Film,
   Flame,
   Gamepad2,
   Gauge,
   Keyboard,
+  Maximize2,
+  Minimize2,
   Move,
   Music,
   RotateCcw,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Swords,
@@ -19,6 +25,13 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  isFullscreenSupported,
+  showFullscreenToast,
+  toggleAppFullscreen,
+  useAutoFullscreenInMatch,
+  useFullscreenStatus,
+} from '../game/fullscreen';
 import {
   getOverheadTagMode,
   setOverheadTagMode,
@@ -31,8 +44,19 @@ import {
   useGamepadMap,
 } from '../game/gamepad';
 import {
+  type FrameRateCapMode,
+  type HitPopupSize,
+  type TouchInputStyle,
+  useColorblindAssist,
+  useFrameRateCapMode,
   useHapticsEnabled,
   useHighContrastOutlines,
+  useHitPopupSize,
+  useMatchupTipsEnabled,
+  useNegativeEdgeEnabled,
+  useRimLightContrast,
+  useStageShuffleEnabled,
+  useTouchInputStyle,
 } from '../game/qolSettings';
 import {
   buildGraphicsPreset,
@@ -94,6 +118,8 @@ interface SettingsModalProps {
   onChangeSfxVolume: (nextVolume: number) => void;
   musicVolume: number;
   onChangeMusicVolume: (nextVolume: number) => void;
+  uiVolume?: number;
+  onChangeUiVolume?: (nextVolume: number) => void;
   muted: boolean;
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
@@ -257,6 +283,8 @@ export function SettingsModal({
   onChangeSfxVolume,
   musicVolume,
   onChangeMusicVolume,
+  uiVolume,
+  onChangeUiVolume,
   muted,
   onToggleMute,
   touchUiMode,
@@ -311,11 +339,47 @@ export function SettingsModal({
   const [hapticsEnabled, setHapticsEnabled] = useHapticsEnabled();
   const [highContrastOutlines, setHighContrastOutlines] =
     useHighContrastOutlines();
+  const [colorblindAssist, setColorblindAssist] = useColorblindAssist();
+  const [hitPopupSize, setHitPopupSize] = useHitPopupSize();
+  const [touchInputStyle, setTouchInputStyle] = useTouchInputStyle();
+  const [negativeEdgeEnabled, setNegativeEdgeEnabled] =
+    useNegativeEdgeEnabled();
+  const [rimLightContrast, setRimLightContrast] = useRimLightContrast();
+  const [matchupTipsEnabled, setMatchupTipsEnabled] = useMatchupTipsEnabled();
+  const [frameRateCap, setFrameRateCap] = useFrameRateCapMode();
+  const [stageShuffleEnabled, setStageShuffleEnabled] =
+    useStageShuffleEnabled();
+  const [localUiVolume, setLocalUiVolume] = useState<number>(() =>
+    sound.getUiVolume(),
+  );
+  const effectiveUiVolume = uiVolume ?? localUiVolume;
+  const handleChangeUiVol = (nextVol: number) => {
+    sound.unlock();
+    if (onChangeUiVolume) {
+      onChangeUiVolume(nextVol);
+    } else {
+      sound.setUiVolume(nextVol);
+      setLocalUiVolume(sound.getUiVolume());
+    }
+  };
   const [gamepadMap, setGamepadMap, resetGamepad] = useGamepadMap();
   const [listeningGamepadAction, setListeningGamepadAction] =
     useState<GamepadActionId | null>(null);
   const [connectedPadCount, setConnectedPadCount] = useState(0);
   const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [layoutSavedToast, setLayoutSavedToast] = useState(false);
+  const layoutSavedTimerRef = useRef<number | null>(null);
+  const isFullscreen = useFullscreenStatus();
+  const [autoFullscreenInMatch, setAutoFullscreenInMatch] =
+    useAutoFullscreenInMatch();
+
+  useEffect(() => {
+    return () => {
+      if (layoutSavedTimerRef.current !== null) {
+        window.clearTimeout(layoutSavedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Poll connected gamepad count & capture button press when remapping a gamepad action
   useEffect(() => {
@@ -508,15 +572,21 @@ export function SettingsModal({
         : 'max-w-2xl';
 
   return (
-    <div
-      className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={() => {
-        if (listeningAction) {
-          setListeningAction(null);
-        } else {
-          onClose();
-        }
-      }}
-    >
+    <>
+      <div
+        className="safe-modal-backdrop fixed inset-0 z-50 bg-[#07080d]/90 flex items-center justify-center p-2.5 sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        onClick={() => {
+          if (customizerOpen) return;
+          if (listeningAction) {
+            setListeningAction(null);
+          } else {
+            onClose();
+          }
+        }}
+      >
       <div
         className={`mobile-modal-shell desktop-settings-shell ${
           isMovelistTab && mode === 'local_pvp' && movelistSplitView
@@ -637,14 +707,40 @@ export function SettingsModal({
                   </button>
                 </div>
 
-                {/* SFX Volume Slider */}
+                {/* Music (BGM) Volume Slider */}
+                <div className="pt-3 border-t border-amber-100/10">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label
+                      htmlFor="settings-music-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-200/85"
+                    >
+                      <Music className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>Music (BGM) Volume</span>
+                    </label>
+                    <span className="font-mono-tabular text-xs font-bold text-cyan-200">
+                      {muted ? 0 : Math.round(musicVolume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="settings-music-volume" type="range" min={0}
+                    max={100}
+                    step={1}
+                    value={muted ? 0 : Math.round(musicVolume * 100)}
+                    onChange={(e) => {
+                      sound.unlock();
+                      onChangeMusicVolume(Number(e.target.value) / 100);
+                    }}
+                    className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                  />
+                </div>
+
+                {/* Combat SFX Volume Slider */}
                 <div className="pt-3 border-t border-amber-100/10">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <label
                       htmlFor="settings-sfx-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-200/85"
                     >
                       <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-                      <span>SFX Volume</span>
+                      <span>Combat SFX Volume</span>
                     </label>
                     <span className="font-mono-tabular text-xs font-bold text-amber-200">
                       {muted ? 0 : Math.round(sfxVolume * 100)}%
@@ -663,31 +759,172 @@ export function SettingsModal({
                   />
                 </div>
 
-                {/* Music Volume Slider */}
+                {/* UI & Ready Chimes Volume Slider */}
                 <div className="pt-3 border-t border-amber-100/10">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <label
-                      htmlFor="settings-music-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-200/85"
+                      htmlFor="settings-ui-volume" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-200/85"
                     >
-                      <Music className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Music Volume</span>
+                      <Bell className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>UI &amp; Ready Chimes</span>
                     </label>
-                    <span className="font-mono-tabular text-xs font-bold text-cyan-200">
-                      {muted ? 0 : Math.round(musicVolume * 100)}%
+                    <span className="font-mono-tabular text-xs font-bold text-emerald-200">
+                      {muted ? 0 : Math.round(effectiveUiVolume * 100)}%
                     </span>
                   </div>
                   <input
-                    id="settings-music-volume" type="range" min={0}
+                    id="settings-ui-volume" type="range" min={0}
                     max={100}
                     step={1}
-                    value={muted ? 0 : Math.round(musicVolume * 100)}
+                    value={muted ? 0 : Math.round(effectiveUiVolume * 100)}
                     onChange={(e) => {
-                      sound.unlock();
-                      onChangeMusicVolume(Number(e.target.value) / 100);
+                      handleChangeUiVol(Number(e.target.value) / 100);
                     }}
-                    className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                    onPointerUp={() => {
+                      sound.unlock();
+                      sound.playDodgeReady();
+                    }}
+                    className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-emerald-400"
                   />
+                  <p className="text-[11px] text-amber-100/55 mt-1">
+                    Pause menu automatically ducks BGM smoothly to 50% while open.
+                  </p>
                 </div>
+              </section>
+
+              {/* Display & Fullscreen Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4 text-amber-300 shrink-0" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4 text-amber-300 shrink-0" />
+                      )}
+                      <span>Display &amp; Fullscreen</span>
+                    </h3>
+                    <p className="text-xs text-amber-100/65 mt-0.5">
+                      Hide the browser address bar and lock landscape view on supported mobile browsers.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.unlock();
+                      void toggleAppFullscreen();
+                    }}
+                    className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isFullscreen
+                        ? 'bg-amber-400/20 border-amber-300/60 text-amber-100 hover:bg-amber-400/30'
+                        : 'bg-gradient-to-r from-amber-300 to-orange-500 border-amber-300/40 text-[#0b0709] hover:brightness-110'
+                    }`}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}</span>
+                  </button>
+                </div>
+
+                {/* Frame Rate Cap Switch */}
+                <div className="pt-3 border-t border-amber-100/10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                      Frame Rate Cap
+                    </div>
+                    <div className="text-[11px] text-amber-100/60 leading-snug">
+                      {frameRateCap === '60fps'
+                        ? '60 FPS (Battery Saver): caps visual draws at 60Hz to reduce mobile heat & battery drain.'
+                        : 'Uncapped (Max Hz): renders at your screen’s native refresh rate (120Hz+) while combat physics run at 60Hz.'}
+                    </div>
+                  </div>
+                  <div
+                    className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                    role="radiogroup"
+                    aria-label="Frame Rate Cap"
+                  >
+                    {(
+                      [
+                        {id: 'uncapped', label: 'Uncapped'},
+                        {id: '60fps', label: '60 FPS'},
+                      ] as Array<{id: FrameRateCapMode; label: string}>
+                    ).map((opt) => {
+                      const active = frameRateCap === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            sound.unlock();
+                            setFrameRateCap(opt.id);
+                          }}
+                          className={`min-w-[78px] min-h-[34px] px-2.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? opt.id === '60fps'
+                                ? 'bg-emerald-400 text-[#0b0709]'
+                                : 'bg-amber-300 text-[#0b0709]'
+                              : 'text-amber-100/65 hover:text-amber-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {isMobileTablet && (
+                  <div className="mobile-tablet-only pt-3 border-t border-amber-100/10 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                        Auto-Fullscreen in Match
+                      </div>
+                      <div className="text-[11px] text-amber-100/60 leading-snug">
+                        Automatically enter fullscreen landscape when launching any match on mobile or tablet.
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="Auto-Fullscreen in Match"
+                    >
+                      {([false, true] as const).map((flag) => {
+                        const active = autoFullscreenInMatch === flag;
+                        return (
+                          <button
+                            key={String(flag)}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              if (flag && !isFullscreenSupported()) {
+                                showFullscreenToast(
+                                  'Fullscreen unavailable in this browser',
+                                );
+                              }
+                              setAutoFullscreenInMatch(flag);
+                            }}
+                            className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              active
+                                ? flag
+                                  ? 'bg-emerald-400 text-[#0b0709]'
+                                  : 'bg-rose-400/85 text-[#0b0709]'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {flag ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* On-Screen Touch Controls Section (Mobile & Tablet Only) */}
@@ -1219,6 +1456,227 @@ export function SettingsModal({
                       })}
                     </div>
                   </div>
+
+                  {/* Colorblind-Safe Elemental Contrast Mode */}
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                        Colorblind Assist
+                      </div>
+                      <div className="text-[11px] text-amber-100/60 leading-snug">
+                        Shifts overlapping Fire/Magma &amp; Wood/Wind hues for clearer contrast and adds geometric icons to status badges.
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="Colorblind Assist"
+                    >
+                      {([false, true] as const).map((flag) => {
+                        const active = colorblindAssist === flag;
+                        return (
+                          <button
+                            key={String(flag)}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              setColorblindAssist(flag);
+                            }}
+                            className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              active
+                                ? flag
+                                  ? 'bg-teal-300 text-[#0b0709]'
+                                  : 'bg-rose-400/85 text-[#0b0709]'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {flag ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Hit-Spark & Damage Popup Size */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                        Hit-Sparks &amp; Popups
+                      </div>
+                      <div className="text-[11px] text-amber-100/60 leading-snug">
+                        Scale impact sparks and floating damage numbers independently of Graphics Quality.
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                      role="radiogroup"
+                      aria-label="Hit-Sparks and Popups Size"
+                    >
+                      {(
+                        [
+                          {id: 'off', label: 'Off'},
+                          {id: 'compact', label: 'Compact'},
+                          {id: 'large', label: 'Large'},
+                        ] as ReadonlyArray<{id: HitPopupSize; label: string}>
+                      ).map((opt) => {
+                        const active = hitPopupSize === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.unlock();
+                              setHitPopupSize(opt.id);
+                            }}
+                            className={`min-w-[58px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              active
+                                ? opt.id === 'off'
+                                  ? 'bg-rose-400/85 text-[#0b0709]'
+                                  : opt.id === 'large'
+                                    ? 'bg-amber-300 text-[#0b0709]'
+                                    : 'bg-cyan-300 text-[#0b0709]'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Arena Contrast, Matchup Tips & Stage Shuffle Section */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-4 sm:p-5 space-y-3.5">
+                <div>
+                  <h3 className="inline-flex items-center gap-2 font-display text-sm font-bold tracking-wider uppercase text-amber-50">
+                    <Eye className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Arena Contrast &amp; Match Flow</span>
+                  </h3>
+                  <p className="text-xs text-amber-100/65 mt-0.5">
+                    Silhouette rim-light clarity, Round 1/Pause matchup cheat-sheets, and consecutive stage rotation.
+                  </p>
+                </div>
+
+                {/* Rim-Light Contrast Slider */}
+                <div className="rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="settings-rim-light-contrast"
+                      className="text-xs font-bold uppercase tracking-wider text-amber-50"
+                    >
+                      Rim-Light Contrast
+                    </label>
+                    <span className="font-mono-tabular text-xs font-bold text-amber-200">
+                      {rimLightContrast}%
+                    </span>
+                  </div>
+                  <input
+                    id="settings-rim-light-contrast"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={rimLightContrast}
+                    onChange={(e) => {
+                      sound.unlock();
+                      setRimLightContrast(Number(e.target.value));
+                    }}
+                    className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                  />
+                  <div className="text-[11px] text-amber-100/60 mt-1">
+                    Draws a crisp 1px–2px elemental outer rim around fighters and projectiles for instant visibility on bright stages.
+                  </div>
+                </div>
+
+                {/* Matchup Tips Toggle */}
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                      Matchup Tips
+                    </div>
+                    <div className="text-[11px] text-amber-100/60 leading-snug">
+                      Compact 1-line opponent debuff &amp; counter cheat-sheet during Round 1 intros and inside Pause.
+                    </div>
+                  </div>
+                  <div
+                    className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                    role="radiogroup"
+                    aria-label="Matchup Tips"
+                  >
+                    {([false, true] as const).map((flag) => {
+                      const active = matchupTipsEnabled === flag;
+                      return (
+                        <button
+                          key={String(flag)}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            sound.unlock();
+                            setMatchupTipsEnabled(flag);
+                          }}
+                          className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                            active
+                              ? flag
+                                ? 'bg-amber-300 text-[#0b0709]'
+                                : 'bg-rose-400/85 text-[#0b0709]'
+                              : 'text-amber-100/65 hover:text-amber-50'
+                          }`}
+                        >
+                          {flag ? 'ON' : 'OFF'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Shuffle Stage & Lighting Every Match */}
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-100/10 bg-black/45 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-50">
+                      <Shuffle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Shuffle Stage &amp; Lighting (Every Match)</span>
+                    </div>
+                    <div className="text-[11px] text-amber-100/60 leading-snug">
+                      Auto-rotates Temple Dawn, Golden Sunset, Starlit Night &amp; Blood Eclipse across Versus, 2P, Survival &amp; Crew matches.
+                    </div>
+                  </div>
+                  <div
+                    className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                    role="radiogroup"
+                    aria-label="Shuffle Stage and Lighting Every Match"
+                  >
+                    {([false, true] as const).map((flag) => {
+                      const active = stageShuffleEnabled === flag;
+                      return (
+                        <button
+                          key={String(flag)}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            sound.unlock();
+                            setStageShuffleEnabled(flag);
+                          }}
+                          className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                            active
+                              ? flag
+                                ? 'bg-emerald-400 text-[#0b0709]'
+                                : 'bg-rose-400/85 text-[#0b0709]'
+                              : 'text-amber-100/65 hover:text-amber-50'
+                          }`}
+                        >
+                          {flag ? 'ON' : 'OFF'}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             </>
@@ -1299,11 +1757,100 @@ export function SettingsModal({
                         );
                       })}
                     </div>
+
+                    {/* Touch Input Style: Thumb Slide vs Press Only (Mobile & Tablet Only) */}
+                    <div className="pt-2.5 border-t border-amber-100/10 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                          Touch Input Style
+                        </div>
+                        <div className="text-[11px] text-amber-100/60 leading-snug">
+                          {touchInputStyle === 'thumb_slide'
+                            ? 'Thumb Slide: roll thumb across LIGHT → KICK → SKILL 1 without lifting.'
+                            : 'Press Only: only triggers buttons on a fresh finger press.'}
+                        </div>
+                      </div>
+                      <div
+                        className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                        role="radiogroup"
+                        aria-label="Touch Input Style"
+                      >
+                        {(
+                          [
+                            {id: 'thumb_slide', label: 'Thumb Slide'},
+                            {id: 'press_only', label: 'Press Only'},
+                          ] as Array<{id: TouchInputStyle; label: string}>
+                        ).map((opt) => {
+                          const active = touchInputStyle === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => {
+                                sound.unlock();
+                                setTouchInputStyle(opt.id);
+                              }}
+                              className={`min-w-[84px] min-h-[34px] px-2.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-emerald-400 text-[#0b0709]'
+                                  : 'text-amber-100/65 hover:text-amber-50'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </section>
 
                   {!showKeyboardRebinds && <TouchControlsOverview />}
                 </div>
               )}
+
+              {/* Negative Edge (Release-to-Trigger) Toggle */}
+              <section className="rounded-xl border border-amber-100/14 bg-black/40 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-50">
+                    Negative Edge (Release Input)
+                  </div>
+                  <div className="text-[11px] text-amber-100/60 leading-snug">
+                    Releasing a held LIGHT, HEAVY, KICK, THROW, or SKILL 1–3 key/button feeds the 4-frame input buffer for frame-1 recovery links.
+                  </div>
+                </div>
+                <div
+                  className="shrink-0 grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/65 border border-amber-100/12"
+                  role="radiogroup"
+                  aria-label="Negative Edge Release Input"
+                >
+                  {([false, true] as const).map((flag) => {
+                    const active = negativeEdgeEnabled === flag;
+                    return (
+                      <button
+                        key={String(flag)}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          sound.unlock();
+                          setNegativeEdgeEnabled(flag);
+                        }}
+                        className={`min-w-[44px] min-h-[34px] px-2 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                          active
+                            ? flag
+                              ? 'bg-amber-300 text-[#0b0709]'
+                              : 'bg-rose-400/85 text-[#0b0709]'
+                            : 'text-amber-100/65 hover:text-amber-50'
+                        }`}
+                      >
+                        {flag ? 'ON' : 'OFF'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
               {showKeyboardRebinds && (
                 <>
@@ -1570,16 +2117,36 @@ export function SettingsModal({
         </div>
       </div>
 
+      {layoutSavedToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-[60] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-emerald-400/55 bg-[#091812]/96 text-emerald-200 text-xs font-bold uppercase tracking-wider shadow-[0_10px_28px_rgba(0,0,0,0.7)] whitespace-nowrap"
+        >
+          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>Touch Layout Saved</span>
+        </div>
+      )}
+    </div>
+
       {customizerOpen && isMobileTablet && onChangeTouchLayout && (
         <TouchControlCustomizer
           initialLayout={touchLayout}
           onSave={(next) => {
             onChangeTouchLayout(next);
             setCustomizerOpen(false);
+            setLayoutSavedToast(true);
+            if (layoutSavedTimerRef.current !== null) {
+              window.clearTimeout(layoutSavedTimerRef.current);
+            }
+            layoutSavedTimerRef.current = window.setTimeout(() => {
+              setLayoutSavedToast(false);
+              layoutSavedTimerRef.current = null;
+            }, 2200);
           }}
           onCancel={() => setCustomizerOpen(false)}
         />
       )}
-    </div>
+    </>
   );
 }

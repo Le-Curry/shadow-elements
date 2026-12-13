@@ -13,15 +13,19 @@ export interface GraphicsSettings {
 
 const STORAGE_KEY = 'shadow_elements_graphics_quality_v1';
 
-/** True on desktop-class viewports (min-width: 1025px and fine pointer). */
+/** True ONLY on desktop-class devices (fine pointer, no touch points, and short edge > 1024px). */
 export function isDesktopGraphicsDevice(): boolean {
   if (typeof window === 'undefined') return true;
+  const maxTouchPoints =
+    typeof navigator !== 'undefined' ? (navigator.maxTouchPoints ?? 0) : 0;
+  const shortEdge = Math.min(window.innerWidth, window.innerHeight);
   try {
-    const wide = window.matchMedia('(min-width: 1025px)').matches;
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    return wide && !coarse;
+    const coarse =
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.matchMedia('(any-pointer: coarse)').matches;
+    return !coarse && maxTouchPoints === 0 && shortEdge > 1024;
   } catch {
-    return window.innerWidth >= 1025;
+    return maxTouchPoints === 0 && shortEdge > 1024;
   }
 }
 

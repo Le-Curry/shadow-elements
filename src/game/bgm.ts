@@ -10,6 +10,8 @@ export type BgmTrackId =
 export interface BgmSyncOptions {
   track: BgmTrackId;
   ducked?: boolean;
+  pauseDucked?: boolean;
+  paused?: boolean;
   lowHpTension?: boolean;
   bossIntensified?: boolean;
   enabled?: boolean;

@@ -7,6 +7,7 @@ import {
   Shuffle,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Swords,
   Trophy,
 } from 'lucide-react';
@@ -52,7 +53,12 @@ import {
   FighterPresetStore,
   loadFighterPresetStore,
   LoadoutSlotIndex,
+  MAX_FAVORITE_FIGHTERS,
+  pickRandomFavoriteFighter,
   saveFighterPresetStore,
+  toggleFavoriteFighter,
+  useFavoriteFighters,
+  useStageShuffleEnabled,
 } from '../game/qolSettings';
 import {
   getMasteryRankInfo,
@@ -151,6 +157,8 @@ interface FighterSelectProps {
   onChangeSfxVolume: (nextVolume: number) => void;
   musicVolume: number;
   onChangeMusicVolume: (nextVolume: number) => void;
+  uiVolume?: number;
+  onChangeUiVolume?: (nextVolume: number) => void;
   muted: boolean;
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
@@ -558,6 +566,8 @@ export function FighterSelect({
   masteryState,
   onClaimBounty,
   onRefreshBounties,
+  uiVolume,
+  onChangeUiVolume,
 }: FighterSelectProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activeTab, setActiveTab] = useState<LoadoutDrawerTab>('loadout');
@@ -570,6 +580,8 @@ export function FighterSelect({
   const [settingsProfile, setSettingsProfile] =
     useState<KeybindProfileId>('single');
   const isTouchUi = useTouchControlUi(touchUiMode);
+  const [stageShuffleEnabled, setStageShuffleEnabled] =
+    useStageShuffleEnabled();
   const totalTrialStars = countTotalTrialStars(trialProgress);
 
   const isTraining = mode === 'training';
@@ -834,12 +846,34 @@ export function FighterSelect({
     saveFighterPresetStore(nextStore);
   };
 
-  const handleRandomizeFighter = (
+  const favoriteFighters = useFavoriteFighters();
+
+  const flashRosterMessage = (msg: string) => {
+    if (randomFlashTimerRef.current !== null) {
+      window.clearTimeout(randomFlashTimerRef.current);
+    }
+    setRandomFlashMsg(msg);
+    randomFlashTimerRef.current = window.setTimeout(() => {
+      randomFlashTimerRef.current = null;
+      setRandomFlashMsg(null);
+    }, 1400);
+  };
+
+  const handleToggleFavorite = (style: PlayableElementStyle) => {
+    sound.unlock();
+    const res = toggleFavoriteFighter(style);
+    if (res.atLimit) {
+      flashRosterMessage(`Max ${MAX_FAVORITE_FIGHTERS} ★ favorites — unstar one first`);
+    } else if (res.added) {
+      flashRosterMessage(`★ Starred ${FIGHTER_SPECS[style].name}`);
+    }
+  };
+
+  const applyRandomPickedLoadout = (
+    picked: PlayableElementStyle,
     onPick: (style: PlayableElementStyle) => void,
     isPrimaryStrip: boolean,
   ) => {
-    sound.unlock();
-    const picked = pickRandomFighter();
     onPick(picked);
     if (isPrimaryStrip) {
       const savedSlots = (
@@ -858,14 +892,30 @@ export function FighterSelect({
         onSelectEnchantment(randEnch);
       }
     }
-    if (randomFlashTimerRef.current !== null) {
-      window.clearTimeout(randomFlashTimerRef.current);
-    }
-    setRandomFlashMsg(`Rolled ${FIGHTER_SPECS[picked].name}!`);
-    randomFlashTimerRef.current = window.setTimeout(() => {
-      randomFlashTimerRef.current = null;
-      setRandomFlashMsg(null);
-    }, 1400);
+  };
+
+  const handleRandomizeFighter = (
+    onPick: (style: PlayableElementStyle) => void,
+    isPrimaryStrip: boolean,
+  ) => {
+    sound.unlock();
+    const picked = pickRandomFighter();
+    applyRandomPickedLoadout(picked, onPick, isPrimaryStrip);
+    flashRosterMessage(`Rolled ${FIGHTER_SPECS[picked].name}!`);
+  };
+
+  const handleRandomizeFavoriteFighter = (
+    onPick: (style: PlayableElementStyle) => void,
+    isPrimaryStrip: boolean,
+  ) => {
+    sound.unlock();
+    const {style: picked, usedFavorites} = pickRandomFavoriteFighter();
+    applyRandomPickedLoadout(picked, onPick, isPrimaryStrip);
+    flashRosterMessage(
+      usedFavorites
+        ? `Rolled ★ ${FIGHTER_SPECS[picked].name}!`
+        : `Rolled ${FIGHTER_SPECS[picked].name}!`,
+    );
   };
 
   const handleRandomizeStage = () => {
@@ -915,6 +965,31 @@ export function FighterSelect({
           >
             <Shuffle className="w-3 h-3" />
             <span>Random Fighter</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleRandomizeFavoriteFighter(onPick, tone === 'amber' && !aiOptions)
+            }
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+              favoriteFighters.length > 0
+                ? 'border-amber-300/60 text-amber-200 hover:bg-amber-950/55 hover:border-amber-200/85'
+                : 'border-amber-100/20 text-amber-100/65 hover:bg-black/80 hover:border-amber-200/45'
+            }`}
+            title={
+              favoriteFighters.length > 0
+                ? `Pick randomly from your ${favoriteFighters.length} ★ favorites`
+                : 'No favorites starred yet — rolls from full roster'
+            }
+          >
+            <Star
+              className={`w-3 h-3 ${
+                favoriteFighters.length > 0
+                  ? 'text-amber-300 fill-amber-300'
+                  : 'text-amber-200/65'
+              }`}
+            />
+            <span>Random ★</span>
           </button>
           {randomFlashMsg && tone === 'amber' && (
             <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 animate-pulse">
@@ -967,13 +1042,21 @@ export function FighterSelect({
           const accent = STYLE_ACCENTS[style];
           const hasGmCrown = stats.grandmasterArcadeClears.includes(style);
           const hasCrown = stats.arcadeClears.includes(style);
+          const isFav = favoriteFighters.includes(style);
 
           return (
-            <button
+            <div
               key={style}
-              type="button"
+              role="button"
+              tabIndex={0}
               title={`${spec.name} — ${spec.characterTitle}`}
               onClick={() => onPick(style)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPick(style);
+                }
+              }}
               className={`phone-fighter-tile group relative rounded-xl ${
                 isDualRoster ? 'p-2' : 'p-2 sm:p-2.5'
               } border text-left transition-all overflow-hidden flex flex-col justify-between cursor-pointer ${
@@ -993,20 +1076,50 @@ export function FighterSelect({
                 <span className="font-display text-fighter-name font-extrabold uppercase tracking-wider text-amber-50 whitespace-nowrap truncate">
                   {spec.name}
                 </span>
-                {(hasGmCrown || hasCrown) && (
-                  <Crown
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      hasGmCrown
-                        ? 'text-fuchsia-300 fill-fuchsia-400/40'
-                        : 'text-amber-300 fill-amber-300/35'
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {(hasGmCrown || hasCrown) && (
+                    <Crown
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        hasGmCrown
+                          ? 'text-fuchsia-300 fill-fuchsia-400/40'
+                          : 'text-amber-300 fill-amber-300/35'
+                      }`}
+                      aria-label={
+                        hasGmCrown
+                          ? 'Grandmaster Arcade Crown'
+                          : 'Arcade Gauntlet Crown'
+                      }
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleFavorite(style);
+                    }}
+                    className={`p-1 -m-0.5 rounded transition-colors cursor-pointer ${
+                      isFav
+                        ? 'text-amber-300 hover:text-amber-200'
+                        : 'text-amber-100/30 hover:text-amber-200/80'
                     }`}
                     aria-label={
-                      hasGmCrown
-                        ? 'Grandmaster Arcade Crown'
-                        : 'Arcade Gauntlet Crown'
+                      isFav
+                        ? `Unstar ${spec.name} favorite`
+                        : `Star ${spec.name} as favorite (max ${MAX_FAVORITE_FIGHTERS})`
                     }
-                  />
-                )}
+                    title={
+                      isFav
+                        ? `Starred Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
+                        : `Star Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
+                    }
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        isFav ? 'fill-amber-300' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
 
               <div className={`phone-fighter-sub text-fighter-title font-semibold truncate ${accent.titleGlow}`}>
@@ -1029,7 +1142,7 @@ export function FighterSelect({
                   {spec.maxHp} HP
                 </span>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>
@@ -2193,6 +2306,45 @@ export function FighterSelect({
                   </div>
                 )}
 
+                {/* Stage & Lighting Auto-Shuffle (Every Match) */}
+                {!isArcade && !isRaid && !isTraining && !tournamentSetup && (
+                  <div className="rounded-xl bg-black/45 border border-amber-100/14 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-100">
+                        <Shuffle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>Shuffle Stage &amp; Lighting</span>
+                      </div>
+                      <p className="text-[11px] text-amber-100/60 mt-0.5">
+                        Auto-rotates Dawn, Sunset, Night &amp; Blood Eclipse across consecutive Versus, 2P, Survival &amp; Crew matches
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-black/60 border border-amber-100/14">
+                      {[false, true].map((val) => {
+                        const active = stageShuffleEnabled === val;
+                        return (
+                          <button
+                            key={String(val)}
+                            type="button"
+                            onClick={() => {
+                              sound.unlock();
+                              setStageShuffleEnabled(val);
+                            }}
+                            className={`min-h-[30px] px-3 py-1 rounded text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-all ${
+                              active
+                                ? val
+                                  ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0709]'
+                                  : 'bg-white/20 text-amber-50'
+                                : 'text-amber-100/65 hover:text-amber-50'
+                            }`}
+                          >
+                            {val ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {onChangeStageHazardsEnabled && (
                   <div className="rounded-xl bg-black/45 border border-amber-100/14 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                     <div>
@@ -2381,6 +2533,8 @@ export function FighterSelect({
           onChangeSfxVolume={onChangeSfxVolume}
           musicVolume={musicVolume}
           onChangeMusicVolume={onChangeMusicVolume}
+          uiVolume={uiVolume}
+          onChangeUiVolume={onChangeUiVolume}
           muted={muted}
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}

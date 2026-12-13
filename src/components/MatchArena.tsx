@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Bell,
   BookOpen,
   Check,
   Eye,
@@ -37,6 +38,7 @@ import {
   loadTrainingSpotState,
   resetTrainingPositions,
   skipRound1Intro,
+  skipVictoryPose,
   stepGame,
 } from '../game/engine';
 import {
@@ -65,7 +67,9 @@ import {createVfxObjectPools, type VfxObjectPools} from '../game/vfxPools';
 import {
   createGamepadPollTracker,
   createInputHistoryBuffer,
+  drawFrameAdvantageBadge,
   drawInputHistoryTape,
+  type FrameAdvantageCanvasReadout,
   mergeGamepadIntoInput,
   pushInputHistoryFrame,
   resetGamepadPollTracker,
@@ -85,6 +89,14 @@ import {
 } from '../game/replay';
 import {renderGameFrame} from '../game/renderer';
 import {getEffectiveCanvasDprCap} from '../game/graphicsSettings';
+import {
+  advanceShuffledArenaAndWeather,
+  getFrameRateCapMode,
+  getMatchupTip,
+  getNegativeEdgeEnabled,
+  getStageShuffleEnabled,
+  useMatchupTipsEnabled,
+} from '../game/qolSettings';
 import {BgmTrackId} from '../game/bgm';
 import {sound} from '../game/sound';
 import {useBgmSync} from '../game/useBgmSync';
@@ -159,6 +171,8 @@ interface MatchArenaProps {
   onChangeSfxVolume: (nextVolume: number) => void;
   musicVolume: number;
   onChangeMusicVolume: (nextVolume: number) => void;
+  uiVolume?: number;
+  onChangeUiVolume?: (nextVolume: number) => void;
   muted: boolean;
   onToggleMute: () => void;
   touchUiMode: TouchUiPreference;
@@ -174,6 +188,10 @@ interface MatchArenaProps {
   onResetStats: () => void;
   keybinds: KeybindConfig;
   onUpdateKeybinds: (next: KeybindConfig) => void;
+  onStageShuffled?: (
+    arena: ArenaStageId,
+    weather: StageWeatherPreset,
+  ) => void;
   onExitToSelect: () => void;
   onExitToTitle?: () => void;
   replayData?: SavedReplay;
@@ -274,6 +292,8 @@ export function MatchArena({
   onChangeSfxVolume,
   musicVolume,
   onChangeMusicVolume,
+  uiVolume,
+  onChangeUiVolume,
   muted,
   onToggleMute,
   touchUiMode,
@@ -289,6 +309,7 @@ export function MatchArena({
   onResetStats,
   keybinds,
   onUpdateKeybinds,
+  onStageShuffled,
   onExitToSelect,
   onExitToTitle,
   replayData,
@@ -322,7 +343,28 @@ export function MatchArena({
   onRaidVictory,
 }: MatchArenaProps) {
   const isReplayMode = Boolean(replayData);
+  const [matchupTipsEnabled] = useMatchupTipsEnabled();
+  const [localUiVolume, setLocalUiVolume] = useState<number>(() =>
+    sound.getUiVolume(),
+  );
+  const resolvedUiVolume = uiVolume ?? localUiVolume;
+  const handleUiVolumeChange = (nextVolume: number) => {
+    sound.unlock();
+    if (onChangeUiVolume) {
+      onChangeUiVolume(nextVolume);
+    } else {
+      sound.setUiVolume(nextVolume);
+      setLocalUiVolume(sound.getUiVolume());
+    }
+  };
+  const shuffledArenaRef = useRef<ArenaStageId>(
+    replayData?.arena ?? arena ?? 'sunset',
+  );
+  const shuffledWeatherRef = useRef<StageWeatherPreset>(
+    replayData?.weatherPreset ?? weatherPreset ?? 'sunset',
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const arenaCanvasWrapRef = useRef<HTMLDivElement | null>(null);
   const rngRef = useRef<SeededRng | null>(null);
   if (!rngRef.current) {
     rngRef.current = createSeededRng(
@@ -343,6 +385,7 @@ export function MatchArena({
   }
   const replayFrameRef = useRef(0);
   const simAccumRef = useRef(0);
+  const skipInputLockUntilRef = useRef(0);
   const transitionLockUntilRef = useRef(0);
   const guardTransitionAction = (fn: () => void) => {
     const now = performance.now();
@@ -410,14 +453,9 @@ export function MatchArena({
   const [replayFinished, setReplayFinished] = useState(false);
   const [replayDisplayFrame, setReplayDisplayFrame] = useState(0);
   const [trainingPanelOpen, setTrainingPanelOpen] = useState(false);
-  const [hasTouchDevice, setHasTouchDevice] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      ('ontouchstart'in window || navigator.maxTouchPoints > 0),
-  );
   const [isNarrowPortrait, setIsNarrowPortrait] = useState(() =>
     typeof window !== 'undefined'
-      ? window.innerWidth < 768 && window.innerHeight > window.innerWidth * 1.05
+      ? window.innerWidth < 768 && window.innerHeight > window.innerWidth
       : false,
   );
   const [landscapeHintDismissed, setLandscapeHintDismissed] = useState(false);
@@ -459,10 +497,13 @@ export function MatchArena({
   const gamepadP2Ref = useRef(createGamepadPollTracker());
   const [gamepadToast, setGamepadToast] = useState<string | null>(null);
   const gamepadToastTimerRef = useRef<number | null>(null);
+  const [layoutSavedToast, setLayoutSavedToast] = useState(false);
+  const layoutSavedTimerRef = useRef<number | null>(null);
   const [showInputHistory, setShowInputHistory] = useState(false);
   const showInputHistoryRef = useRef(false);
   showInputHistoryRef.current = showInputHistory;
   const inputHistoryBufRef = useRef(createInputHistoryBuffer());
+  const frameAdvantageRef = useRef<FrameAdvantageCanvasReadout | null>(null);
   const [hasSavedSpot, setHasSavedSpot] = useState(false);
   const savedSpotRef = useRef<{
     p1X: number;
@@ -471,13 +512,31 @@ export function MatchArena({
     p1Hp: number;
     p1Energy: number;
     p1Cooldowns: [number, number, number];
+    p1DisarmTimer: number;
     p2X: number;
     p2Y: number;
     p2Facing: 1 | -1;
     p2Hp: number;
     p2Energy: number;
     p2Cooldowns: [number, number, number];
+    p2DisarmTimer: number;
   } | null>(null);
+
+  const DUMMY_RECORD_MAX_TICKS = 180; // 3.0s at 60Hz
+  const DUMMY_LOOP_PAUSE_TICKS = 48; // 0.8s pause between dummy loops
+  const [dummyRecUiMode, setDummyRecUiMode] = useState<'idle' | 'recording' | 'looping'>('idle');
+  const dummyRecBufferRef = useRef<InputState[]>(
+    Array.from({length: 180}, () => createEmptyInput()),
+  );
+  const dummyRecStateRef = useRef<{
+    mode: 'idle' | 'recording' | 'looping';
+    tick: number;
+    length: number;
+    pauseTicks: number;
+  }>({mode: 'idle', tick: 0, length: 0, pauseTicks: 0});
+
+  const applyPausedStateRef = useRef<(next: boolean | ((prev: boolean) => boolean)) => void>(() => {});
+  const shouldAutoPauseRef = useRef<() => boolean>(() => false);
 
   useEffect(() => {
     const showToast = (msg: string) => {
@@ -497,6 +556,9 @@ export function MatchArena({
     const onDisconnect = (e: GamepadEvent) => {
       const slot = (e.gamepad?.index ?? 0) + 1;
       showToast(`Controller Disconnected (P${Math.min(2, slot)})`);
+      if (shouldAutoPauseRef.current() && !pausedRef.current) {
+        applyPausedStateRef.current(true);
+      }
     };
     window.addEventListener('gamepadconnected', onConnect);
     window.addEventListener('gamepaddisconnected', onDisconnect);
@@ -505,6 +567,9 @@ export function MatchArena({
       window.removeEventListener('gamepaddisconnected', onDisconnect);
       if (gamepadToastTimerRef.current !== null) {
         window.clearTimeout(gamepadToastTimerRef.current);
+      }
+      if (layoutSavedTimerRef.current !== null) {
+        window.clearTimeout(layoutSavedTimerRef.current);
       }
     };
   }, []);
@@ -600,6 +665,7 @@ export function MatchArena({
     skill3Pressed: false,
     surgePressed: false,
     assistPressed: false,
+    dashButtonPressed: false,
     dashDir: 0,
   });
 
@@ -613,24 +679,37 @@ export function MatchArena({
   });
 
   useEffect(() => {
+    let rafId: number | null = null;
+    let timerId: number | null = null;
     const checkViewport = () => {
       const narrow =
-        window.innerWidth < 768 && window.innerHeight > window.innerWidth * 1.05;
+        window.innerWidth < 768 && window.innerHeight > window.innerWidth;
       setIsNarrowPortrait(narrow);
+    };
+    const onOrientation = () => {
+      checkViewport();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(checkViewport);
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(checkViewport, 120);
     };
     const handleFirstTouch = () => {
       sound.unlock();
-      setHasTouchDevice(true);
     };
+    checkViewport();
     window.addEventListener('resize', checkViewport);
-    window.addEventListener('orientationchange', checkViewport);
+    window.addEventListener('orientationchange', onOrientation);
+    window.visualViewport?.addEventListener('resize', checkViewport);
     window.addEventListener('touchstart', handleFirstTouch, {
       once: true,
       passive: true,
     });
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
       window.removeEventListener('resize', checkViewport);
-      window.removeEventListener('orientationchange', checkViewport);
+      window.removeEventListener('orientationchange', onOrientation);
+      window.visualViewport?.removeEventListener('resize', checkViewport);
       window.removeEventListener('touchstart', handleFirstTouch);
     };
   }, []);
@@ -678,6 +757,7 @@ export function MatchArena({
       skill3Pressed: false,
       surgePressed: false,
       assistPressed: false,
+      dashButtonPressed: false,
       dashDir: 0,
     };
     lastTapP1Ref.current = {left: 0, right: 0};
@@ -694,6 +774,14 @@ export function MatchArena({
       clearPendingInputs();
       return resolved;
     });
+  };
+  applyPausedStateRef.current = applyPausedState;
+  shouldAutoPauseRef.current = () => {
+    const st = gameRef.current;
+    if (!st) return false;
+    if (mode === 'ai_vs_ai' || Boolean(replayDataRef.current)) return false;
+    if (st.phase === 'MATCH_END') return false;
+    return true;
   };
 
   const openMovelist = (e?: React.MouseEvent<HTMLButtonElement>) => {
@@ -728,8 +816,35 @@ export function MatchArena({
     applyPausedState(wasPausedBeforeModalRef.current);
   };
 
+  const copyInputStateInto = (dst: InputState, src: InputState) => {
+    dst.left = src.left;
+    dst.right = src.right;
+    dst.up = src.up;
+    dst.down = src.down;
+    dst.lightPressed = src.lightPressed;
+    dst.heavyPressed = src.heavyPressed;
+    dst.kickPressed = src.kickPressed;
+    dst.grapplePressed = src.grapplePressed;
+    dst.surgePressed = src.surgePressed;
+    dst.skill1Pressed = src.skill1Pressed;
+    dst.skill2Pressed = src.skill2Pressed;
+    dst.skill3Pressed = src.skill3Pressed;
+    dst.assistPressed = Boolean(src.assistPressed);
+    dst.dodgePressed = Boolean(src.dodgePressed);
+    dst.dashDir = src.dashDir;
+  };
+
+  const stopDummyRecordingOrLoop = () => {
+    dummyRecStateRef.current.mode = 'idle';
+    dummyRecStateRef.current.tick = 0;
+    dummyRecStateRef.current.length = 0;
+    dummyRecStateRef.current.pauseTicks = 0;
+    setDummyRecUiMode('idle');
+  };
+
   const handleRestartMatch = () => {
     sound.unlock();
+    stopDummyRecordingOrLoop();
     setMovelistOpen(false);
     setKeybindsOpen(false);
     const pending = isReplayMode ? null : drainPendingStats(gameRef.current!);
@@ -738,6 +853,22 @@ export function MatchArena({
     }
     bossVictoryHandledRef.current = false;
     bountyReportedRef.current = false;
+    const shuffleStageActive =
+      !isReplayMode &&
+      getStageShuffleEnabled() &&
+      (mode === 'versus' || mode === 'local_pvp' || mode === 'survival');
+    if (shuffleStageActive) {
+      const nextStage = advanceShuffledArenaAndWeather(
+        shuffledArenaRef.current,
+        shuffledWeatherRef.current,
+      );
+      shuffledArenaRef.current = nextStage.arena;
+      shuffledWeatherRef.current = nextStage.weatherPreset;
+      onStageShuffled?.(nextStage.arena, nextStage.weatherPreset);
+    } else {
+      shuffledArenaRef.current = arena ?? shuffledArenaRef.current;
+      shuffledWeatherRef.current = weatherPreset ?? shuffledWeatherRef.current;
+    }
     let nextP2Style = p2Style;
     let nextP2Enchantment = p2Enchantment;
     if (mode === 'survival') {
@@ -776,7 +907,7 @@ export function MatchArena({
           ai1DifficultyLevel,
           ai2DifficultyLevel,
           roundsToWin,
-          arena,
+          arena: shuffleStageActive ? shuffledArenaRef.current : arena,
           p1Perks,
           p2Perks,
           initialHighestCombo: highestComboRecord,
@@ -787,7 +918,9 @@ export function MatchArena({
           p2CosmeticsMap,
           stageHazardsEnabled,
           mutator,
-          weatherPreset,
+          weatherPreset: shuffleStageActive
+            ? shuffledWeatherRef.current
+            : weatherPreset,
           raidBossId,
           raidDifficulty,
           vfxPools: vfxPoolsRef.current ?? undefined,
@@ -926,6 +1059,16 @@ export function MatchArena({
     setHud(extractHUDSnapshot(state));
   };
 
+  const toggleShowWakeupReversalArc = (
+    e: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    state.training.showWakeupReversalArc =
+      !state.training.showWakeupReversalArc;
+    setHud(extractHUDSnapshot(state));
+  };
+
   const toggleForceCritDisarm = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     const state = gameRef.current;
@@ -959,6 +1102,7 @@ export function MatchArena({
     e: React.MouseEvent<HTMLButtonElement>,
   ) => {
     e.currentTarget.blur();
+    stopDummyRecordingOrLoop();
     const state = gameRef.current;
     state.training.dummyBehavior = nextBehavior;
     state.ai.dummyBlockHoldTimer = 0;
@@ -967,8 +1111,49 @@ export function MatchArena({
     setHud(extractHUDSnapshot(state));
   };
 
+  const handleToggleDummyRecord = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    if (mode !== 'training') return;
+    const rec = dummyRecStateRef.current;
+    if (rec.mode === 'recording') {
+      if (rec.tick >= 6) {
+        rec.mode = 'looping';
+        rec.length = rec.tick;
+        rec.tick = 0;
+        rec.pauseTicks = DUMMY_LOOP_PAUSE_TICKS;
+        clearPendingInputs();
+        setDummyRecUiMode('looping');
+        setTrainingPanelOpen(false);
+      } else {
+        stopDummyRecordingOrLoop();
+      }
+      return;
+    }
+    if (rec.mode === 'looping') {
+      stopDummyRecordingOrLoop();
+      return;
+    }
+    const state = gameRef.current;
+    if (
+      state.training.dummyBehavior === 'block_always' ||
+      state.training.dummyBehavior === 'block_after_first'
+    ) {
+      state.training.dummyBehavior = 'stand';
+      state.ai.dummyBlockHoldTimer = 0;
+      setHud(extractHUDSnapshot(state));
+    }
+    clearPendingInputs();
+    rec.mode = 'recording';
+    rec.tick = 0;
+    rec.length = 0;
+    rec.pauseTicks = 0;
+    setDummyRecUiMode('recording');
+    setTrainingPanelOpen(false);
+  };
+
   const handleQuickResetSpot = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
+    stopDummyRecordingOrLoop();
     const state = gameRef.current;
     resetTrainingPositions(state, true);
     state.p1.hp = state.p1.maxHp;
@@ -992,12 +1177,14 @@ export function MatchArena({
       p1Hp: state.p1.hp,
       p1Energy: state.p1.energy,
       p1Cooldowns: [...state.p1.skillCooldowns] as [number, number, number],
+      p1DisarmTimer: state.p1.disarmTimer,
       p2X: state.p2.x,
       p2Y: state.p2.y,
       p2Facing: state.p2.facing,
       p2Hp: state.p2.hp,
       p2Energy: state.p2.energy,
       p2Cooldowns: [...state.p2.skillCooldowns] as [number, number, number],
+      p2DisarmTimer: state.p2.disarmTimer,
     };
     setHasSavedSpot(true);
   };
@@ -1023,7 +1210,11 @@ export function MatchArena({
   const toggleHitAdvantage = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     const state = gameRef.current;
-    state.training.showHitAdvantage = !state.training.showHitAdvantage;
+    const next = !state.training.showHitAdvantage;
+    state.training.showHitAdvantage = next;
+    if (!next) {
+      frameAdvantageRef.current = null;
+    }
     setHud(extractHUDSnapshot(state));
   };
 
@@ -1079,11 +1270,12 @@ export function MatchArena({
 
       if (pausedRef.current) return;
 
-      // Instant Round 1 entrance skip on any attack key, Space, or Enter
-      if (
-        gameRef.current!.phase === 'ROUND_INTRO' &&
-        gameRef.current!.introActive
-      ) {
+      // Instant Round 1 entrance or Victory Pose skip on any attack key, Space, or Enter
+      const isRoundIntroSkip =
+        gameRef.current!.phase === 'ROUND_INTRO' && gameRef.current!.introActive;
+      const isVictoryPoseSkip =
+        mode !== 'training' && gameRef.current!.phase === 'ROUND_END';
+      if (isRoundIntroSkip || isVictoryPoseSkip) {
         const attackActions = [
           'light',
           'heavy',
@@ -1119,24 +1311,35 @@ export function MatchArena({
                 ),
               ));
         if (isSkipKey) {
-          e.preventDefault();
-          const skipped = rngRef.current
-            ? withSeededRandom(rngRef.current, () =>
-                skipRound1Intro(gameRef.current!),
-              )
-            : skipRound1Intro(gameRef.current!);
-          if (skipped) {
-            recorderRef.current?.markIntroSkipped();
+          if (isRoundIntroSkip) {
+            e.preventDefault();
+            const skipped = rngRef.current
+              ? withSeededRandom(rngRef.current, () =>
+                  skipRound1Intro(gameRef.current!),
+                )
+              : skipRound1Intro(gameRef.current!);
+            if (skipped) {
+              recorderRef.current?.markIntroSkipped();
+              skipInputLockUntilRef.current = performance.now() + 260;
+              clearPendingInputs();
+              setHud(extractHUDSnapshot(gameRef.current!));
+            }
+            return;
+          }
+          if (isVictoryPoseSkip && skipVictoryPose(gameRef.current!)) {
+            e.preventDefault();
+            skipInputLockUntilRef.current = performance.now() + 260;
             clearPendingInputs();
             setHud(extractHUDSnapshot(gameRef.current!));
+            return;
           }
-          return;
         }
       }
 
       keysHeldRef.current.add(code);
 
       const now = performance.now();
+      if (now < skipInputLockUntilRef.current) return;
       if (isLocalPvP) {
         // Player 1 custom bindings
         if (isActionCodeMatch(code, 'left', kb.p1, DEFAULT_KEYBINDS.p1)) {
@@ -1463,11 +1666,71 @@ export function MatchArena({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      keysHeldRef.current.delete(e.code);
+      const code = e.code;
+      keysHeldRef.current.delete(code);
+      if (
+        !getNegativeEdgeEnabled() ||
+        replayDataRef.current ||
+        pausedRef.current ||
+        movelistOpenRef.current ||
+        keybindsOpenRef.current ||
+        touchCustomizerOpenRef.current
+      ) {
+        return;
+      }
+      const st = gameRef.current;
+      if (!st || st.phase !== 'FIGHTING') return;
+      if (performance.now() < skipInputLockUntilRef.current) return;
+
+      const kb = keybindsRef.current;
+      const negActions = [
+        'light',
+        'heavy',
+        'kick',
+        'grapple',
+        'skill1',
+        'skill2',
+        'skill3',
+      ] as const;
+      if (isLocalPvP) {
+        for (const act of negActions) {
+          if (isActionCodeMatch(code, act, kb.p1, DEFAULT_KEYBINDS.p1)) {
+            edgePressP1Ref.current[act] = true;
+          }
+          if (
+            isActionCodeMatch(
+              code,
+              act,
+              kb.p2,
+              DEFAULT_KEYBINDS.p2,
+              P2_LEGACY_FALLBACKS,
+            )
+          ) {
+            edgePressP2Ref.current[act] = true;
+          }
+        }
+      } else {
+        for (const act of negActions) {
+          if (
+            isActionCodeMatch(
+              code,
+              act,
+              kb.single,
+              DEFAULT_KEYBINDS.single,
+              SINGLE_LEGACY_FALLBACKS,
+            )
+          ) {
+            edgePressP1Ref.current[act] = true;
+          }
+        }
+      }
     };
 
     const onBlur = () => {
       clearPendingInputs();
+      if (shouldAutoPauseRef.current() && !pausedRef.current) {
+        applyPausedStateRef.current(true);
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1487,25 +1750,57 @@ export function MatchArena({
     if (!ctx) return;
 
     let rafId = 0;
+    let resizeRafId: number | null = null;
+    let resizeTimerId: number | null = null;
     lastTimeRef.current = performance.now();
     let cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
-    const updateCachedTextScale = () => {
+    const syncArenaCanvasViewport = () => {
+      syncCanvasDpr(
+        canvas,
+        ctx,
+        ARENA_WIDTH,
+        ARENA_HEIGHT,
+        getEffectiveCanvasDprCap(),
+      );
       cachedTextScale = getCanvasTextScale(canvas, ARENA_WIDTH);
     };
+    const handleOrientationCanvasSync = () => {
+      syncArenaCanvasViewport();
+      if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
+      resizeRafId = window.requestAnimationFrame(syncArenaCanvasViewport);
+      if (resizeTimerId !== null) window.clearTimeout(resizeTimerId);
+      resizeTimerId = window.setTimeout(syncArenaCanvasViewport, 120);
+    };
+    syncArenaCanvasViewport();
+    let canvasResizeObserver: ResizeObserver | null = null;
+    const observeTarget = arenaCanvasWrapRef.current ?? canvas.parentElement ?? canvas;
+    if (typeof ResizeObserver !== 'undefined' && observeTarget) {
+      canvasResizeObserver = new ResizeObserver(() => {
+        syncArenaCanvasViewport();
+      });
+      canvasResizeObserver.observe(observeTarget);
+    }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.hidden || document.visibilityState !== 'visible') {
+        clearPendingInputs();
+        if (shouldAutoPauseRef.current() && !pausedRef.current) {
+          applyPausedStateRef.current(true);
+        }
+      } else {
         lastTimeRef.current = performance.now();
         simAccumRef.current = 0;
-      } else {
-        clearPendingInputs();
       }
     };
-    window.addEventListener('resize', updateCachedTextScale, {passive: true});
-    window.addEventListener('orientationchange', updateCachedTextScale, {
+    window.addEventListener('resize', syncArenaCanvasViewport, {passive: true});
+    window.addEventListener('orientationchange', handleOrientationCanvasSync, {
+      passive: true,
+    });
+    window.visualViewport?.addEventListener('resize', syncArenaCanvasViewport, {
       passive: true,
     });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     let lastHudKey = '';
+    let lastRenderTimeMs = 0;
     let replayUiAccum = 0;
     let fpsElapsedMs = 0;
     let fpsFrameCount = 0;
@@ -1643,40 +1938,95 @@ export function MatchArena({
           FIXED_SIM_DT * 4,
         );
 
+        const anyTouchActionPressed =
+          touch.lightPressed ||
+          touch.heavyPressed ||
+          touch.kickPressed ||
+          touch.grapplePressed ||
+          touch.dodgePressed ||
+          touch.skill1Pressed ||
+          touch.skill2Pressed ||
+          touch.skill3Pressed ||
+          touch.surgePressed ||
+          Boolean(touch.dashButtonPressed);
+
+        if (anyTouchActionPressed) {
+          if (state.phase === 'ROUND_INTRO' && state.introActive) {
+            const skipped = withSeededRandom(rng, () => skipRound1Intro(state));
+            if (skipped) {
+              recorder.markIntroSkipped();
+              skipInputLockUntilRef.current = now + 260;
+              clearPendingInputs();
+            }
+          } else if (mode !== 'training' && state.phase === 'ROUND_END') {
+            if (skipVictoryPose(state)) {
+              skipInputLockUntilRef.current = now + 260;
+              clearPendingInputs();
+            }
+          }
+        }
+        const inputLocked = now < skipInputLockUntilRef.current;
+
         let firstSubstep = true;
         while (simAccumRef.current >= FIXED_SIM_DT) {
           simAccumRef.current -= FIXED_SIM_DT;
           if (isLocalPvP) {
+            const p1Left =
+              isActionHeld(held, 'left', kb.p1, DEFAULT_KEYBINDS.p1) ||
+              touch.left;
+            const p1Right =
+              isActionHeld(held, 'right', kb.p1, DEFAULT_KEYBINDS.p1) ||
+              touch.right;
+            const touchDashDir: -1 | 0 | 1 =
+              !inputLocked && touch.dashButtonPressed
+                ? p1Left && !p1Right
+                  ? -1
+                  : p1Right && !p1Left
+                    ? 1
+                    : state.p1.facing
+                : 0;
             const p1Raw: InputState = {
-              left:
-                isActionHeld(held, 'left', kb.p1, DEFAULT_KEYBINDS.p1) ||
-                touch.left,
-              right:
-                isActionHeld(held, 'right', kb.p1, DEFAULT_KEYBINDS.p1) ||
-                touch.right,
+              left: p1Left,
+              right: p1Right,
               up:
                 isActionHeld(held, 'up', kb.p1, DEFAULT_KEYBINDS.p1) ||
                 touch.up,
               down:
                 isActionHeld(held, 'down', kb.p1, DEFAULT_KEYBINDS.p1) ||
                 touch.down,
-              lightPressed: edgePressP1Ref.current.light || touch.lightPressed,
-              heavyPressed: edgePressP1Ref.current.heavy || touch.heavyPressed,
-              kickPressed: edgePressP1Ref.current.kick || touch.kickPressed,
+              lightPressed:
+                !inputLocked && (edgePressP1Ref.current.light || touch.lightPressed),
+              heavyPressed:
+                !inputLocked && (edgePressP1Ref.current.heavy || touch.heavyPressed),
+              kickPressed:
+                !inputLocked && (edgePressP1Ref.current.kick || touch.kickPressed),
               grapplePressed:
-                edgePressP1Ref.current.grapple || touch.grapplePressed,
-              skill1Pressed: edgePressP1Ref.current.skill1 || touch.skill1Pressed,
-              skill2Pressed: edgePressP1Ref.current.skill2 || touch.skill2Pressed,
-              skill3Pressed: edgePressP1Ref.current.skill3 || touch.skill3Pressed,
-              surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
+                !inputLocked &&
+                (edgePressP1Ref.current.grapple || touch.grapplePressed),
+              skill1Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill1 || touch.skill1Pressed),
+              skill2Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill2 || touch.skill2Pressed),
+              skill3Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill3 || touch.skill3Pressed),
+              surgePressed:
+                !inputLocked && (edgePressP1Ref.current.surge || touch.surgePressed),
               assistPressed:
-                edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
-              dashDir:
-                edgePressP1Ref.current.dashDir !== 0
+                !inputLocked &&
+                (edgePressP1Ref.current.assist || Boolean(touch.assistPressed)),
+              dashDir: inputLocked
+                ? 0
+                : edgePressP1Ref.current.dashDir !== 0
                   ? edgePressP1Ref.current.dashDir
-                  : touch.dashDir,
+                  : touch.dashDir !== 0
+                    ? touch.dashDir
+                    : touchDashDir,
               dodgePressed:
-                edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed),
+                !inputLocked &&
+                (edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed)),
             };
             const p2Raw: InputState = {
               left: isActionHeld(
@@ -1707,17 +2057,17 @@ export function MatchArena({
                 DEFAULT_KEYBINDS.p2,
                 P2_LEGACY_FALLBACKS,
               ),
-              lightPressed: edgePressP2Ref.current.light,
-              heavyPressed: edgePressP2Ref.current.heavy,
-              kickPressed: edgePressP2Ref.current.kick,
-              grapplePressed: edgePressP2Ref.current.grapple,
-              skill1Pressed: edgePressP2Ref.current.skill1,
-              skill2Pressed: edgePressP2Ref.current.skill2,
-              skill3Pressed: edgePressP2Ref.current.skill3,
-              surgePressed: edgePressP2Ref.current.surge,
-              assistPressed: edgePressP2Ref.current.assist,
-              dashDir: edgePressP2Ref.current.dashDir,
-              dodgePressed: edgePressP2Ref.current.dodge,
+              lightPressed: !inputLocked && edgePressP2Ref.current.light,
+              heavyPressed: !inputLocked && edgePressP2Ref.current.heavy,
+              kickPressed: !inputLocked && edgePressP2Ref.current.kick,
+              grapplePressed: !inputLocked && edgePressP2Ref.current.grapple,
+              skill1Pressed: !inputLocked && edgePressP2Ref.current.skill1,
+              skill2Pressed: !inputLocked && edgePressP2Ref.current.skill2,
+              skill3Pressed: !inputLocked && edgePressP2Ref.current.skill3,
+              surgePressed: !inputLocked && edgePressP2Ref.current.surge,
+              assistPressed: !inputLocked && edgePressP2Ref.current.assist,
+              dashDir: inputLocked ? 0 : edgePressP2Ref.current.dashDir,
+              dodgePressed: !inputLocked && edgePressP2Ref.current.dodge,
             };
             if (firstSubstep) {
               edgePressP1Ref.current = {
@@ -1756,6 +2106,7 @@ export function MatchArena({
               touch.skill3Pressed = false;
               touch.surgePressed = false;
               touch.assistPressed = false;
+              touch.dashButtonPressed = false;
               touch.dashDir = 0;
             }
             if (firstSubstep) {
@@ -1776,11 +2127,11 @@ export function MatchArena({
                 }
                 if (pad0) {
                   const r1 = mergeGamepadIntoInput(pad0, gamepadP1Ref.current, p1Raw, now);
-                  if (r1.pausePressed) setPaused((prev) => !prev);
+                  if (r1.pausePressed) applyPausedState((prev) => !prev);
                 }
                 if (pad1) {
                   const r2 = mergeGamepadIntoInput(pad1, gamepadP2Ref.current, p2Raw, now);
-                  if (r2.pausePressed) setPaused((prev) => !prev);
+                  if (r2.pausePressed) applyPausedState((prev) => !prev);
                 }
               } catch {
                 // ignore
@@ -1802,23 +2153,33 @@ export function MatchArena({
               );
             });
           } else {
+            const p1Left =
+              isActionHeld(
+                held,
+                'left',
+                kb.single,
+                DEFAULT_KEYBINDS.single,
+                SINGLE_LEGACY_FALLBACKS,
+              ) || touch.left;
+            const p1Right =
+              isActionHeld(
+                held,
+                'right',
+                kb.single,
+                DEFAULT_KEYBINDS.single,
+                SINGLE_LEGACY_FALLBACKS,
+              ) || touch.right;
+            const touchDashDir: -1 | 0 | 1 =
+              !inputLocked && touch.dashButtonPressed
+                ? p1Left && !p1Right
+                  ? -1
+                  : p1Right && !p1Left
+                    ? 1
+                    : state.p1.facing
+                : 0;
             const rawInput: InputState = {
-              left:
-                isActionHeld(
-                  held,
-                  'left',
-                  kb.single,
-                  DEFAULT_KEYBINDS.single,
-                  SINGLE_LEGACY_FALLBACKS,
-                ) || touch.left,
-              right:
-                isActionHeld(
-                  held,
-                  'right',
-                  kb.single,
-                  DEFAULT_KEYBINDS.single,
-                  SINGLE_LEGACY_FALLBACKS,
-                ) || touch.right,
+              left: p1Left,
+              right: p1Right,
               up:
                 isActionHeld(
                   held,
@@ -1835,23 +2196,39 @@ export function MatchArena({
                   DEFAULT_KEYBINDS.single,
                   SINGLE_LEGACY_FALLBACKS,
                 ) || touch.down,
-              lightPressed: edgePressP1Ref.current.light || touch.lightPressed,
-              heavyPressed: edgePressP1Ref.current.heavy || touch.heavyPressed,
-              kickPressed: edgePressP1Ref.current.kick || touch.kickPressed,
+              lightPressed:
+                !inputLocked && (edgePressP1Ref.current.light || touch.lightPressed),
+              heavyPressed:
+                !inputLocked && (edgePressP1Ref.current.heavy || touch.heavyPressed),
+              kickPressed:
+                !inputLocked && (edgePressP1Ref.current.kick || touch.kickPressed),
               grapplePressed:
-                edgePressP1Ref.current.grapple || touch.grapplePressed,
-              skill1Pressed: edgePressP1Ref.current.skill1 || touch.skill1Pressed,
-              skill2Pressed: edgePressP1Ref.current.skill2 || touch.skill2Pressed,
-              skill3Pressed: edgePressP1Ref.current.skill3 || touch.skill3Pressed,
-              surgePressed: edgePressP1Ref.current.surge || touch.surgePressed,
+                !inputLocked &&
+                (edgePressP1Ref.current.grapple || touch.grapplePressed),
+              skill1Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill1 || touch.skill1Pressed),
+              skill2Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill2 || touch.skill2Pressed),
+              skill3Pressed:
+                !inputLocked &&
+                (edgePressP1Ref.current.skill3 || touch.skill3Pressed),
+              surgePressed:
+                !inputLocked && (edgePressP1Ref.current.surge || touch.surgePressed),
               assistPressed:
-                edgePressP1Ref.current.assist || Boolean(touch.assistPressed),
-              dashDir:
-                edgePressP1Ref.current.dashDir !== 0
+                !inputLocked &&
+                (edgePressP1Ref.current.assist || Boolean(touch.assistPressed)),
+              dashDir: inputLocked
+                ? 0
+                : edgePressP1Ref.current.dashDir !== 0
                   ? edgePressP1Ref.current.dashDir
-                  : touch.dashDir,
+                  : touch.dashDir !== 0
+                    ? touch.dashDir
+                    : touchDashDir,
               dodgePressed:
-                edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed),
+                !inputLocked &&
+                (edgePressP1Ref.current.dodge || Boolean(touch.dodgePressed)),
             };
             if (firstSubstep) {
               edgePressP1Ref.current = {
@@ -1877,6 +2254,7 @@ export function MatchArena({
               touch.skill3Pressed = false;
               touch.surgePressed = false;
               touch.assistPressed = false;
+              touch.dashButtonPressed = false;
               touch.dashDir = 0;
             }
             if (firstSubstep) {
@@ -1886,7 +2264,7 @@ export function MatchArena({
                   const gp = pads[pi];
                   if (gp && gp.connected) {
                     const r1 = mergeGamepadIntoInput(gp, gamepadP1Ref.current, rawInput, now);
-                    if (r1.pausePressed) setPaused((prev) => !prev);
+                    if (r1.pausePressed) applyPausedState((prev) => !prev);
                     break;
                   }
                 }
@@ -1898,8 +2276,41 @@ export function MatchArena({
               }
             }
             const useInput = firstSubstep ? rawInput : stripEdges(rawInput);
+            let p1SimInput = useInput;
+            let p2SimOverride: InputState | undefined;
+            if (mode === 'training') {
+              const rec = dummyRecStateRef.current;
+              if (rec.mode === 'recording') {
+                if (rec.tick < DUMMY_RECORD_MAX_TICKS) {
+                  copyInputStateInto(dummyRecBufferRef.current[rec.tick], useInput);
+                  rec.tick += 1;
+                }
+                p1SimInput = spectatorEmptyInput;
+                p2SimOverride = useInput;
+                if (rec.tick >= DUMMY_RECORD_MAX_TICKS) {
+                  rec.mode = 'looping';
+                  rec.length = DUMMY_RECORD_MAX_TICKS;
+                  rec.tick = 0;
+                  rec.pauseTicks = DUMMY_LOOP_PAUSE_TICKS;
+                  clearPendingInputs();
+                  setDummyRecUiMode('looping');
+                }
+              } else if (rec.mode === 'looping' && rec.length > 0) {
+                if (rec.pauseTicks > 0) {
+                  rec.pauseTicks -= 1;
+                  p2SimOverride = spectatorEmptyInput;
+                } else {
+                  p2SimOverride = dummyRecBufferRef.current[rec.tick] ?? spectatorEmptyInput;
+                  rec.tick += 1;
+                  if (rec.tick >= rec.length) {
+                    rec.tick = 0;
+                    rec.pauseTicks = DUMMY_LOOP_PAUSE_TICKS;
+                  }
+                }
+              }
+            }
             withSeededRandom(rng, () => {
-              stepGame(state, useInput, FIXED_SIM_DT, undefined, stepOpts);
+              stepGame(state, p1SimInput, FIXED_SIM_DT, p2SimOverride, stepOpts);
             });
           }
 
@@ -1964,25 +2375,96 @@ export function MatchArena({
         }
       }
 
-      syncCanvasDpr(
-        canvas,
-        ctx,
-        ARENA_WIDTH,
-        ARENA_HEIGHT,
-        getEffectiveCanvasDprCap(),
-      );
-      const isSimPaused =
-        pausedRef.current ||
-        (Boolean(activeReplayData) && !replayPlayingRef.current);
-      const renderAlpha = isSimPaused
-        ? 1
-        : Math.max(0, Math.min(1, simAccumRef.current / FIXED_SIM_DT));
-      renderGameFrame(ctx, state, cachedTextScale, renderAlpha);
-      if (
-        (mode === 'training' || isReplayMode) &&
-        showInputHistoryRef.current
-      ) {
-        drawInputHistoryTape(ctx, inputHistoryBufRef.current, ARENA_HEIGHT);
+      const frameCap60 = getFrameRateCapMode() === '60fps';
+      const shouldRenderCanvas =
+        !frameCap60 ||
+        lastRenderTimeMs === 0 ||
+        now - lastRenderTimeMs >= 1000 / 60 - 0.5;
+
+      if (shouldRenderCanvas) {
+        lastRenderTimeMs = now;
+        syncCanvasDpr(
+          canvas,
+          ctx,
+          ARENA_WIDTH,
+          ARENA_HEIGHT,
+          getEffectiveCanvasDprCap(),
+        );
+        const isSimPaused =
+          pausedRef.current ||
+          (Boolean(activeReplayData) && !replayPlayingRef.current);
+        const renderAlpha = isSimPaused
+          ? 1
+          : Math.max(0, Math.min(1, simAccumRef.current / FIXED_SIM_DT));
+        renderGameFrame(ctx, state, cachedTextScale, renderAlpha);
+        if (
+          (mode === 'training' || isReplayMode) &&
+          showInputHistoryRef.current
+        ) {
+          drawInputHistoryTape(ctx, inputHistoryBufRef.current, ARENA_HEIGHT);
+        }
+
+        if (mode === 'training' && state.training.showHitAdvantage && !isReplayMode) {
+          const latestAdv = state.lastFrameAdvantage;
+          if (
+            latestAdv &&
+            latestAdv.seq !== frameAdvantageRef.current?.seq
+          ) {
+            frameAdvantageRef.current = {
+              seq: latestAdv.seq,
+              frames: latestAdv.frames,
+              x: latestAdv.x,
+              y: latestAdv.y,
+              isBlock: latestAdv.isBlock,
+              age: 0,
+            };
+          } else if (frameAdvantageRef.current && !isSimPaused) {
+            frameAdvantageRef.current.age += dt;
+            if (frameAdvantageRef.current.age >= 2.2) {
+              frameAdvantageRef.current = null;
+            }
+          }
+          if (frameAdvantageRef.current) {
+            drawFrameAdvantageBadge(
+              ctx,
+              frameAdvantageRef.current,
+              ARENA_WIDTH,
+              ARENA_HEIGHT,
+            );
+          }
+        } else if (frameAdvantageRef.current !== null) {
+          frameAdvantageRef.current = null;
+        }
+
+        if (mode === 'training' && !isReplayMode && dummyRecStateRef.current.mode !== 'idle') {
+          const rec = dummyRecStateRef.current;
+          const isRec = rec.mode === 'recording';
+          const remSec = ((DUMMY_RECORD_MAX_TICKS - rec.tick) / 60).toFixed(1);
+          const label = isRec ? `REC DUMMY ${remSec}s` : 'LOOP DUMMY';
+          ctx.save();
+          ctx.font = '700 13px "Chakra Petch", system-ui, sans-serif';
+          const textW = ctx.measureText(label).width;
+          const boxW = Math.ceil(textW + 34);
+          const boxH = 26;
+          const boxX = Math.round(ARENA_WIDTH * 0.5 - boxW * 0.5);
+          const boxY = 128;
+          ctx.fillStyle = 'rgba(10, 6, 8, 0.86)';
+          ctx.strokeStyle = isRec ? 'rgba(244, 63, 94, 0.85)' : 'rgba(45, 212, 191, 0.8)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isRec ? '#f43f5e' : '#2dd4bf';
+          ctx.beginPath();
+          ctx.arc(boxX + 14, boxY + boxH * 0.5, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = isRec ? '#ffe4e6' : '#ccfbf1';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, boxX + 24, boxY + boxH * 0.5 + 0.5);
+          ctx.restore();
+        }
       }
 
       // Direct native-refresh GPU-composited DOM bar & combo fade updates (zero React re-renders)
@@ -2129,8 +2611,12 @@ export function MatchArena({
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', updateCachedTextScale);
-      window.removeEventListener('orientationchange', updateCachedTextScale);
+      if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
+      if (resizeTimerId !== null) window.clearTimeout(resizeTimerId);
+      canvasResizeObserver?.disconnect();
+      window.removeEventListener('resize', syncArenaCanvasViewport);
+      window.removeEventListener('orientationchange', handleOrientationCanvasSync);
+      window.visualViewport?.removeEventListener('resize', syncArenaCanvasViewport);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (!replayDataRef.current && gameRef.current) {
         const remaining = drainPendingStats(gameRef.current);
@@ -2175,17 +2661,20 @@ export function MatchArena({
     matchBgmTrack = 'battle';
   }
 
+  const isPauseMenuOpen =
+    paused && !(movelistOpen || keybindsOpen || touchCustomizerOpen);
   const matchBgmDucked =
-    !(paused && (movelistOpen || keybindsOpen || touchCustomizerOpen)) &&
-    (paused ||
-      (isReplayMode &&
-        !replayPlaying &&
-        !replayFinished &&
-        hud.phase !== 'MATCH_END'));
+    !isPauseMenuOpen &&
+    isReplayMode &&
+    !replayPlaying &&
+    !replayFinished &&
+    hud.phase !== 'MATCH_END';
 
   useBgmSync({
     track: matchBgmTrack,
     ducked: matchBgmDucked,
+    pauseDucked: isPauseMenuOpen,
+    paused: false,
     lowHpTension:
       (matchBgmTrack === 'battle' || matchBgmTrack === 'boss') && lowHpTension,
     bossIntensified: hud.bossPhase2Awakened,
@@ -2261,28 +2750,32 @@ export function MatchArena({
     !isReplayMode &&
     mode !== 'ai_vs_ai' &&
     isMobileTablet &&
-    touchUiMode !== 'off' &&
-    (hasTouchDevice || isMobileTablet);
+    touchUiMode !== 'off';
 
   const handleArenaPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isReplayMode || pausedRef.current) return;
-    if (
-      gameRef.current!.phase !== 'ROUND_INTRO' ||
-      !gameRef.current!.introActive
-    ) {
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+    const state = gameRef.current!;
+    if (state.phase === 'ROUND_INTRO' && state.introActive) {
+      sound.unlock();
+      const skipped = rngRef.current
+        ? withSeededRandom(rngRef.current, () => skipRound1Intro(state))
+        : skipRound1Intro(state);
+      if (skipped) {
+        recorderRef.current?.markIntroSkipped();
+        skipInputLockUntilRef.current = performance.now() + 260;
+        clearPendingInputs();
+        setHud(extractHUDSnapshot(state));
+      }
       return;
     }
-    if ((e.target as HTMLElement | null)?.closest('button')) return;
-    sound.unlock();
-    const skipped = rngRef.current
-      ? withSeededRandom(rngRef.current, () =>
-          skipRound1Intro(gameRef.current!),
-        )
-      : skipRound1Intro(gameRef.current!);
-    if (skipped) {
-      recorderRef.current?.markIntroSkipped();
-      clearPendingInputs();
-      setHud(extractHUDSnapshot(gameRef.current!));
+    if (mode !== 'training' && state.phase === 'ROUND_END') {
+      sound.unlock();
+      if (skipVictoryPose(state)) {
+        skipInputLockUntilRef.current = performance.now() + 260;
+        clearPendingInputs();
+        setHud(extractHUDSnapshot(state));
+      }
     }
   };
 
@@ -2296,7 +2789,10 @@ export function MatchArena({
       }`}
     >
       {/* Scaled 16:9 Arena Canvas (Fixed 1280x720 Logical Coordinates) */}
-      <div className="relative w-full max-w-[177.78dvh] max-h-[56.25vw] aspect-video shadow-2xl overflow-hidden">
+      <div
+        ref={arenaCanvasWrapRef}
+        className="relative w-full max-w-[177.78dvh] max-h-[56.25dvw] aspect-video shadow-2xl overflow-hidden"
+      >
         <canvas
           ref={canvasRef}
           width={ARENA_WIDTH}
@@ -2407,12 +2903,54 @@ export function MatchArena({
               )}
             </div>
             {hud.isRound1Intro && !isReplayMode && (
-              <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
-                {showTouchControls
-                  ? 'Tap Any Button to Skip'
-                  : 'Press Attack, Space, or Tap to Skip'}
-              </div>
+              <>
+                <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
+                  {showTouchControls
+                    ? 'Tap Any Button or Arena to Skip'
+                    : 'Press Attack, Space, or Tap to Skip'}
+                </div>
+                {matchupTipsEnabled &&
+                  mode !== 'training' &&
+                  (() => {
+                    const tip = getMatchupTip(
+                      hud.p2.style as PlayableElementStyle | 'void',
+                      hud.raid?.bossId,
+                    );
+                    return (
+                      <div className="mt-2.5 max-w-[92%] sm:max-w-xl px-3.5 py-2 rounded-lg bg-[#120b10]/90 border border-amber-300/35 text-center shadow-lg">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300">
+                          {tip.title} · Debuff: <span className="text-rose-200">{tip.debuff}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-medium text-amber-50/90 leading-snug">
+                          Counter: {tip.counter}
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </>
             )}
+            {!isReplayMode &&
+              mode !== 'training' &&
+              hud.phase === 'ROUND_END' &&
+              (mode === 'survival'
+                ? hud.p2.roundsWon >= hud.roundsToWin
+                : hud.crew?.active
+                  ? !hud.crew.p1Team.some(
+                      (m, idx) =>
+                        !m.defeated &&
+                        !(idx === hud.crew!.p1Index && hud.p1.hp <= 0),
+                    ) ||
+                    !hud.crew.p2Team.some(
+                      (m, idx) =>
+                        !m.defeated &&
+                        !(idx === hud.crew!.p2Index && hud.p2.hp <= 0),
+                    )
+                  : hud.p1.roundsWon >= hud.roundsToWin ||
+                    hud.p2.roundsWon >= hud.roundsToWin) && (
+                <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
+                  Tap Anywhere or Press Attack to Skip Victory Pose
+                </div>
+              )}
           </div>
         )}
       </div>
@@ -2434,11 +2972,11 @@ export function MatchArena({
               | undefined
           )?.[hud.p1.style]?.nameplateStyle
         }
-        onPause={() => setPaused((prev) => !prev)}
+        onPause={() => applyPausedState((prev) => !prev)}
       />
 
-      {/* Dismissible Mobile Portrait Landscape Recommendation Banner */}
-      {isNarrowPortrait && !landscapeHintDismissed && (
+      {/* Dismissible Mobile Portrait Landscape Recommendation Banner (auto-hidden in Landscape) */}
+      {isNarrowPortrait && isMobileTablet && !landscapeHintDismissed && (
         <div className="absolute top-[152px] inset-x-3 z-[25] flex justify-center pointer-events-none">
           <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#181014]/92 border border-amber-300/35 text-amber-100 text-[11px] font-medium shadow-lg">
             <RotateCw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -2457,7 +2995,7 @@ export function MatchArena({
       )}
 
       {/* Top-Right Corner Audio, Pause & Training Exit Controls */}
-      <div className="absolute top-2 right-2.5 sm:top-3.5 sm:right-4 z-20 flex items-center gap-1.5">
+      <div className="hud-corner-safe absolute top-2 right-2.5 sm:top-3.5 sm:right-4 z-20 flex items-center gap-1.5">
 
         <button
           type="button" onClick={(e) => {
@@ -2535,6 +3073,18 @@ export function MatchArena({
         >
           <Gamepad2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
           <span>{gamepadToast}</span>
+        </div>
+      )}
+
+      {/* Brief Touch Layout Saved Toast (when returning cleanly to Pause Menu) */}
+      {layoutSavedToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-[60] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-emerald-400/55 bg-[#091812]/96 text-emerald-200 text-xs font-bold uppercase tracking-wider shadow-[0_10px_28px_rgba(0,0,0,0.7)] whitespace-nowrap"
+        >
+          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>Touch Layout Saved</span>
         </div>
       )}
 
@@ -2749,6 +3299,35 @@ export function MatchArena({
                     );
                   })}
                 </div>
+                <button
+                  type="button"
+                  onClick={handleToggleDummyRecord}
+                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border text-[10.5px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    dummyRecUiMode === 'recording'
+                      ? 'bg-rose-500/28 border-rose-400/75 text-rose-100 hover:bg-rose-500/38'
+                      : dummyRecUiMode === 'looping'
+                        ? 'bg-teal-500/28 border-teal-300/75 text-teal-100 hover:bg-teal-500/38'
+                        : 'bg-black/50 border-rose-300/35 text-rose-100 hover:border-rose-300/65 hover:bg-rose-500/15'
+                  }`}
+                  title="Steer the Dummy directly for up to 3.0s, then automatically loop its recorded inputs"
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      dummyRecUiMode === 'recording'
+                        ? 'bg-rose-400'
+                        : dummyRecUiMode === 'looping'
+                          ? 'bg-teal-300'
+                          : 'bg-rose-500'
+                    }`}
+                  />
+                  <span>
+                    {dummyRecUiMode === 'recording'
+                      ? 'Stop & Loop Recording'
+                      : dummyRecUiMode === 'looping'
+                        ? 'Stop Loop'
+                        : 'Record Dummy (3s)'}
+                  </span>
+                </button>
               </div>
 
               {/* Stage Lighting & Weather */}
@@ -2901,7 +3480,7 @@ export function MatchArena({
                   onClick={toggleShowHitboxes}
                   className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
                 >
-                  <span>Live Hitboxes</span>
+                  <span>Hitbox &amp; I-Frame Viewer</span>
                   <span
                     className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
                       hud.training.showHitboxes
@@ -2915,10 +3494,27 @@ export function MatchArena({
 
                 <button
                   type="button"
+                  onClick={toggleShowWakeupReversalArc}
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
+                >
+                  <span>Wake-Up Reversal Arc</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
+                      hud.training.showWakeupReversalArc
+                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
+                        : 'bg-white/5 border-amber-100/20 text-amber-100/50'
+                    }`}
+                  >
+                    {hud.training.showWakeupReversalArc ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={toggleHitAdvantage}
                   className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
                 >
-                  <span>Hit Advantage (+ON HIT / BLOCK)</span>
+                  <span>Frame Data</span>
                   <span
                     className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
                       hud.training.showHitAdvantage
@@ -2944,7 +3540,7 @@ export function MatchArena({
                   }}
                   className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-100/12 flex items-center justify-between gap-2 text-left text-amber-100/90 hover:border-amber-200/30 cursor-pointer"
                 >
-                  <span>Input History Tape</span>
+                  <span>Input History</span>
                   <span
                     className={`px-2 py-0.5 rounded-sm font-mono-tabular text-[10px] font-bold border ${
                       showInputHistory
@@ -3034,12 +3630,12 @@ export function MatchArena({
               </p>
             </div>
 
-            {/* Master SFX & Music Volume Sliders */}
+            {/* Granular Audio Mixer (Music, Combat SFX, UI & Ready Chimes) */}
             <div className="mt-4 bg-black/45 border border-amber-100/12 rounded-lg px-3.5 py-2.5 flex flex-col gap-3">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/80">
-                    Master SFX Volume
+                    Combat SFX Volume
                   </span>
                   <span className="font-mono-tabular text-xs font-bold text-amber-200">
                     {muted ? 0 : Math.round(sfxVolume * 100)}%
@@ -3066,7 +3662,7 @@ export function MatchArena({
                       sound.unlock();
                       onChangeSfxVolume(Number(e.target.value) / 100);
                     }}
-                    aria-label="Master SFX Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                    aria-label="Combat SFX Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-amber-400"
                   />
                 </div>
               </div>
@@ -3074,7 +3670,7 @@ export function MatchArena({
               <div className="pt-2.5 border-t border-amber-100/10">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200/80">
-                    Music Volume
+                    Music (BGM) Volume
                   </span>
                   <span className="font-mono-tabular text-xs font-bold text-cyan-200">
                     {muted ? 0 : Math.round(musicVolume * 100)}%
@@ -3089,10 +3685,62 @@ export function MatchArena({
                     sound.unlock();
                     onChangeMusicVolume(Number(e.target.value) / 100);
                   }}
-                  aria-label="Music Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                  aria-label="Music (BGM) Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                />
+              </div>
+
+              <div className="pt-2.5 border-t border-amber-100/10">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-200/85">
+                    <Bell className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>UI &amp; Ready Chimes</span>
+                  </span>
+                  <span className="font-mono-tabular text-xs font-bold text-emerald-200">
+                    {muted ? 0 : Math.round(resolvedUiVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range" min={0}
+                  max={100}
+                  step={1}
+                  value={muted ? 0 : Math.round(resolvedUiVolume * 100)}
+                  onChange={(e) => {
+                    handleUiVolumeChange(Number(e.target.value) / 100);
+                  }}
+                  onPointerUp={() => {
+                    sound.unlock();
+                    sound.playDodgeReady();
+                  }}
+                  onKeyUp={() => {
+                    sound.unlock();
+                    sound.playDodgeReady();
+                  }}
+                  aria-label="UI and Ready Chimes Volume" className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-emerald-400"
                 />
               </div>
             </div>
+
+            {matchupTipsEnabled &&
+              mode !== 'training' &&
+              (() => {
+                const tip = getMatchupTip(
+                  hud.p2.style as PlayableElementStyle | 'void',
+                  hud.raid?.bossId,
+                );
+                return (
+                  <div className="mt-3 bg-[#100a10] border border-amber-300/28 rounded-lg px-3.5 py-2.5 text-left">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Matchup Tip · {tip.title}
+                    </div>
+                    <div className="mt-1 text-[11px] text-rose-200/90 font-semibold">
+                      Debuff: <span className="text-amber-50/90 font-normal">{tip.debuff}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-emerald-200/90 font-semibold">
+                      Counter: <span className="text-amber-100/85 font-normal">{tip.counter}</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
             {/* Compact Controls Card */}
             <div className="mt-3 bg-black/45 border border-amber-100/12 rounded-lg px-3.5 py-2.5 text-left">
@@ -4279,8 +4927,8 @@ export function MatchArena({
           </div>
         )}
 
-      {/* Quiet Bottom-Right Keyboard Hint (Hidden when Touch UI, AI vs. AI Spectator, or Replay is active) */}
-      {!isReplayMode && !showTouchControls && mode !== 'ai_vs_ai' && (
+      {/* Quiet Bottom-Right Keyboard Hint (Desktop only — hidden on Mobile & Tablet Portrait/Landscape) */}
+      {!isReplayMode && !showTouchControls && !isMobileTablet && mode !== 'ai_vs_ai' && (
         <div className="pointer-events-none hidden md:block absolute bottom-3 right-4 z-20 text-[11px] text-amber-100/45">
           {mode === 'local_pvp'
             ? `P1: ${formatKeyCode(keybinds.p1.left)}/${formatKeyCode(keybinds.p1.right)}/${formatKeyCode(keybinds.p1.up)}/${formatKeyCode(keybinds.p1.down)} · ${formatKeyCode(keybinds.p1.light)}/${formatKeyCode(keybinds.p1.heavy)}/${formatKeyCode(keybinds.p1.kick)}/${formatKeyCode(keybinds.p1.grapple)} · ${formatKeyCode(keybinds.p1.dodge)} Dodge · Skills ${formatKeyCode(keybinds.p1.skill1)}/${formatKeyCode(keybinds.p1.skill2)}/${formatKeyCode(keybinds.p1.skill3)} · ${formatKeyCode(keybinds.p1.surge)} | P2: ${formatKeyCode(keybinds.p2.left)}/${formatKeyCode(keybinds.p2.right)}/${formatKeyCode(keybinds.p2.up)}/${formatKeyCode(keybinds.p2.down)} · ${formatKeyCode(keybinds.p2.light)}/${formatKeyCode(keybinds.p2.heavy)}/${formatKeyCode(keybinds.p2.kick)}/${formatKeyCode(keybinds.p2.grapple)} · ${formatKeyCode(keybinds.p2.dodge)} Dodge · Skills ${formatKeyCode(keybinds.p2.skill1)}/${formatKeyCode(keybinds.p2.skill2)}/${formatKeyCode(keybinds.p2.skill3)} · ${formatKeyCode(keybinds.p2.surge)}`
@@ -4308,6 +4956,8 @@ export function MatchArena({
           onChangeSfxVolume={onChangeSfxVolume}
           musicVolume={musicVolume}
           onChangeMusicVolume={onChangeMusicVolume}
+          uiVolume={resolvedUiVolume}
+          onChangeUiVolume={handleUiVolumeChange}
           muted={muted}
           onToggleMute={onToggleMute}
           touchUiMode={touchUiMode}
@@ -4344,6 +4994,14 @@ export function MatchArena({
           onSave={(next) => {
             onChangeTouchLayout(next);
             setTouchCustomizerOpen(false);
+            setLayoutSavedToast(true);
+            if (layoutSavedTimerRef.current !== null) {
+              window.clearTimeout(layoutSavedTimerRef.current);
+            }
+            layoutSavedTimerRef.current = window.setTimeout(() => {
+              setLayoutSavedToast(false);
+              layoutSavedTimerRef.current = null;
+            }, 2200);
           }}
           onCancel={() => setTouchCustomizerOpen(false)}
         />

@@ -320,7 +320,7 @@ export interface InputState {
 
 export interface BufferedInput {
   command: BufferedCommand;
-  expiresAt: number;
+  ticksLeft: number;
   left?: boolean;
   right?: boolean;
   up?: boolean;
@@ -388,6 +388,10 @@ export interface Fighter {
   stunTimer: number;
   blockFlashTimer: number;
   hitFlashTimer: number;
+  guardPoise: number;
+  maxGuardPoise: number;
+  poiseCrackWarned: boolean;
+  wakeupReversalFlashTimer: number;
 
   // Weapon Enchantment timers
   ironWillCooldown: number;
@@ -675,6 +679,7 @@ export interface TrainingOptions {
   damageScalingEnabled: boolean;
   showHitAdvantage?: boolean;
   autoRefill?: boolean;
+  showWakeupReversalArc?: boolean;
 }
 
 export type ComboHudMode = 'full' | 'compact' | 'off';
@@ -759,6 +764,14 @@ export interface FighterCombatStats {
   criticalHits: number;
   weaponDisarms: number;
   highestCombo: number;
+}
+
+export interface FrameAdvantageReadout {
+  seq: number;
+  frames: number;
+  x: number;
+  y: number;
+  isBlock: boolean;
 }
 
 export interface AIState {
@@ -1038,6 +1051,8 @@ export interface GameState {
   bountyTracker: BountyMatchTracker;
   lastP1HitEvent: TrialHitEvent | null;
   p1HitEventSeq: number;
+  lastFrameAdvantage: FrameAdvantageReadout | null;
+  frameAdvantageSeq: number;
   p1CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
   p2CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
 

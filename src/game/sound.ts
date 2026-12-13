@@ -10,6 +10,7 @@ import {ElementStyle} from './types';
 
 const VOLUME_STORAGE_KEY = 'shadow_elements_sfx_volume_v1';
 const MUSIC_VOLUME_STORAGE_KEY = 'shadow_elements_music_volume_v1';
+const UI_VOLUME_STORAGE_KEY = 'shadow_elements_ui_volume_v1';
 const MUTED_STORAGE_KEY = 'shadow_elements_sfx_muted_v1';
 
 interface TrackBus {
@@ -29,6 +30,7 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterMuteGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private bgmDuckGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -37,17 +39,27 @@ class SoundEngine {
   private lastNonZeroVolume = 0.85;
   private musicVolume = 0.55;
   private lastNonZeroMusicVolume = 0.55;
+  private uiVolume = 0.85;
+  private lastNonZeroUiVolume = 0.85;
   public muted = false;
 
   // Procedural multi-track BGM state
   private trackBuses = new Map<BgmTrackId, TrackBus>();
   private bgmTargetTrack: BgmTrackId | null = null;
   private bgmDucked = false;
+  private bgmPauseDucked = false;
+  private bgmPaused = false;
   private bgmTargetTempoMult = 1.0;
   private musicDuckUntil = 0;
   private tabHidden = false;
   private externalSchedulerActive = false;
   private musicTimerId: number | null = null;
+  private lastReadyChimeTimes = {
+    dodge: 0,
+    sk1: 0,
+    sk2: 0,
+    sk3: 0,
+  };
   private unlockListenersAttached = false;
   private visibilityListenerAttached = false;
   private readonly handleGestureUnlock = () => {
@@ -90,8 +102,22 @@ class SoundEngine {
             }
           }
         }
+        const savedUiVol = window.localStorage.getItem(UI_VOLUME_STORAGE_KEY);
+        if (savedUiVol !== null) {
+          const parsed = Number(savedUiVol);
+          if (Number.isFinite(parsed)) {
+            const clamped = Math.max(0, Math.min(1, parsed));
+            this.uiVolume = clamped;
+            if (clamped > 0) {
+              this.lastNonZeroUiVolume = clamped;
+            }
+          }
+        }
         const savedMuted = window.localStorage.getItem(MUTED_STORAGE_KEY);
-        if (savedMuted === 'true' || (this.volume === 0 && this.musicVolume === 0)) {
+        if (
+          savedMuted === 'true' ||
+          (this.volume === 0 && this.musicVolume === 0 && this.uiVolume === 0)
+        ) {
           this.muted = true;
         }
       } catch {
@@ -217,8 +243,9 @@ class SoundEngine {
   }
 
   private getTargetDuckMultiplier(): number {
-    if (this.tabHidden || !this.bgmTargetTrack) return 0;
-    return this.bgmDucked ? 0.28 : 1.0;
+    if (this.tabHidden || this.bgmPaused || !this.bgmTargetTrack) return 0;
+    const base = this.bgmDucked ? 0.28 : 1.0;
+    return this.bgmPauseDucked ? base * 0.5 : base;
   }
 
   private syncBuses() {
@@ -232,14 +259,19 @@ class SoundEngine {
       this.sfxGain.gain.cancelScheduledValues(now);
       this.sfxGain.gain.setTargetAtTime(this.volume, now, 0.012);
     }
+    if (this.uiGain) {
+      this.uiGain.gain.cancelScheduledValues(now);
+      this.uiGain.gain.setTargetAtTime(this.uiVolume, now, 0.012);
+    }
     if (this.musicGain) {
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setTargetAtTime(this.musicVolume, now, 0.035);
     }
     if (this.bgmDuckGain) {
+      const curGain = this.bgmDuckGain.gain.value;
       this.bgmDuckGain.gain.cancelScheduledValues(now);
       const normalDuck = this.getTargetDuckMultiplier();
-      if (this.tabHidden || !this.bgmTargetTrack) {
+      if (this.tabHidden || this.bgmPaused || !this.bgmTargetTrack) {
         this.musicDuckUntil = 0;
         this.bgmDuckGain.gain.setTargetAtTime(0, now, 0.04);
       } else if (now < this.musicDuckUntil) {
@@ -254,7 +286,9 @@ class SoundEngine {
           this.musicDuckUntil,
         );
       } else {
-        this.bgmDuckGain.gain.setTargetAtTime(normalDuck, now, 0.055);
+        // Smooth 0.2s ramp when entering/exiting Pause Auto-Duck (50%) or standard state
+        this.bgmDuckGain.gain.setValueAtTime(curGain, now);
+        this.bgmDuckGain.gain.linearRampToValueAtTime(normalDuck, now + 0.2);
       }
     }
   }
@@ -267,6 +301,7 @@ class SoundEngine {
         MUSIC_VOLUME_STORAGE_KEY,
         String(this.musicVolume),
       );
+      window.localStorage.setItem(UI_VOLUME_STORAGE_KEY, String(this.uiVolume));
       window.localStorage.setItem(MUTED_STORAGE_KEY, String(this.muted));
     } catch {
       // Ignore storage write errors
@@ -281,6 +316,10 @@ class SoundEngine {
     return this.musicVolume;
   }
 
+  public getUiVolume(): number {
+    return this.uiVolume;
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }
@@ -291,7 +330,7 @@ class SoundEngine {
     if (clamped > 0) {
       this.lastNonZeroVolume = clamped;
       this.muted = false;
-    } else if (this.musicVolume <= 0) {
+    } else if (this.musicVolume <= 0 && this.uiVolume <= 0) {
       this.muted = true;
     }
     this.syncBuses();
@@ -304,7 +343,20 @@ class SoundEngine {
     if (clamped > 0) {
       this.lastNonZeroMusicVolume = clamped;
       this.muted = false;
-    } else if (this.volume <= 0) {
+    } else if (this.volume <= 0 && this.uiVolume <= 0) {
+      this.muted = true;
+    }
+    this.syncBuses();
+    this.persistAudioPrefs();
+  }
+
+  public setUiVolume(nextVol: number) {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    this.uiVolume = clamped;
+    if (clamped > 0) {
+      this.lastNonZeroUiVolume = clamped;
+      this.muted = false;
+    } else if (this.volume <= 0 && this.musicVolume <= 0) {
       this.muted = true;
     }
     this.syncBuses();
@@ -313,10 +365,17 @@ class SoundEngine {
 
   public setMuted(nextMuted: boolean) {
     this.muted = nextMuted;
-    if (!nextMuted && this.volume <= 0 && this.musicVolume <= 0) {
+    if (
+      !nextMuted &&
+      this.volume <= 0 &&
+      this.musicVolume <= 0 &&
+      this.uiVolume <= 0
+    ) {
       this.volume = this.lastNonZeroVolume > 0 ? this.lastNonZeroVolume : 0.8;
       this.musicVolume =
         this.lastNonZeroMusicVolume > 0 ? this.lastNonZeroMusicVolume : 0.55;
+      this.uiVolume =
+        this.lastNonZeroUiVolume > 0 ? this.lastNonZeroUiVolume : 0.85;
     }
     this.syncBuses();
     this.persistAudioPrefs();
@@ -341,6 +400,10 @@ class SoundEngine {
           this.sfxGain = this.ctx.createGain();
           this.sfxGain.gain.setValueAtTime(this.volume, now);
           this.sfxGain.connect(this.masterMuteGain);
+
+          this.uiGain = this.ctx.createGain();
+          this.uiGain.gain.setValueAtTime(this.uiVolume, now);
+          this.uiGain.connect(this.masterMuteGain);
 
           this.musicGain = this.ctx.createGain();
           this.musicGain.gain.setValueAtTime(this.musicVolume, now);
@@ -400,8 +463,20 @@ class SoundEngine {
     return this.sfxGain ?? this.masterMuteGain ?? ctx.destination;
   }
 
+  private getUiOutputNode(ctx: AudioContext): AudioNode {
+    return this.uiGain ?? this.sfxGain ?? this.masterMuteGain ?? ctx.destination;
+  }
+
   private ensureCtx(): AudioContext | null {
     if (this.muted || this.volume <= 0 || typeof window === 'undefined') {
+      return null;
+    }
+    this.unlock();
+    return this.ctx;
+  }
+
+  private ensureUiCtx(): AudioContext | null {
+    if (this.muted || this.uiVolume <= 0 || typeof window === 'undefined') {
       return null;
     }
     this.unlock();
@@ -1330,6 +1405,47 @@ class SoundEngine {
     });
   }
 
+  public playGuardPoiseCrack() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // Strained wood/steel creak + sharp fracture snap when Auto-Guard poise drops below 25%
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.exponentialRampToValueAtTime(148, now + 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    this.bindAutoDisconnect(osc, gain);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.18);
+
+    const crackNoise = ctx.createBufferSource();
+    crackNoise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1850, now + 0.02);
+    bp.frequency.exponentialRampToValueAtTime(720, now + 0.13);
+    bp.Q.value = 3.2;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now + 0.02);
+    nGain.gain.linearRampToValueAtTime(0.22, now + 0.032);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    this.bindAutoDisconnect(crackNoise, bp, nGain);
+    crackNoise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    crackNoise.start(now + 0.02);
+    crackNoise.stop(now + 0.15);
+  }
+
   public playClash() {
     const ctx = this.ensureCtx();
     if (!ctx) return;
@@ -1410,6 +1526,139 @@ class SoundEngine {
     gain.connect(out);
     noise.start(now);
     noise.stop(now + 0.2);
+  }
+
+  public playDodgeReady() {
+    const ctx = this.ensureUiCtx();
+    if (!ctx) return;
+
+    const nowMs =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastReadyChimeTimes.dodge < 110) return;
+    this.lastReadyChimeTimes.dodge = nowMs;
+
+    const now = ctx.currentTime;
+    const out = this.getUiOutputNode(ctx);
+
+    // Nimble wind-step whoosh-chime (~880Hz -> 1320Hz quick sine/triangle harmonic)
+    const sineOsc = ctx.createOscillator();
+    const sineGain = ctx.createGain();
+    sineOsc.type = 'sine';
+    sineOsc.frequency.setValueAtTime(880, now);
+    sineOsc.frequency.exponentialRampToValueAtTime(1320, now + 0.085);
+    sineGain.gain.setValueAtTime(0.001, now);
+    sineGain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+    sineGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    this.bindAutoDisconnect(sineOsc, sineGain);
+    sineOsc.connect(sineGain);
+    sineGain.connect(out);
+    sineOsc.start(now);
+    sineOsc.stop(now + 0.16);
+
+    const triOsc = ctx.createOscillator();
+    const triGain = ctx.createGain();
+    triOsc.type = 'triangle';
+    triOsc.frequency.setValueAtTime(1320, now + 0.02);
+    triOsc.frequency.exponentialRampToValueAtTime(1760, now + 0.11);
+    triGain.gain.setValueAtTime(0.001, now + 0.02);
+    triGain.gain.linearRampToValueAtTime(0.038, now + 0.032);
+    triGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    this.bindAutoDisconnect(triOsc, triGain);
+    triOsc.connect(triGain);
+    triGain.connect(out);
+    triOsc.start(now + 0.02);
+    triOsc.stop(now + 0.15);
+
+    // Soft air step breath
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(2800, now + 0.09);
+    bp.Q.value = 3.2;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.042, now + 0.015);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    this.bindAutoDisconnect(noise, bp, nGain);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.11);
+  }
+
+  public playSkillReady(slot: 1 | 2 | 3, style: ElementStyle) {
+    const ctx = this.ensureUiCtx();
+    if (!ctx) return;
+
+    const nowMs =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const key = slot === 1 ? 'sk1' : slot === 2 ? 'sk2' : 'sk3';
+    if (nowMs - this.lastReadyChimeTimes[key] < 110) return;
+    this.lastReadyChimeTimes[key] = nowMs;
+
+    const now = ctx.currentTime;
+    const out = this.getUiOutputNode(ctx);
+
+    const stylePitchMult =
+      style === 'earth'
+        ? 0.88
+        : style === 'magma'
+          ? 0.91
+          : style === 'void'
+            ? 0.93
+            : style === 'water'
+              ? 0.98
+              : style === 'wood'
+                ? 1.0
+                : style === 'fire'
+                  ? 1.02
+                  : style === 'wind'
+                    ? 1.06
+                    : style === 'venom'
+                      ? 1.08
+                      : style === 'lightning'
+                        ? 1.11
+                        : style === 'ice'
+                          ? 1.14
+                          : style === 'light'
+                            ? 1.16
+                            : 1.18; // metal
+
+    // Ascending martial-blade shing: SK1 low-mid, SK2 mid, SK3 bright high
+    const baseFreq =
+      (slot === 1 ? 620 : slot === 2 ? 840 : 1120) * stylePitchMult;
+    const topFreq = baseFreq * 1.5;
+
+    const blade = ctx.createOscillator();
+    const bladeGain = ctx.createGain();
+    blade.type = 'triangle';
+    blade.frequency.setValueAtTime(baseFreq, now);
+    blade.frequency.exponentialRampToValueAtTime(topFreq, now + 0.07);
+    bladeGain.gain.setValueAtTime(0.001, now);
+    bladeGain.gain.linearRampToValueAtTime(0.068, now + 0.006);
+    bladeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    this.bindAutoDisconnect(blade, bladeGain);
+    blade.connect(bladeGain);
+    bladeGain.connect(out);
+    blade.start(now);
+    blade.stop(now + 0.2);
+
+    const shimmer = ctx.createOscillator();
+    const shimmerGain = ctx.createGain();
+    shimmer.type = 'sine';
+    shimmer.frequency.setValueAtTime(topFreq, now + 0.025);
+    shimmer.frequency.exponentialRampToValueAtTime(topFreq * 1.12, now + 0.16);
+    shimmerGain.gain.setValueAtTime(0.001, now + 0.025);
+    shimmerGain.gain.linearRampToValueAtTime(0.055, now + 0.036);
+    shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    this.bindAutoDisconnect(shimmer, shimmerGain);
+    shimmer.connect(shimmerGain);
+    shimmerGain.connect(out);
+    shimmer.start(now + 0.025);
+    shimmer.stop(now + 0.23);
   }
 
   public playDash() {
@@ -2385,6 +2634,8 @@ class SoundEngine {
     const prevTrack = this.bgmTargetTrack;
     const nextTrack = opts.track;
     const nextDucked = Boolean(opts.ducked);
+    const nextPauseDucked = Boolean(opts.pauseDucked);
+    const nextPaused = Boolean(opts.paused);
     const nextIntensified = Boolean(opts.bossIntensified);
     const nextTempoMult =
       opts.lowHpTension && nextIntensified
@@ -2397,6 +2648,8 @@ class SoundEngine {
 
     this.bgmTargetTrack = nextTrack;
     this.bgmDucked = nextDucked;
+    this.bgmPauseDucked = nextPauseDucked;
+    this.bgmPaused = nextPaused;
     this.bgmIntensified = nextIntensified;
     this.bgmTargetTempoMult = nextTempoMult;
 
@@ -2414,6 +2667,8 @@ class SoundEngine {
   public stopMusic() {
     this.bgmTargetTrack = null;
     this.bgmDucked = false;
+    this.bgmPauseDucked = false;
+    this.bgmPaused = false;
     this.bgmIntensified = false;
     this.bgmTargetTempoMult = 1.0;
     this.musicDuckUntil = 0;
@@ -2533,7 +2788,7 @@ class SoundEngine {
       return;
     }
     if (this.tabHidden) return;
-    if (this.muted || this.musicVolume <= 0) {
+    if (this.muted || this.musicVolume <= 0 || this.bgmPaused) {
       if (this.ctx) {
         const now = this.ctx.currentTime;
         for (const bus of this.trackBuses.values()) {

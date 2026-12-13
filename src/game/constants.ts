@@ -85,7 +85,8 @@ export const STAGE_RIGHT = 1204;
 
 export const GRAVITY = 2150;
 export const ROUND_TIME_SECONDS = 60;
-export const INPUT_BUFFER_WINDOW = 0.16; // 160ms forgiving free-flow input buffer
+export const INPUT_BUFFER_TICKS = 4; // Exact 4 fixed 60Hz physics ticks (~66.7ms)
+export const INPUT_BUFFER_WINDOW = INPUT_BUFFER_TICKS / 60;
 export const COMBO_LINK_WINDOW = 0.38; // 380ms rhythm window after hit to chain next combo step
 export const DYNAMIC_COMBO_ENERGY_BONUS_PCT = 0.1; // +10% Surge energy for 4+ hit, 3+ category combo
 export const ROUNDS_TO_WIN = 2;

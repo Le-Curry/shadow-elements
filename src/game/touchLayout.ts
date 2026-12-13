@@ -4,11 +4,30 @@ export type TouchUiPreference = 'auto' | 'on' | 'off';
 
 export const TOUCH_UI_STORAGE_KEY = 'shadow_elements_touch_ui_pref';
 export const TOUCH_LAYOUT_STORAGE_KEY = 'shadow_elements_touch_layout_v1';
+export const TOUCH_LAYOUT_SLOTS_STORAGE_KEY = 'shadow_elements_touch_layout_slots_v1';
+
+export type TouchLayoutSlotId = 'slot1' | 'slot2' | 'slot3';
+
+export const TOUCH_LAYOUT_SLOT_META: ReadonlyArray<{
+  id: TouchLayoutSlotId;
+  label: string;
+  shortLabel: string;
+}> = [
+  {id: 'slot1', label: 'Slot 1: Standard 2-Thumb', shortLabel: 'Slot 1: 2-Thumb'},
+  {id: 'slot2', label: 'Slot 2: 3-Finger Claw', shortLabel: 'Slot 2: 3-Claw'},
+  {id: 'slot3', label: 'Slot 3: Custom', shortLabel: 'Slot 3: Custom'},
+];
 
 export type TouchSpacing = 'compact' | 'standard' | 'wide';
+export type TouchJoystickMode = 'fixed' | 'floating';
+
+export const TOUCH_JOYSTICK_DEADZONE_MIN = 0.1;
+export const TOUCH_JOYSTICK_DEADZONE_MAX = 0.35;
+export const TOUCH_JOYSTICK_DEADZONE_DEFAULT = 0.18;
 
 export type CustomizableTouchControlId =
   | 'joystick'
+  | 'dash'
   | 'skill1'
   | 'skill2'
   | 'skill3'
@@ -35,6 +54,7 @@ export type TouchButtonIconId =
 
 export const CUSTOMIZABLE_TOUCH_CONTROL_IDS: readonly CustomizableTouchControlId[] = [
   'joystick',
+  'dash',
   'skill1',
   'skill2',
   'skill3',
@@ -68,6 +88,7 @@ export const DEFAULT_TOUCH_CONTROL_ICONS: Record<
   TouchActionButtonId,
   TouchButtonIconId
 > = {
+  dash: 'dash',
   light: 'fist',
   heavy: 'katana',
   kick: 'kick',
@@ -96,6 +117,14 @@ export const TOUCH_CONTROL_META: Record<CustomizableTouchControlId, TouchControl
     sizeTier: 'dpad',
     ringColor: '#f59e0b',
     inheritRingColor: false,
+  },
+  dash: {
+    id: 'dash',
+    label: '1-Tap Dash',
+    shortLabel: 'DASH',
+    sizeTier: 'util',
+    ringColor: '#38bdf8',
+    inheritRingColor: true,
   },
   skill1: {
     id: 'skill1',
@@ -191,6 +220,12 @@ export interface TouchLayoutConfig {
   /** Global baseline opacity synced when Apply to All is used (0.20 to 1.00) */
   opacity: number;
   spacing: TouchSpacing;
+  /** Virtual joystick radial deadzone as a fraction of pad radius (0.10 to 0.35, default 0.18) */
+  joystickDeadzone: number;
+  /** Virtual joystick anchor behavior: fixed anchor vs floating under initial touch */
+  joystickMode: TouchJoystickMode;
+  /** Optional 1-tap horizontal DASH button toggle (Mobile & Tablet only, default OFF) */
+  showDashButton?: boolean;
   controls: Record<CustomizableTouchControlId, TouchControlItemConfig>;
 }
 
@@ -199,32 +234,127 @@ export const TOUCH_SCALE_MAX = 1.5;
 export const TOUCH_OPACITY_MIN = 0.2;
 export const TOUCH_OPACITY_MAX = 1.0;
 
-export function isMobileOrTabletViewport(): boolean {
+export function hasCoarseOrTouchInput(): boolean {
   if (typeof window === 'undefined') return false;
+  let coarse = false;
   if (typeof window.matchMedia === 'function') {
-    return window.matchMedia('(max-width: 1024px)').matches;
+    try {
+      coarse =
+        window.matchMedia('(pointer: coarse)').matches ||
+        window.matchMedia('(any-pointer: coarse)').matches;
+    } catch {
+      coarse = false;
+    }
   }
-  return window.innerWidth <= 1024;
+  const maxTouchPoints =
+    typeof navigator !== 'undefined' ? (navigator.maxTouchPoints ?? 0) : 0;
+  return coarse || maxTouchPoints > 0;
+}
+
+/**
+ * Unified Mobile & Tablet detection:
+ * - Mobile/Tablet whenever coarse/touch input is present OR short edge <= 1024px
+ *   (stays true across both Portrait and Landscape even when Landscape width > 1024px).
+ * - Desktop UI ONLY when fine pointer (!coarse && maxTouchPoints === 0) AND short edge > 1024px.
+ */
+export function isTouchMobileOrTablet(): boolean {
+  if (typeof window === 'undefined') return false;
+  const shortEdge = Math.min(window.innerWidth, window.innerHeight);
+  return hasCoarseOrTouchInput() || shortEdge <= 1024;
+}
+
+export function isDesktopClassDevice(): boolean {
+  return typeof window !== 'undefined' && !isTouchMobileOrTablet();
+}
+
+export function isMobileOrTabletViewport(): boolean {
+  return isTouchMobileOrTablet();
+}
+
+export function syncDocumentDeviceMode(): boolean {
+  const mobile = isTouchMobileOrTablet();
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    const root = document.documentElement;
+    root.dataset.deviceMode = mobile ? 'mobile' : 'desktop';
+    root.dataset.viewportOrientation =
+      window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+  }
+  return mobile;
+}
+
+let globalDeviceModeListenersBound = false;
+function ensureGlobalDeviceModeSync(): void {
+  if (typeof window === 'undefined') return;
+  syncDocumentDeviceMode();
+  if (globalDeviceModeListenersBound) return;
+  globalDeviceModeListenersBound = true;
+  const sync = () => {
+    syncDocumentDeviceMode();
+  };
+  const onOrientation = () => {
+    sync();
+    window.requestAnimationFrame(sync);
+    window.setTimeout(sync, 120);
+  };
+  window.addEventListener('resize', sync, {passive: true});
+  window.addEventListener('orientationchange', onOrientation, {passive: true});
+  window.visualViewport?.addEventListener('resize', sync, {passive: true});
+  if (typeof window.matchMedia === 'function') {
+    for (const q of ['(pointer: coarse)', '(any-pointer: coarse)']) {
+      try {
+        window.matchMedia(q).addEventListener?.('change', sync);
+      } catch {
+        // Ignore unsupported media query listeners
+      }
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  ensureGlobalDeviceModeSync();
 }
 
 export function useIsMobileOrTabletViewport(): boolean {
-  const [matches, setMatches] = useState<boolean>(() => isMobileOrTabletViewport());
+  const [matches, setMatches] = useState<boolean>(() => syncDocumentDeviceMode());
 
   useEffect(() => {
-    const update = () => setMatches(isMobileOrTabletViewport());
+    ensureGlobalDeviceModeSync();
+    let timerId: number | null = null;
+    let rafId: number | null = null;
+    const update = () => setMatches(syncDocumentDeviceMode());
+    const onOrientation = () => {
+      update();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(update);
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(update, 120);
+    };
     update();
     if (typeof window === 'undefined') return;
     window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
-    const mq =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(max-width: 1024px)')
-        : null;
-    mq?.addEventListener?.('change', update);
+    window.addEventListener('orientationchange', onOrientation);
+    window.visualViewport?.addEventListener('resize', update);
+    const mqs: MediaQueryList[] = [];
+    if (typeof window.matchMedia === 'function') {
+      for (const q of ['(pointer: coarse)', '(any-pointer: coarse)']) {
+        try {
+          const mq = window.matchMedia(q);
+          mq.addEventListener?.('change', update);
+          mqs.push(mq);
+        } catch {
+          // Ignore unsupported media query
+        }
+      }
+    }
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
       window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
-      mq?.removeEventListener?.('change', update);
+      window.removeEventListener('orientationchange', onOrientation);
+      window.visualViewport?.removeEventListener('resize', update);
+      for (const mq of mqs) {
+        mq.removeEventListener?.('change', update);
+      }
     };
   }, []);
 
@@ -247,6 +377,15 @@ function clampCoordPct(val: unknown, min: number, max: number): number | null {
   return Math.round(Math.max(min, Math.min(max, val)) * 10000) / 10000;
 }
 
+function clampJoystickDeadzone(val: unknown, fallback = TOUCH_JOYSTICK_DEADZONE_DEFAULT): number {
+  const num = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+  return (
+    Math.round(
+      Math.max(TOUCH_JOYSTICK_DEADZONE_MIN, Math.min(TOUCH_JOYSTICK_DEADZONE_MAX, num)) * 100,
+    ) / 100
+  );
+}
+
 function defaultIconForControl(id: CustomizableTouchControlId): TouchButtonIconId {
   if (id === 'joystick') return 'dash';
   return DEFAULT_TOUCH_CONTROL_ICONS[id];
@@ -258,8 +397,12 @@ export function createDefaultTouchLayout(): TouchLayoutConfig {
     scale: 1,
     opacity: 0.92,
     spacing: 'standard',
+    joystickDeadzone: TOUCH_JOYSTICK_DEADZONE_DEFAULT,
+    joystickMode: 'fixed',
+    showDashButton: false,
     controls: {
       joystick: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'dash'},
+      dash: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'dash'},
       skill1: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'label'},
       skill2: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'label'},
       skill3: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'label'},
@@ -273,6 +416,40 @@ export function createDefaultTouchLayout(): TouchLayoutConfig {
   };
 }
 
+export function createClaw3FingerTouchLayout(): TouchLayoutConfig {
+  return {
+    version: 2,
+    scale: 1,
+    opacity: 0.92,
+    spacing: 'standard',
+    joystickDeadzone: TOUCH_JOYSTICK_DEADZONE_DEFAULT,
+    joystickMode: 'fixed',
+    showDashButton: false,
+    controls: {
+      joystick: {scale: 1, opacity: 0.92, xPct: null, yPct: null, icon: 'dash'},
+      dash: {scale: 0.95, opacity: 0.92, xPct: 0.67, yPct: 0.85, icon: 'dash'},
+      // Upper-right index-finger zone (clear of top HUD HP bars & top-right action buttons)
+      skill1: {scale: 0.95, opacity: 0.92, xPct: 0.74, yPct: 0.27, icon: 'label'},
+      skill2: {scale: 0.95, opacity: 0.92, xPct: 0.81, yPct: 0.24, icon: 'label'},
+      skill3: {scale: 0.95, opacity: 0.92, xPct: 0.88, yPct: 0.27, icon: 'label'},
+      dodge: {scale: 1.0, opacity: 0.92, xPct: 0.93, yPct: 0.37, icon: 'dash'},
+      // Lower-right thumb arc
+      grapple: {scale: 0.95, opacity: 0.92, xPct: 0.74, yPct: 0.69, icon: 'shuriken'},
+      kick: {scale: 1.0, opacity: 0.92, xPct: 0.78, yPct: 0.85, icon: 'kick'},
+      light: {scale: 1.1, opacity: 0.95, xPct: 0.86, yPct: 0.85, icon: 'fist'},
+      surge: {scale: 1.05, opacity: 0.95, xPct: 0.86, yPct: 0.65, icon: 'flame'},
+      heavy: {scale: 1.05, opacity: 0.95, xPct: 0.93, yPct: 0.76, icon: 'katana'},
+    },
+  };
+}
+
+export function createDefaultLayoutForSlot(slot: TouchLayoutSlotId): TouchLayoutConfig {
+  if (slot === 'slot2') {
+    return createClaw3FingerTouchLayout();
+  }
+  return createDefaultTouchLayout();
+}
+
 export const DEFAULT_TOUCH_LAYOUT: TouchLayoutConfig = createDefaultTouchLayout();
 
 export function cloneTouchLayout(src: TouchLayoutConfig): TouchLayoutConfig {
@@ -280,6 +457,9 @@ export function cloneTouchLayout(src: TouchLayoutConfig): TouchLayoutConfig {
   copy.scale = src.scale;
   copy.opacity = src.opacity;
   copy.spacing = src.spacing;
+  copy.joystickDeadzone = clampJoystickDeadzone(src.joystickDeadzone);
+  copy.joystickMode = src.joystickMode === 'floating' ? 'floating' : 'fixed';
+  copy.showDashButton = Boolean(src.showDashButton);
   for (let i = 0; i < CUSTOMIZABLE_TOUCH_CONTROL_IDS.length; i++) {
     const id = CUSTOMIZABLE_TOUCH_CONTROL_IDS[i];
     const item = src.controls[id];
@@ -310,6 +490,11 @@ export function clampTouchLayout(raw: unknown): TouchLayoutConfig {
     raw.spacing === 'compact' || raw.spacing === 'wide' || raw.spacing === 'standard'
       ? raw.spacing
       : 'standard';
+  const joystickDeadzone = clampJoystickDeadzone(raw.joystickDeadzone);
+  const joystickMode: TouchJoystickMode =
+    raw.joystickMode === 'floating' ? 'floating' : 'fixed';
+
+  const showDashButton = Boolean(raw.showDashButton);
 
   const rawControls = isPlainObject(raw.controls) ? raw.controls : null;
   const controls = defaults.controls;
@@ -348,6 +533,9 @@ export function clampTouchLayout(raw: unknown): TouchLayoutConfig {
     scale: baseScale,
     opacity: baseOpacity,
     spacing,
+    joystickDeadzone,
+    joystickMode,
+    showDashButton,
     controls,
   };
 }
@@ -395,6 +583,189 @@ export function saveTouchLayoutConfig(cfg: TouchLayoutConfig): void {
   }
 }
 
+export interface TouchLayoutSlotsStore {
+  version: 1;
+  activeSlot: TouchLayoutSlotId;
+  slots: Record<TouchLayoutSlotId, TouchLayoutConfig>;
+}
+
+function isTouchLayoutSlotId(val: unknown): val is TouchLayoutSlotId {
+  return val === 'slot1' || val === 'slot2' || val === 'slot3';
+}
+
+export function loadTouchLayoutSlotsStore(): TouchLayoutSlotsStore {
+  const defaultStore = (): TouchLayoutSlotsStore => ({
+    version: 1,
+    activeSlot: 'slot1',
+    slots: {
+      slot1: createDefaultTouchLayout(),
+      slot2: createClaw3FingerTouchLayout(),
+      slot3: createDefaultTouchLayout(),
+    },
+  });
+
+  if (typeof window === 'undefined') return defaultStore();
+
+  try {
+    const raw = window.localStorage.getItem(TOUCH_LAYOUT_SLOTS_STORAGE_KEY);
+    if (!raw) {
+      const migrated = defaultStore();
+      migrated.slots.slot1 = loadTouchLayoutConfig();
+      return migrated;
+    }
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return defaultStore();
+    const activeSlot: TouchLayoutSlotId = isTouchLayoutSlotId(parsed.activeSlot)
+      ? parsed.activeSlot
+      : 'slot1';
+    const rawSlots = isPlainObject(parsed.slots) ? parsed.slots : null;
+    return {
+      version: 1,
+      activeSlot,
+      slots: {
+        slot1:
+          rawSlots && isPlainObject(rawSlots.slot1)
+            ? clampTouchLayout(rawSlots.slot1)
+            : createDefaultTouchLayout(),
+        slot2:
+          rawSlots && isPlainObject(rawSlots.slot2)
+            ? clampTouchLayout(rawSlots.slot2)
+            : createClaw3FingerTouchLayout(),
+        slot3:
+          rawSlots && isPlainObject(rawSlots.slot3)
+            ? clampTouchLayout(rawSlots.slot3)
+            : createDefaultTouchLayout(),
+      },
+    };
+  } catch {
+    return defaultStore();
+  }
+}
+
+export function saveTouchLayoutSlotsStore(store: TouchLayoutSlotsStore): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clean: TouchLayoutSlotsStore = {
+      version: 1,
+      activeSlot: isTouchLayoutSlotId(store.activeSlot) ? store.activeSlot : 'slot1',
+      slots: {
+        slot1: clampTouchLayout(store.slots.slot1),
+        slot2: clampTouchLayout(store.slots.slot2),
+        slot3: clampTouchLayout(store.slots.slot3),
+      },
+    };
+    window.localStorage.setItem(TOUCH_LAYOUT_SLOTS_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+const TOUCH_LAYOUT_CODE_PREFIX = 'SELC1:';
+const MAX_TOUCH_LAYOUT_CODE_LENGTH = 8192;
+
+function encodeLayoutUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeLayoutUtf8Base64(b64: string): string {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function stripUnsafeLayoutKeys(obj: unknown, depth = 0): unknown {
+  if (depth > 5) return undefined;
+  if (
+    obj === null ||
+    typeof obj === 'string' ||
+    typeof obj === 'number' ||
+    typeof obj === 'boolean'
+  ) {
+    return typeof obj === 'number' && !Number.isFinite(obj) ? 0 : obj;
+  }
+  if (isPlainObject(obj)) {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+        continue;
+      }
+      const nextVal = stripUnsafeLayoutKeys(v, depth + 1);
+      if (nextVal !== undefined) {
+        clean[k] = nextVal;
+      }
+    }
+    return clean;
+  }
+  return undefined;
+}
+
+export function exportTouchLayoutCode(layout: TouchLayoutConfig): string {
+  const clean = clampTouchLayout(layout);
+  return TOUCH_LAYOUT_CODE_PREFIX + encodeLayoutUtf8Base64(JSON.stringify(clean));
+}
+
+export function importTouchLayoutCode(
+  inputRaw: string,
+): {ok: true; layout: TouchLayoutConfig} | {ok: false; error: string} {
+  const trimmed = (inputRaw || '').trim();
+  if (!trimmed) {
+    return {ok: false, error: 'Please paste a layout share code first.'};
+  }
+  if (trimmed.length > MAX_TOUCH_LAYOUT_CODE_LENGTH) {
+    return {ok: false, error: 'Layout share code is too long or corrupted.'};
+  }
+
+  let parsed: unknown;
+  try {
+    const jsonStr = trimmed.startsWith(TOUCH_LAYOUT_CODE_PREFIX)
+      ? decodeLayoutUtf8Base64(trimmed.slice(TOUCH_LAYOUT_CODE_PREFIX.length))
+      : trimmed.startsWith('{')
+        ? trimmed
+        : decodeLayoutUtf8Base64(trimmed);
+    parsed = JSON.parse(jsonStr);
+  } catch {
+    return {
+      ok: false,
+      error: 'Invalid layout share code. Make sure the full SELC1 code was copied.',
+    };
+  }
+
+  const safe = stripUnsafeLayoutKeys(parsed);
+  if (!isPlainObject(safe) || !isPlainObject(safe.controls)) {
+    return {
+      ok: false,
+      error: 'Unrecognized layout code structure.',
+    };
+  }
+
+  let validControlCount = 0;
+  for (let i = 0; i < CUSTOMIZABLE_TOUCH_CONTROL_IDS.length; i++) {
+    const id = CUSTOMIZABLE_TOUCH_CONTROL_IDS[i];
+    if (Object.prototype.hasOwnProperty.call(safe.controls, id) && isPlainObject(safe.controls[id])) {
+      validControlCount++;
+    }
+  }
+  if (validControlCount === 0) {
+    return {
+      ok: false,
+      error: 'Layout code contains no valid touch control definitions.',
+    };
+  }
+
+  return {
+    ok: true,
+    layout: clampTouchLayout(safe),
+  };
+}
+
 export interface TouchViewportMetrics {
   vw: number;
   vh: number;
@@ -435,6 +806,31 @@ export interface SafeViewportInsets {
   right?: number;
   bottom?: number;
   left?: number;
+}
+
+let safeInsetProbeEl: HTMLDivElement | null = null;
+export function readSafeViewportInsets(): SafeViewportInsets {
+  if (typeof document === 'undefined' || !document.body) {
+    return {top: 0, right: 0, bottom: 0, left: 0};
+  }
+  if (!safeInsetProbeEl) {
+    safeInsetProbeEl = document.createElement('div');
+    safeInsetProbeEl.setAttribute('aria-hidden', 'true');
+    safeInsetProbeEl.style.cssText =
+      'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+      'padding-top:env(safe-area-inset-top,0px);' +
+      'padding-right:env(safe-area-inset-right,0px);' +
+      'padding-bottom:env(safe-area-inset-bottom,0px);' +
+      'padding-left:env(safe-area-inset-left,0px);';
+    document.body.appendChild(safeInsetProbeEl);
+  }
+  const cs = window.getComputedStyle(safeInsetProbeEl);
+  return {
+    top: parseFloat(cs.paddingTop) || 0,
+    right: parseFloat(cs.paddingRight) || 0,
+    bottom: parseFloat(cs.paddingBottom) || 0,
+    left: parseFloat(cs.paddingLeft) || 0,
+  };
 }
 
 export function resolveSafeBoundsForControl(
@@ -547,6 +943,12 @@ export function resolveAllControlPositions(
       skillBaseGap * col1MaxScale +
       util * Math.max(1, c.skill3.scale) * 0.5);
 
+  // Optional 1-Tap DASH button sits cleanly to the left of SK 1 on the bottom row
+  const dashRadiusX = util * Math.max(1, c.dash.scale) * 0.5;
+  const dashX =
+    col1X - (Math.max(util * 0.5, col1RadiusX) + baseGap + dashRadiusX);
+  const dashY = vh - padBottom - util * Math.max(1, c.dash.scale) * 0.5;
+
   // Left Virtual Joystick (with 18px bottom space for "Auto-Guard · 2x Dash" caption)
   const joyCaptionH = 18;
   const joyHalf = dpad * Math.max(1, c.joystick.scale) * 0.5;
@@ -555,6 +957,7 @@ export function resolveAllControlPositions(
 
   const defaultCenters: Record<CustomizableTouchControlId, {cx: number; cy: number; baseSize: number}> = {
     joystick: {cx: joyX, cy: joyY, baseSize: dpad},
+    dash: {cx: dashX, cy: dashY, baseSize: util},
     skill1: {cx: col1X, cy: skill1Y, baseSize: util},
     skill2: {cx: col1X, cy: skill2Y, baseSize: util},
     skill3: {cx: col1X, cy: skill3Y, baseSize: util},
@@ -602,10 +1005,51 @@ export function resolveAllControlPositions(
   return resolved;
 }
 
-export function countCustomTouchOverrides(layout: TouchLayoutConfig): number {
-  let count = 0;
+export function mirrorTouchLayout(
+  src: TouchLayoutConfig,
+  metrics: TouchViewportMetrics,
+  insets?: SafeViewportInsets,
+  extraTopMargin = 12,
+): TouchLayoutConfig {
+  const resolved = resolveAllControlPositions(src, metrics, insets, extraTopMargin);
+  const next = cloneTouchLayout(src);
+  const vw = Math.max(1, metrics.vw);
+  const vh = Math.max(1, metrics.vh);
   for (let i = 0; i < CUSTOMIZABLE_TOUCH_CONTROL_IDS.length; i++) {
     const id = CUSTOMIZABLE_TOUCH_CONTROL_IDS[i];
+    const pos = resolved[id];
+    const bounds = resolveSafeBoundsForControl(
+      pos.scaledSize,
+      vw,
+      vh,
+      insets,
+      extraTopMargin,
+    );
+    const mirroredCx = Math.max(bounds.minX, Math.min(bounds.maxX, vw - pos.cx));
+    const safeCy = Math.max(bounds.minY, Math.min(bounds.maxY, pos.cy));
+    next.controls[id].xPct = clampCoordPct(mirroredCx / vw, 0.04, 0.96);
+    next.controls[id].yPct = clampCoordPct(safeCy / vh, 0.08, 0.94);
+  }
+  return next;
+}
+
+export function countCustomTouchOverrides(layout: TouchLayoutConfig): number {
+  let count = 0;
+  if (
+    Math.abs((layout.joystickDeadzone ?? TOUCH_JOYSTICK_DEADZONE_DEFAULT) - TOUCH_JOYSTICK_DEADZONE_DEFAULT) >
+    0.005
+  ) {
+    count++;
+  }
+  if (layout.joystickMode === 'floating') {
+    count++;
+  }
+  if (layout.showDashButton) {
+    count++;
+  }
+  for (let i = 0; i < CUSTOMIZABLE_TOUCH_CONTROL_IDS.length; i++) {
+    const id = CUSTOMIZABLE_TOUCH_CONTROL_IDS[i];
+    if (id === 'dash' && !layout.showDashButton) continue;
     const item = layout.controls[id];
     const defIcon = defaultIconForControl(id);
     if (
