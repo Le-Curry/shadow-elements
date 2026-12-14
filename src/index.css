@@ -631,6 +631,44 @@
     padding-left: max(0.6rem, env(safe-area-inset-left));
     padding-right: max(9.5rem, env(safe-area-inset-right));
   }
+
+  .hud-callout-safe {
+    top: max(90px, calc(env(safe-area-inset-top) + 84px));
+  }
+
+  .hud-combo-right-touch {
+    top: max(5.45rem, calc(env(safe-area-inset-top) + 5.15rem)) !important;
+    max-height: 102px;
+    overflow: hidden;
+  }
+
+  .hud-combo-right-touch .hud-combo-move-chips {
+    display: none;
+  }
+}
+
+.hud-callout-safe {
+  top: max(116px, 16.5%);
+}
+
+@media (orientation: portrait) {
+  .hud-callout-safe {
+    top: 6%;
+  }
+}
+
+:root[data-device-mode="mobile"][data-viewport-orientation="landscape"] .hud-callout-safe {
+  top: max(90px, calc(env(safe-area-inset-top) + 84px));
+}
+
+:root[data-device-mode="mobile"][data-viewport-orientation="landscape"] .hud-combo-right-touch {
+  top: max(5.45rem, calc(env(safe-area-inset-top) + 5.15rem)) !important;
+  max-height: 104px;
+  overflow: hidden;
+}
+
+:root[data-device-mode="mobile"][data-viewport-orientation="landscape"] .hud-combo-right-touch .hud-combo-move-chips {
+  display: none;
 }
 
 @media (max-height: 559px) and (min-width: 720px) {

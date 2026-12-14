@@ -573,9 +573,12 @@ export interface Particle {
 export interface FloatingText {
   id: number;
   x: number;
+  prevX?: number;
   y: number;
   prevY?: number;
+  vx?: number;
   vy: number;
+  lane?: 1 | 2 | 3;
   text: string;
   color: string;
   scale: number;

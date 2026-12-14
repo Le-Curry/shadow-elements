@@ -48,9 +48,12 @@ function createFloatingTextSlot(): FloatingText {
   return {
     id: 0,
     x: 0,
+    prevX: 0,
     y: 0,
     prevY: 0,
+    vx: 0,
     vy: -72,
+    lane: 3,
     text: '',
     color: '#ffffff',
     scale: 1,
@@ -268,13 +271,18 @@ export function acquireFloatingText(
   scale: number,
   life: number,
   maxLife: number,
+  vx = 0,
+  lane: 1 | 2 | 3 = 3,
 ): FloatingText {
   const ft = pools.floatingTexts.pop() ?? createFloatingTextSlot();
   ft.id = id;
   ft.x = x;
+  ft.prevX = x;
   ft.y = y;
   ft.prevY = y;
+  ft.vx = vx;
   ft.vy = vy;
+  ft.lane = lane;
   ft.text = text;
   ft.color = color;
   ft.scale = scale;

@@ -264,6 +264,15 @@ const ANNOUNCER_STYLES: Record<
   },
 };
 
+type ActiveCalloutKind = AnnouncerKind | 'disarm' | 'phase2';
+
+interface ActiveCalloutBanner {
+  slotKey: string;
+  kind: ActiveCalloutKind;
+  title: string;
+  subtitle: string;
+}
+
 const DOUBLE_TAP_MS = 260;
 
 export function MatchArena({
@@ -462,6 +471,29 @@ export function MatchArena({
   const [movelistOpen, setMovelistOpen] = useState(false);
   const [keybindsOpen, setKeybindsOpen] = useState(false);
   const [touchCustomizerOpen, setTouchCustomizerOpen] = useState(false);
+  const [activeCallout, setActiveCallout] = useState<ActiveCalloutBanner | null>(null);
+  const calloutBannerElRef = useRef<HTMLDivElement | null>(null);
+  const calloutSlotRef = useRef<{
+    slotKey: string;
+    kind: ActiveCalloutKind;
+    title: string;
+    subtitle: string;
+    elapsedMs: number;
+    durationMs: number;
+    prevAnnId: number | null;
+    prevDisarmActive: boolean;
+    prevPhase2Active: boolean;
+  }>({
+    slotKey: '',
+    kind: 'first_strike',
+    title: '',
+    subtitle: '',
+    elapsedMs: 0,
+    durationMs: 1200,
+    prevAnnId: null,
+    prevDisarmActive: false,
+    prevPhase2Active: false,
+  });
   const isMobileTablet = useIsMobileOrTabletViewport();
 
   const pausedRef = useRef(false);
@@ -1800,6 +1832,7 @@ export function MatchArena({
     });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     let lastHudKey = '';
+    let lastCalloutKey = '';
     let lastRenderTimeMs = 0;
     let replayUiAccum = 0;
     let fpsElapsedMs = 0;
@@ -2597,6 +2630,78 @@ export function MatchArena({
         setHud(extractHUDSnapshot(state));
       }
 
+      // Single-slot replacement callout queue: newer callouts immediately replace active ones
+      const cSlot = calloutSlotRef.current;
+      if (state.phase !== 'FIGHTING') {
+        cSlot.slotKey = '';
+        cSlot.prevAnnId = null;
+        cSlot.prevDisarmActive = false;
+        cSlot.prevPhase2Active = false;
+      } else if (!pausedRef.current && state.superFreeze === null) {
+        if (cSlot.slotKey) {
+          cSlot.elapsedMs += Math.min(50, rawDeltaMs);
+        }
+
+        const ann = state.announcer;
+        const annId = ann ? ann.id : null;
+        const disarmActive = state.disarmBannerTimer > 0;
+        const phase2Active = state.bossPhase2Timer > 0;
+
+        if (ann && annId !== cSlot.prevAnnId) {
+          cSlot.slotKey = `ann-${ann.id}`;
+          cSlot.kind = ann.kind;
+          cSlot.title = ann.title;
+          cSlot.subtitle = ann.subtitle;
+          cSlot.elapsedMs = 0;
+          cSlot.durationMs = Math.max(850, ann.duration * 1000);
+        } else if (disarmActive && !cSlot.prevDisarmActive) {
+          cSlot.slotKey = `disarm-${state.nextEntityId}-${Math.round(state.elapsed * 60)}`;
+          cSlot.kind = 'disarm';
+          cSlot.title = 'DISARMED!';
+          cSlot.subtitle = state.disarmBannerText
+            ? `${state.disarmBannerText} · 8s Unarmed Combat`
+            : '8s Unarmed Combat';
+          cSlot.elapsedMs = 0;
+          cSlot.durationMs = 1250;
+        } else if (phase2Active && !cSlot.prevPhase2Active) {
+          cSlot.slotKey = `phase2-${state.roundNumber}-${state.arcadeStage}`;
+          cSlot.kind = 'phase2';
+          cSlot.title = 'PHASE II • AWAKENED';
+          cSlot.subtitle = `Blood Eclipse · ${state.p2.name} Unleashed`;
+          cSlot.elapsedMs = 0;
+          cSlot.durationMs = 1250;
+        }
+
+        cSlot.prevAnnId = annId;
+        cSlot.prevDisarmActive = disarmActive;
+        cSlot.prevPhase2Active = phase2Active;
+
+        if (cSlot.slotKey && cSlot.elapsedMs >= cSlot.durationMs) {
+          cSlot.slotKey = '';
+        }
+
+        if (calloutBannerElRef.current && cSlot.slotKey) {
+          const remMs = Math.max(0, cSlot.durationMs - cSlot.elapsedMs);
+          calloutBannerElRef.current.style.opacity = String(
+            Math.min(1, remMs / 300),
+          );
+        }
+      }
+
+      if (cSlot.slotKey !== lastCalloutKey) {
+        lastCalloutKey = cSlot.slotKey;
+        setActiveCallout(
+          cSlot.slotKey
+            ? {
+                slotKey: cSlot.slotKey,
+                kind: cSlot.kind,
+                title: cSlot.title,
+                subtitle: cSlot.subtitle,
+              }
+            : null,
+        );
+      }
+
       if (activeReplayData) {
         replayUiAccum += dt;
         if (replayUiAccum >= 0.1) {
@@ -2749,6 +2854,7 @@ export function MatchArena({
   const showTouchControls =
     !isReplayMode &&
     mode !== 'ai_vs_ai' &&
+    hud.phase !== 'MATCH_END' &&
     isMobileTablet &&
     touchUiMode !== 'off';
 
@@ -2800,74 +2906,89 @@ export function MatchArena({
           className="w-full h-full block touch-none"
         />
 
-        {/* Arcade Announcer Brush-Stroke Callout & Disarm Banner (Upper Sky Zone - Non-Obstructing) */}
-        {((hud.announcer || hud.disarmBannerTimer > 0 || hud.bossPhase2Timer > 0) &&
+        {/* Single-Slot Center Callout Banner (Lowered Below Top HUD & Non-Stacking) */}
+        {activeCallout &&
           hud.phase === 'FIGHTING' &&
           !paused &&
-          !hud.isSuperFreeze) && (
-          <div className="pointer-events-none absolute inset-x-0 top-[13.5%] flex flex-col items-center gap-2 z-20 px-4">
-            {hud.bossPhase2Timer > 0 && (
-              <div className="animate-combo-pop px-5 py-1.5 sm:px-7 sm:py-2 rounded-lg bg-[#1d060f]/94 border border-rose-400/75 text-center shadow-[0_0_24px_rgba(225,29,72,0.45)]">
-                <div className="font-display text-announcer-title font-black tracking-[0.22em] uppercase text-rose-300 whitespace-nowrap">
-                  PHASE II • AWAKENED
-                </div>
-                <div className="mt-0.5 text-announcer-sub font-bold tracking-[0.16em] uppercase text-fuchsia-200/90">
-                  Blood Eclipse · {hud.p2.name} Unleashed
-                </div>
-              </div>
-            )}
-            {hud.announcer && (() => {
-              const ann = hud.announcer;
-              const theme = ANNOUNCER_STYLES[ann.kind];
-              const fadeOut = Math.min(1, ann.timer / 0.34);
-              return (
+          !hud.isSuperFreeze && (
+            <div
+              className={`pointer-events-none absolute inset-x-0 hud-callout-safe flex justify-center z-20 px-4 ${
+                showFpsCounter ? 'mt-3' : ''
+              }`}
+            >
+              {activeCallout.kind === 'phase2' ? (
                 <div
-                  key={ann.id}
-                  style={{opacity: fadeOut}}
-                  className={`animate-announcer-brush relative px-6 sm:px-9 py-1.5 sm:py-2 text-center transition-opacity duration-75 ${theme.glow}`}
+                  key={activeCallout.slotKey}
+                  ref={calloutBannerElRef}
+                  className="animate-combo-pop px-5 py-1.5 sm:px-7 sm:py-2 rounded-lg bg-[#1d060f]/94 border border-rose-400/75 text-center shadow-[0_0_24px_rgba(225,29,72,0.45)]"
                 >
-                  <svg
-                    viewBox="0 0 420 74" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none"
-                  >
-                    <path
-                      d="M18 14 L398 6 L414 26 L388 33 L406 58 L24 66 L6 46 L26 36 Z" fill={theme.brushFill}
-                      fillOpacity="0.9"
-                    />
-                    <path
-                      d="M22 15 L394 8 M30 62 L398 55" stroke={theme.accentStroke}
-                      strokeWidth="2.5" strokeLinecap="round"
-                    />
-                  </svg>
-                  <div className="relative">
-                    <div
-                      className={`font-display text-announcer-title font-black tracking-[0.16em] sm:tracking-[0.18em] uppercase whitespace-nowrap ${theme.titleClass}`}
-                    >
-                      {ann.title}
-                    </div>
-                    <div
-                      className={`text-announcer-sub font-semibold tracking-[0.14em] uppercase ${theme.subClass}`}
-                    >
-                      {ann.subtitle}
-                    </div>
+                  <div className="font-display text-announcer-title font-black tracking-[0.22em] uppercase text-rose-300 whitespace-nowrap">
+                    {activeCallout.title}
+                  </div>
+                  <div className="mt-0.5 text-announcer-sub font-bold tracking-[0.16em] uppercase text-fuchsia-200/90">
+                    {activeCallout.subtitle}
                   </div>
                 </div>
-              );
-            })()}
-
-            {hud.disarmBannerTimer > 0 && (
-              <div className="animate-combo-pop px-4 py-1.5 sm:px-6 sm:py-2 rounded-lg bg-gradient-to-r from-red-950/90 via-[#1b0d12]/92 to-amber-950/90 border border-yellow-300/55 shadow-[0_0_28px_rgba(250,204,21,0.35)] text-center">
-                <div className="font-display text-announcer-title font-black tracking-[0.2em] uppercase text-yellow-300 whitespace-nowrap">
-                  DISARMED!
-                </div>
-                {hud.disarmBannerText && (
-                  <div className="mt-0.5 text-announcer-sub font-bold tracking-[0.16em] uppercase text-amber-100/90">
-                    {hud.disarmBannerText} · 8s Unarmed Combat
+              ) : activeCallout.kind === 'disarm' ? (
+                <div
+                  key={activeCallout.slotKey}
+                  ref={calloutBannerElRef}
+                  className="animate-combo-pop px-4 py-1.5 sm:px-6 sm:py-2 rounded-lg bg-gradient-to-r from-red-950/90 via-[#1b0d12]/92 to-amber-950/90 border border-yellow-300/55 shadow-[0_0_28px_rgba(250,204,21,0.35)] text-center"
+                >
+                  <div className="font-display text-announcer-title font-black tracking-[0.2em] uppercase text-yellow-300 whitespace-nowrap">
+                    {activeCallout.title}
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                  {activeCallout.subtitle && (
+                    <div className="mt-0.5 text-announcer-sub font-bold tracking-[0.16em] uppercase text-amber-100/90">
+                      {activeCallout.subtitle}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                (() => {
+                  const theme = ANNOUNCER_STYLES[activeCallout.kind];
+                  return (
+                    <div
+                      key={activeCallout.slotKey}
+                      ref={calloutBannerElRef}
+                      className={`animate-announcer-brush relative px-6 sm:px-9 py-1.5 sm:py-2 text-center transition-opacity duration-75 ${theme.glow}`}
+                    >
+                      <svg
+                        viewBox="0 0 420 74"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      >
+                        <path
+                          d="M18 14 L398 6 L414 26 L388 33 L406 58 L24 66 L6 46 L26 36 Z"
+                          fill={theme.brushFill}
+                          fillOpacity="0.9"
+                        />
+                        <path
+                          d="M22 15 L394 8 M30 62 L398 55"
+                          stroke={theme.accentStroke}
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <div className="relative">
+                        <div
+                          className={`font-display text-announcer-title font-black tracking-[0.16em] sm:tracking-[0.18em] uppercase whitespace-nowrap ${theme.titleClass}`}
+                        >
+                          {activeCallout.title}
+                        </div>
+                        <div
+                          className={`text-announcer-sub font-semibold tracking-[0.14em] uppercase ${theme.subClass}`}
+                        >
+                          {activeCallout.subtitle}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+          )}
 
         {/* Center Round / KO / Perfect Round Banner */}
         {hud.bannerText && hud.phase !== 'MATCH_END' && !paused && (
@@ -2948,7 +3069,9 @@ export function MatchArena({
                   : hud.p1.roundsWon >= hud.roundsToWin ||
                     hud.p2.roundsWon >= hud.roundsToWin) && (
                 <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
-                  Tap Anywhere or Press Attack to Skip Victory Pose
+                  {showTouchControls || isMobileTablet
+                    ? 'Tap Anywhere to Skip Victory Pose'
+                    : 'Tap Anywhere or Press Attack to Skip Victory Pose'}
                 </div>
               )}
           </div>
@@ -3053,7 +3176,15 @@ export function MatchArena({
               applyPausedState((p) => !p);
             }}
             className="p-2 text-amber-100/85 bg-black/60 border border-amber-100/20 rounded-lg hover:text-amber-50 hover:bg-black/80 transition-colors cursor-pointer" aria-label={paused ? 'Resume match' : 'Pause match'}
-            title={paused ? 'Resume match (Esc / P)' : 'Pause match (Esc / P)'}
+            title={
+              isMobileTablet
+                ? paused
+                  ? 'Resume match'
+                  : 'Pause match'
+                : paused
+                  ? 'Resume match (Esc / P)'
+                  : 'Pause match (Esc / P)'
+            }
           >
             {paused ? (
               <Play className="w-4 h-4" />
@@ -4198,29 +4329,41 @@ export function MatchArena({
                   </>
                 )}
 
-                {onSaveReplay && (
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  {onSaveReplay && (
+                    <button
+                      type="button" disabled={replaySaved}
+                      onClick={handleSaveCurrentReplay}
+                      className={`flex-1 inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border transition-colors whitespace-nowrap ${
+                        replaySaved
+                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 cursor-default'
+                          : 'bg-black/50 border-amber-200/25 text-amber-100/85 hover:text-amber-50 hover:border-amber-300/55 hover:bg-amber-500/12 cursor-pointer'
+                      }`}
+                    >
+                      {replaySaved ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Replay Saved</span>
+                        </>
+                      ) : (
+                        <>
+                          <Film className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Save Replay</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   <button
-                    type="button" disabled={replaySaved}
-                    onClick={handleSaveCurrentReplay}
-                    className={`w-full inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border transition-colors whitespace-nowrap ${
-                      replaySaved
-                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 cursor-default'
-                        : 'bg-black/50 border-amber-200/25 text-amber-100/85 hover:text-amber-50 hover:border-amber-300/55 hover:bg-amber-500/12 cursor-pointer'
-                    }`}
+                    type="button"
+                    onClick={() =>
+                      guardTransitionAction(onExitToTitle ?? onExitToSelect)
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-2 py-2 px-4 text-xs font-bold tracking-wider uppercase rounded-lg border border-amber-200/25 bg-black/50 text-amber-100/85 hover:text-amber-50 hover:border-amber-300/55 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    {replaySaved ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>Replay Saved</span>
-                      </>
-                    ) : (
-                      <>
-                        <Film className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Save Replay</span>
-                      </>
-                    )}
+                    <Home className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Main Menu</span>
                   </button>
-                )}
+                </div>
               </div>
               {mode === 'ai_vs_ai' && (
                 <div className="mt-2.5 text-[10px] tracking-wider uppercase text-amber-100/45">
@@ -4298,10 +4441,14 @@ export function MatchArena({
                       <span>Next Match</span>
                     </button>
                     <button
-                      type="button" onClick={() => guardTransitionAction(onExitToSelect)}
-                      className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                      type="button"
+                      onClick={() =>
+                        guardTransitionAction(onExitToTitle ?? onExitToSelect)
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Exit to Menu
+                      <Home className="w-4 h-4 text-amber-300" />
+                      <span>Main Menu</span>
                     </button>
                   </div>
                   {onSaveReplay && (
@@ -4370,10 +4517,14 @@ export function MatchArena({
                       </button>
                     )}
                     <button
-                      type="button" onClick={() => guardTransitionAction(onExitToSelect)}
-                      className="flex-1 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                      type="button"
+                      onClick={() =>
+                        guardTransitionAction(onExitToTitle ?? onExitToSelect)
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-semibold text-amber-100 bg-white/5 border border-amber-100/20 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Exit to Menu
+                      <Home className="w-4 h-4 text-amber-300" />
+                      <span>Main Menu</span>
                     </button>
                   </div>
                   {onSaveReplay && (
@@ -4401,35 +4552,6 @@ export function MatchArena({
                   )}
                 </>
               )}
-            </div>
-          </div>
-        )}
-
-      {/* Relocated Standalone Post-Match MAIN MENU Pill (Upper-Center Header, Replacing Pause Button) */}
-      {!isReplayMode &&
-        mode !== 'training' &&
-        !paused &&
-        hud.phase === 'MATCH_END' &&
-        !(mode === 'arcade' && hud.isBossMatch && hud.winnerId === 'p1') && (
-          <div className="hud-top-safe pointer-events-none fixed sm:absolute inset-x-0 top-0 z-[35] pt-12 sm:pt-3.5 px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56">
-            <div className="max-w-[1160px] mx-auto grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:gap-5">
-              <div />
-              <div className="flex flex-col items-center -mt-0.5 pt-[42px] sm:pt-[54px]">
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    guardTransitionAction(onExitToTitle ?? onExitToSelect);
-                  }}
-                  aria-label="Main Menu"
-                  className="pointer-events-auto min-h-[40px] px-4 py-1.5 rounded-full bg-[#120d16]/94 border border-amber-200/38 text-amber-50 hover:text-white hover:bg-[#1e1524] hover:border-amber-300/70 active:scale-95 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.72)] transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <Home className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>Main Menu</span>
-                </button>
-              </div>
-              <div />
             </div>
           </div>
         )}

@@ -401,7 +401,7 @@ function LiveComboMeter({
         touchControlsVisible
           ? 'top-[116px] sm:top-[132px]'
           : 'top-[120px] sm:top-[132px]'
-      } ${posClass} z-20 will-change-[opacity]`}
+      } ${align === 'right' && touchControlsVisible ? 'hud-combo-right-touch' : ''} ${posClass} z-20 will-change-[opacity]`}
       style={{opacity}}
     >
       <div
@@ -514,7 +514,7 @@ function LiveComboMeter({
         {/* Live Move-by-Move Chain Feed (Last 4 Moves, Full Mode Only) */}
         {!isCompact && tracker.moves.length > 0 && (
           <div
-            className={`mt-1.5 pt-1.5 border-t border-amber-100/12 flex flex-wrap items-center gap-1 ${
+            className={`hud-combo-move-chips mt-1.5 pt-1.5 border-t border-amber-100/12 flex flex-wrap items-center gap-1 ${
               align === 'right' ? 'justify-end' : 'justify-start'
             }`}
           >
@@ -832,7 +832,7 @@ export const MatchHUD = memo(function MatchHUD({
       <div
         className={`hud-top-safe ${
           isTraining ? 'hud-top-safe-training' : ''
-        } pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 ${
+        } pointer-events-none absolute inset-x-0 top-0 z-20 pt-12 sm:pt-3.5 pb-5 bg-gradient-to-b from-[#070505]/86 via-[#070505]/45 to-transparent ${
           isTraining
             ? 'px-3 sm:pl-4 sm:pr-56 lg:px-60'
             : 'px-3 sm:pl-4 sm:pr-48 md:pr-52 lg:px-56'
@@ -842,7 +842,7 @@ export const MatchHUD = memo(function MatchHUD({
           {/* Player 1 HUD (Left - Clean Edge-to-Edge) */}
           <div className="min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                 <span
                   className={`inline-flex items-center px-1.5 py-[1px] rounded border text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-wider leading-tight whitespace-nowrap shrink-0 ${controllerBadges.p1.hudClass}`}
                 >
@@ -865,12 +865,18 @@ export const MatchHUD = memo(function MatchHUD({
                     {p1Mastery.label}
                   </span>
                 )}
-                <span className="hidden md:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
+                <span
+                  className="hidden md:inline text-amber-200/50 select-none shrink-0"
+                  aria-hidden="true"
+                >
+                  •
+                </span>
+                <span className="hidden md:inline text-hud-badge text-amber-200/72 whitespace-nowrap">
                   {p1Spec.weaponName}
                 </span>
               </div>
               <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/85 whitespace-nowrap">
+                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/90 whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/12">
                   {Math.ceil(hud.p1.hp)}/{hud.p1.maxHp}
                 </span>
                 {!isTraining && (
@@ -924,8 +930,8 @@ export const MatchHUD = memo(function MatchHUD({
                 />
               </div>
               <span
-                className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
-                  p1SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/60'
+                className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/10 ${
+                  p1SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/75'
                 }`}
               >
                 {p1SurgeReady
@@ -1085,10 +1091,10 @@ export const MatchHUD = memo(function MatchHUD({
                 </span>
               )}
               <span
-                className={`hidden md:inline font-mono-tabular text-[11px] whitespace-nowrap ${
+                className={`hidden md:inline font-mono-tabular text-[11px] whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/10 ${
                   hud.p1.dodgeCooldown <= 0
-                    ? 'text-amber-200/75'
-                    : 'text-amber-100/40'
+                    ? 'text-amber-200/85'
+                    : 'text-amber-100/45'
                 }`}
               >
                 {hud.p1.dodgeCooldown <= 0
@@ -1178,7 +1184,7 @@ export const MatchHUD = memo(function MatchHUD({
           {/* Opponent / Dummy / Raid Titan HUD (Right - Mirrored, Clean Edge-to-Edge) */}
           <div className="min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2 flex-row-reverse">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-row-reverse min-w-0">
+              <div className="flex items-center gap-2 sm:gap-2.5 flex-row-reverse min-w-0">
                 <span
                   className={`inline-flex items-center px-1.5 py-[1px] rounded border text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-wider leading-tight whitespace-nowrap shrink-0 ${controllerBadges.p2.hudClass}`}
                 >
@@ -1192,7 +1198,13 @@ export const MatchHUD = memo(function MatchHUD({
                 >
                   {hud.p2.name}
                 </span>
-                <span className="hidden md:inline text-hud-badge text-amber-200/65 whitespace-nowrap">
+                <span
+                  className="hidden md:inline text-amber-200/50 select-none shrink-0"
+                  aria-hidden="true"
+                >
+                  •
+                </span>
+                <span className="hidden md:inline text-hud-badge text-amber-200/72 whitespace-nowrap">
                   {isTraining
                     ? `Dummy · ${p2Spec.weaponName}`
                     : hud.raid?.active
@@ -1203,7 +1215,7 @@ export const MatchHUD = memo(function MatchHUD({
                 </span>
               </div>
               <div className="flex items-center gap-2 sm:gap-2.5 flex-row-reverse shrink-0">
-                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/85 whitespace-nowrap">
+                <span className="font-mono-tabular text-hud-hp font-semibold text-amber-100/90 whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/12">
                   {Math.ceil(hud.p2.hp)}/{hud.p2.maxHp}
                 </span>
                 {!isTraining && (
@@ -1280,8 +1292,8 @@ export const MatchHUD = memo(function MatchHUD({
                 />
               </div>
               <span
-                className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
-                  p2SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/60'
+                className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/10 ${
+                  p2SurgeReady ? 'text-yellow-300 animate-surge-ready' : 'text-amber-100/75'
                 }`}
               >
                 {p2SurgeReady
@@ -1378,10 +1390,10 @@ export const MatchHUD = memo(function MatchHUD({
             <div className="flex items-center justify-end gap-2 flex-wrap">
               {isLocalPvP && (
                 <span
-                  className={`hidden md:inline font-mono-tabular text-[11px] whitespace-nowrap ${
+                  className={`hidden md:inline font-mono-tabular text-[11px] whitespace-nowrap px-2 py-0.5 rounded-full bg-[#09070a]/78 border border-white/10 ${
                     hud.p2.dodgeCooldown <= 0
-                      ? 'text-amber-200/75'
-                      : 'text-amber-100/40'
+                      ? 'text-amber-200/85'
+                      : 'text-amber-100/45'
                   }`}
                 >
                   {hud.p2.dodgeCooldown <= 0

@@ -3235,24 +3235,82 @@ function spawnFloatingText(
   text: string,
   color: string,
   scale = 1,
+  lane: 2 | 3 = 3,
 ) {
   const pools = getStatePools(state);
   if (state.floatingTexts.length >= 18) {
     const recycled = state.floatingTexts.shift();
     if (recycled) releaseFloatingText(pools, recycled);
   }
+  let outX = x;
+  let outY = y;
+  let vx = 0;
+  const vy = lane === 2 ? -28 : -74;
+
+  if (lane === 3) {
+    // Keep combat popups cleanly above nearby fighter overhead tags (Lane 1)
+    const p1TagFloor = state.p1.y - 252 * (state.p1.scale ?? 1);
+    const p2TagFloor = state.p2.y - 252 * (state.p2.scale ?? 1);
+    if (Math.abs(outX - state.p1.x) < 76 && outY > p1TagFloor) {
+      outY = p1TagFloor;
+    }
+    if (Math.abs(outX - state.p2.x) < 76 && outY > p2TagFloor) {
+      outY = p2TagFloor;
+    }
+
+    // Stagger vertically & subtly fan horizontally if colliding with active popups
+    let collisionCount = 0;
+    for (let pass = 0; pass < 6; pass++) {
+      let overlaps = false;
+      for (let i = 0; i < state.floatingTexts.length; i++) {
+        const other = state.floatingTexts[i];
+        if (
+          Math.abs(other.x - outX) < 92 &&
+          Math.abs(other.y - outY) < 26
+        ) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) break;
+      collisionCount += 1;
+      outY -= 26;
+    }
+    if (collisionCount > 0) {
+      const side = collisionCount % 2 === 1 ? -1 : 1;
+      outX += side * 14;
+      vx = side * (46 + Math.min(3, collisionCount) * 12);
+    }
+  } else {
+    // Lane 2 (active skill names): keep clear of any existing Lane 2 label near x
+    for (let i = 0; i < state.floatingTexts.length; i++) {
+      const other = state.floatingTexts[i];
+      if (
+        other.lane === 2 &&
+        Math.abs(other.x - outX) < 110 &&
+        Math.abs(other.y - outY) < 24
+      ) {
+        outY -= 24;
+      }
+    }
+  }
+
+  outY = Math.max(84, outY);
+
   state.floatingTexts.push(
     acquireFloatingText(
       pools,
       state.nextEntityId++,
-      x,
-      y,
-      -72,
+      outX,
+      outY,
+      vy,
       text,
       color,
       scale,
       0.78,
       0.78,
+      vx,
+      lane,
     ),
   );
 }
@@ -3558,10 +3616,11 @@ function startSignatureComboSkill(
   spawnFloatingText(
     state,
     f.x,
-    f.y - 190,
+    f.y - 252 * (f.scale ?? 1),
     skill.shortLabel.toUpperCase(),
     skill.accent,
     0.88,
+    2,
   );
   impulseNearbyLanterns(state, f.x, 1.5, 240);
 
@@ -4933,7 +4992,7 @@ function updateFighter(
             ? Math.max(baseSlamDmg, opponent.hp)
             : baseSlamDmg;
         opponent.hp = Math.max(0, opponent.hp - slamDmg);
-        opponent.hitFlashTimer = 0.16;
+        opponent.hitFlashTimer = 0.034;
         addEnergyWithEnchantment(f, GRAPPLE_SPECS.energyGain, 1, state);
         addEnergyWithEnchantment(opponent, 7, 1, state);
 
@@ -7536,7 +7595,7 @@ function applyDamageHit(
       applyElementalStyleEffect(state, attacker, defender, impactX, impactY);
     }
 
-    defender.hitFlashTimer = isCrit ? 0.16 : 0.11;
+    defender.hitFlashTimer = 0.034;
     const soakedEnergyMult =
       defender.soakedTimer > 0
         ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus
@@ -8939,6 +8998,7 @@ function snapshotPrevVisualState(state: GameState) {
   const ftArr = state.floatingTexts;
   for (let i = 0; i < ftArr.length; i++) {
     const ft = ftArr[i];
+    ft.prevX = ft.x;
     ft.prevY = ft.y;
   }
 
@@ -9083,7 +9143,7 @@ export function stepGame(
       winner.actionTime = 0;
       winner.invulnTimer = 0.45;
       loser.hp = Math.max(0, loser.hp - 28);
-      loser.hitFlashTimer = 0.35;
+      loser.hitFlashTimer = 0.034;
       loser.action = 'knockdown';
       loser.knockdownPhase = 'trip';
       loser.knockdownSlammed = false;
@@ -9367,6 +9427,8 @@ export function stepGame(
     const ft = ftArr[i];
     ft.life -= dt;
     if (ft.life > 0) {
+      ft.x += (ft.vx ?? 0) * dt;
+      ft.vx = (ft.vx ?? 0) * ftDrag;
       ft.y += ft.vy * dt;
       ft.vy *= ftDrag;
       ftArr[ftWrite++] = ft;
@@ -10504,7 +10566,7 @@ function stepRaidAndStageHazards(
           target.hp = Math.max(1, target.hp - 7);
           target.action = 'stunned';
           target.stunTimer = Math.max(target.stunTimer, 0.65);
-          target.hitFlashTimer = 0.16;
+          target.hitFlashTimer = 0.034;
           spawnFloatingText(
             state,
             target.x,

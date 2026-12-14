@@ -1074,10 +1074,6 @@ export function TouchControls({
         >
           <span className="w-[62%] h-[62%] rounded-full border border-amber-100/25" />
         </div>
-
-        <span className="pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 text-touch-sub font-medium tracking-wide text-amber-100/70 whitespace-nowrap">
-          Auto-Guard · 2× Dash
-        </span>
       </div>
 
       {/* Crew Tag Assist (only when 3v3 Crew Battle active) */}

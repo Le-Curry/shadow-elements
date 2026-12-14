@@ -52,7 +52,6 @@ import {
   drawSculptedHead,
   drawSculptedLimb,
   drawSculptedTorso,
-  drawStrikerWrapBands,
   drawTabiBoot,
 } from './silhouetteAnatomy';
 import {
@@ -98,6 +97,90 @@ import {
 } from './types';
 
 let activeFrameWindX = 0;
+
+// Cached singleton offscreen canvases for 100% seam-free outer-perimeter silhouette halos
+const SIL_SCRATCH_W = 520;
+const SIL_SCRATCH_H = 360;
+const SIL_SCRATCH_OX = 260;
+const SIL_SCRATCH_OY = 290;
+const SIL_SCRATCH_DPR = 2;
+
+let silMaskCanvas: HTMLCanvasElement | null = null;
+let silMaskCtx: CanvasRenderingContext2D | null = null;
+let silRingCanvas: HTMLCanvasElement | null = null;
+let silRingCtx: CanvasRenderingContext2D | null = null;
+
+function ensureSilhouettePerimeterCanvases(): {
+  maskCanvas: HTMLCanvasElement;
+  maskCtx: CanvasRenderingContext2D;
+  ringCanvas: HTMLCanvasElement;
+  ringCtx: CanvasRenderingContext2D;
+} | null {
+  if (typeof document === 'undefined') return null;
+  if (!silMaskCanvas || !silMaskCtx) {
+    silMaskCanvas = document.createElement('canvas');
+    silMaskCanvas.width = SIL_SCRATCH_W * SIL_SCRATCH_DPR;
+    silMaskCanvas.height = SIL_SCRATCH_H * SIL_SCRATCH_DPR;
+    silMaskCtx = silMaskCanvas.getContext('2d');
+  }
+  if (!silRingCanvas || !silRingCtx) {
+    silRingCanvas = document.createElement('canvas');
+    silRingCanvas.width = SIL_SCRATCH_W * SIL_SCRATCH_DPR;
+    silRingCanvas.height = SIL_SCRATCH_H * SIL_SCRATCH_DPR;
+    silRingCtx = silRingCanvas.getContext('2d');
+  }
+  if (!silMaskCanvas || !silMaskCtx || !silRingCanvas || !silRingCtx) {
+    return null;
+  }
+  return {
+    maskCanvas: silMaskCanvas,
+    maskCtx: silMaskCtx,
+    ringCanvas: silRingCanvas,
+    ringCtx: silRingCtx,
+  };
+}
+
+function drawOuterPerimeterHalos(
+  ctx: CanvasRenderingContext2D,
+  ringCtx: CanvasRenderingContext2D,
+  ringCanvas: HTMLCanvasElement,
+  maskCanvas: HTMLCanvasElement,
+  drawX: number,
+  drawY: number,
+  offsets: ReadonlyArray<readonly [number, number]>,
+  color: string,
+  alpha: number,
+) {
+  if (alpha <= 0.01) return;
+  ringCtx.globalCompositeOperation = 'source-over';
+  ringCtx.setTransform(SIL_SCRATCH_DPR, 0, 0, SIL_SCRATCH_DPR, 0, 0);
+  ringCtx.clearRect(0, 0, SIL_SCRATCH_W, SIL_SCRATCH_H);
+
+  for (let i = 0; i < offsets.length; i++) {
+    const [dx, dy] = offsets[i];
+    ringCtx.drawImage(maskCanvas, dx, dy, SIL_SCRATCH_W, SIL_SCRATCH_H);
+  }
+
+  ringCtx.globalCompositeOperation = 'source-in';
+  ringCtx.fillStyle = color;
+  ringCtx.fillRect(0, 0, SIL_SCRATCH_W, SIL_SCRATCH_H);
+
+  // Strip 100% of interior silhouette overlap so zero outline pixels ever appear inside joints or faded bodies
+  ringCtx.globalCompositeOperation = 'destination-out';
+  ringCtx.drawImage(maskCanvas, 0, 0, SIL_SCRATCH_W, SIL_SCRATCH_H);
+  ringCtx.globalCompositeOperation = 'source-over';
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(
+    ringCanvas,
+    drawX - SIL_SCRATCH_OX,
+    drawY - SIL_SCRATCH_OY,
+    SIL_SCRATCH_W,
+    SIL_SCRATCH_H,
+  );
+  ctx.restore();
+}
 
 interface WeatherParticleSeed {
   xFrac: number;
@@ -2229,7 +2312,7 @@ export function drawFighterSilhouette(
     ? 0.42 + 0.52 * (Math.sin(elapsed * 58) > 0 ? 1 : 0.28)
     : 1;
   const alpha = (options?.alpha ?? 1) * phaseFlicker;
-  const fill = options?.isHitFlash ? '#fff3e0' : options?.tint ?? '#070505';
+  const fill = options?.tint ?? '#070505';
   const isEnergized = options?.isEnergized ?? false;
   const isAttackGlow = options?.isAttackGlow ?? false;
   const isSuperFreeze = options?.isSuperFreeze ?? false;
@@ -2599,10 +2682,6 @@ export function drawFighterSilhouette(
   const gfx = getActiveGraphicsSettings();
   const cbAssist = getColorblindAssist();
   const isLowGfx = gfx.preset === 'low';
-  const innerFold =
-    gfx.rimLighting && !options?.tint && !options?.isHitFlash
-      ? 'rgba(72, 66, 92, 0.56)'
-      : null;
   const isGroundedStance =
     options?.action === 'idle' ||
     options?.action === 'block' ||
@@ -2672,7 +2751,7 @@ export function drawFighterSilhouette(
     build.bracerFlare * 0.8,
   );
   drawHandSilhouette(ctx, pose.backElbow, pose.backHand, build, isOpenPalm);
-  const isPlainSilhouette = Boolean(options?.tint || options?.isHitFlash);
+  const isPlainSilhouette = Boolean(options?.tint);
   if (
     (style === 'wind' ||
       style === 'ice' ||
@@ -2685,9 +2764,7 @@ export function drawFighterSilhouette(
     const offhandTint =
       options?.tint && options?.includeWeaponInTint
         ? options.tint
-        : options?.isHitFlash
-          ? '#fff3e0'
-          : undefined;
+        : undefined;
     if (!options?.tint || options?.includeWeaponInTint) {
       if (style === 'void') {
         drawEclipseOdachi(
@@ -3017,7 +3094,7 @@ export function drawFighterSilhouette(
     0.42,
     build.thighBulge * facing,
     build.thighBulge * 0.45 * -facing,
-    innerFold,
+    null,
   );
   drawSculptedLimb(
     ctx,
@@ -3028,14 +3105,12 @@ export function drawFighterSilhouette(
     0.34,
     0.45 * facing,
     build.shinBulge * facing,
-    innerFold,
+    null,
   );
   drawLegGarmentDrape(ctx, style, pose.frontHip, pose.frontKnee, facing, null, pose.frontFoot);
   drawTabiBoot(ctx, pose.frontKnee, pose.frontFoot, facing, build, clampFeet, isGroundedStance, null);
   // Hanging dual front waist-cloth panels (tare / sash flaps) draping naturally between thighs
   drawFrontWaistTare(ctx, style, pose, facing, elapsed, fill);
-  void innerFold;
-  void drawStrikerWrapBands;
 
   // 5. Sculpted head silhouette (brow/jawline profile) & distinct canonical headgear (pure unbroken #070505)
   ctx.fillStyle = fill;
@@ -3796,11 +3871,11 @@ export function drawFighterSilhouette(
       elapsed,
       isEnergized,
       isAttackGlow,
-      options?.isHitFlash ? '#fff3e0' : undefined,
+      undefined,
       options?.action,
     );
     // Subtle secondary enchantment hilt gem glint (preserves weapon's elemental blade colors)
-    if (options?.enchantment && !options?.isHitFlash) {
+    if (options?.enchantment) {
       const ench = ENCHANTMENT_SPECS[options.enchantment];
       const wdx = pose.weaponTip.x - pose.weaponBase.x;
       const wdy = pose.weaponTip.y - pose.weaponBase.y;
@@ -3852,7 +3927,7 @@ export function drawFighterSilhouette(
     0.44,
     build.armBulge * facing,
     build.armBulge * 0.55 * -facing,
-    innerFold,
+    null,
   );
   drawSculptedLimb(
     ctx,
@@ -3863,12 +3938,9 @@ export function drawFighterSilhouette(
     0.36,
     build.armBulge * 0.52 * facing,
     0.42,
-    innerFold,
+    null,
     build.bracerFlare,
   );
-  if (innerFold && build.garment === 'striker') {
-    drawStrikerWrapBands(ctx, pose.frontElbow, pose.frontHand, build.forearmA, build.forearmB, innerFold);
-  }
   drawHandSilhouette(ctx, pose.frontElbow, pose.frontHand, build, isOpenPalm);
   drawFighterLimbAccents(ctx, style, pose, facing, fill, isPlainSilhouette);
 
@@ -4490,72 +4562,121 @@ function renderSingleFighter(
             ? 0.58
             : 1;
 
-  // Strict outer-perimeter-only silhouettes drawn BEHIND the opaque #070505 body:
-  // 100% of internal joint/limb overlaps are occluded, leaving zero inner lines or seams.
+  // Strict outer-perimeter-only composite halos via offscreen destination-out mask:
+  // 100% of internal joint/limb overlaps and semi-transparent interior artifacts are eliminated.
   const useHighContrast = getHighContrastOutlines();
   const rimContrast = getRimLightContrast();
+  const showHitRimFlash = !isSuperFreezeActor && f.hitFlashTimer > 0;
   const invScaleX = 1 / Math.max(0.5, totalScaleX);
   const invScaleY = 1 / Math.max(0.5, totalScaleY);
+  const needsHc = useHighContrast && baseAlpha > 0.25;
+  const needsRim = !needsHc && rimContrast > 0 && baseAlpha > 0.35;
 
-  if (useHighContrast && baseAlpha > 0.25) {
-    const hcColor = f.id === 'p1' ? '#fef08a' : '#67e8f9';
-    const ox = 1.5 * invScaleX;
-    const oy = 1.5 * invScaleY;
-    for (const [dx, dy] of [
-      [-ox, 0],
-      [ox, 0],
-      [0, -oy],
-      [0, oy],
-    ] as const) {
-      ctx.save();
-      ctx.translate(dx, dy);
-      drawFighterSilhouette(ctx, f.style, pose, f.facing, animElapsed, {
-        alpha: baseAlpha * 0.92,
-        tint: hcColor,
+  if (needsHc || needsRim || showHitRimFlash) {
+    const scratch = ensureSilhouettePerimeterCanvases();
+    if (scratch) {
+      const {maskCanvas, maskCtx, ringCanvas, ringCtx} = scratch;
+      maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.setTransform(SIL_SCRATCH_DPR, 0, 0, SIL_SCRATCH_DPR, 0, 0);
+      maskCtx.clearRect(0, 0, SIL_SCRATCH_W, SIL_SCRATCH_H);
+      maskCtx.save();
+      maskCtx.translate(SIL_SCRATCH_OX - drawX, SIL_SCRATCH_OY - drawY);
+      drawFighterSilhouette(maskCtx, f.style, pose, f.facing, animElapsed, {
+        alpha: 1,
+        tint: '#070505',
         includeWeaponInTint: true,
         isDisarmed,
         action,
       });
-      ctx.restore();
-    }
-  } else if (rimContrast > 0 && baseAlpha > 0.35) {
-    const rimRatio = rimContrast / 100;
-    const rim = arena ? ARENA_RIM_SPECS[arena] : null;
-    const lightDirX =
-      rim && rim.dx !== 0
-        ? rim.dx > 0
-          ? 1
-          : -1
-        : drawX < ARENA_WIDTH * 0.5
-          ? 1
-          : -1;
-    const lightDirY = rim && rim.dy > 0 ? 1 : -1;
-    const elemSpec = FIGHTER_SPECS[f.style];
-    const rimOffset = (0.95 + rimRatio * 1.15);
-    ctx.save();
-    ctx.translate(
-      lightDirX * rimOffset * invScaleX,
-      lightDirY * (rimOffset * 0.72) * invScaleY,
-    );
-    drawFighterSilhouette(ctx, f.style, pose, f.facing, animElapsed, {
-      alpha: baseAlpha * (0.28 + rimRatio * 0.68),
-      tint: elemSpec.accentPrimary,
-      includeWeaponInTint: true,
-      isDisarmed,
-      action,
-    });
-    ctx.restore();
-    if (rimRatio >= 0.55) {
-      ctx.save();
-      ctx.translate(-lightDirX * 1.1 * invScaleX, -lightDirY * 0.8 * invScaleY);
-      drawFighterSilhouette(ctx, f.style, pose, f.facing, animElapsed, {
-        alpha: baseAlpha * (rimRatio - 0.45) * 0.48,
-        tint: elemSpec.accentSecondary,
-        includeWeaponInTint: true,
-        isDisarmed,
-        action,
-      });
-      ctx.restore();
+      maskCtx.restore();
+
+      if (needsHc) {
+        const hcColor = f.id === 'p1' ? '#fef08a' : '#67e8f9';
+        const ox = 1.6 * invScaleX;
+        const oy = 1.6 * invScaleY;
+        drawOuterPerimeterHalos(
+          ctx,
+          ringCtx,
+          ringCanvas,
+          maskCanvas,
+          drawX,
+          drawY,
+          [
+            [-ox, 0],
+            [ox, 0],
+            [0, -oy],
+            [0, oy],
+          ],
+          hcColor,
+          baseAlpha * 0.92,
+        );
+      } else if (needsRim) {
+        const rimRatio = rimContrast / 100;
+        const rim = arena ? ARENA_RIM_SPECS[arena] : null;
+        const lightDirX =
+          rim && rim.dx !== 0
+            ? rim.dx > 0
+              ? 1
+              : -1
+            : drawX < ARENA_WIDTH * 0.5
+              ? 1
+              : -1;
+        const lightDirY = rim && rim.dy > 0 ? 1 : -1;
+        const elemSpec = FIGHTER_SPECS[f.style];
+        const rimOffset = 1.1 + rimRatio * 1.2;
+        drawOuterPerimeterHalos(
+          ctx,
+          ringCtx,
+          ringCanvas,
+          maskCanvas,
+          drawX,
+          drawY,
+          [
+            [
+              lightDirX * rimOffset * invScaleX,
+              lightDirY * (rimOffset * 0.72) * invScaleY,
+            ],
+          ],
+          elemSpec.accentPrimary,
+          baseAlpha * (0.28 + rimRatio * 0.68),
+        );
+        if (rimRatio >= 0.55) {
+          drawOuterPerimeterHalos(
+            ctx,
+            ringCtx,
+            ringCanvas,
+            maskCanvas,
+            drawX,
+            drawY,
+            [[-lightDirX * 1.15 * invScaleX, -lightDirY * 0.85 * invScaleY]],
+            elemSpec.accentSecondary,
+            baseAlpha * (rimRatio - 0.45) * 0.48,
+          );
+        }
+      }
+
+      if (showHitRimFlash) {
+        const elemSpec = FIGHTER_SPECS[f.style];
+        const hx = 2.1 * invScaleX;
+        const hy = 2.1 * invScaleY;
+        const flashNorm = Math.max(0, Math.min(1, f.hitFlashTimer / 0.034));
+        drawOuterPerimeterHalos(
+          ctx,
+          ringCtx,
+          ringCanvas,
+          maskCanvas,
+          drawX,
+          drawY,
+          [
+            [-hx, 0],
+            [hx, 0],
+            [0, -hy],
+            [0, hy],
+          ],
+          elemSpec.accentSecondary,
+          baseAlpha * (0.55 + 0.35 * flashNorm),
+        );
+      }
     }
   }
 
@@ -4576,7 +4697,7 @@ function renderSingleFighter(
       !isSuperFreezeActor &&
       f.maxGuardPoise > 0 &&
       f.guardPoise < f.maxGuardPoise * 0.25,
-    isHitFlash: !isSuperFreezeActor && f.hitFlashTimer > 0,
+    isHitFlash: false,
     isIronWillFlash: !isSuperFreezeActor && f.ironWillFlashTimer > 0,
     isDisarmed,
     isDisarmFlash: !isSuperFreezeActor && f.disarmFlashTimer > 0,
@@ -6522,10 +6643,12 @@ export function renderGameFrame(
       const fontSize = Math.round(
         22 * ft.scale * clampedTextScale * popupSizeMult,
       );
+      const ftX =
+        ft.prevX !== undefined ? ft.prevX + (ft.x - ft.prevX) * a : ft.x;
       const ftY =
         ft.prevY !== undefined ? ft.prevY + (ft.y - ft.prevY) * a : ft.y;
-      const drawX = Math.max(92, Math.min(ARENA_WIDTH - 92, ft.x));
-      const drawY = Math.max(76, ftY);
+      const drawX = Math.max(92, Math.min(ARENA_WIDTH - 92, ftX));
+      const drawY = Math.max(82, ftY);
       ctx.save();
       ctx.globalAlpha = Math.min(1, t * 2);
       ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;

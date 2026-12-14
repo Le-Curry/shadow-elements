@@ -949,8 +949,8 @@ export function resolveAllControlPositions(
     col1X - (Math.max(util * 0.5, col1RadiusX) + baseGap + dashRadiusX);
   const dashY = vh - padBottom - util * Math.max(1, c.dash.scale) * 0.5;
 
-  // Left Virtual Joystick (with 18px bottom space for "Auto-Guard · 2x Dash" caption)
-  const joyCaptionH = 18;
+  // Left Virtual Joystick anchored cleanly at bottom-left
+  const joyCaptionH = 0;
   const joyHalf = dpad * Math.max(1, c.joystick.scale) * 0.5;
   const joyX = padLeft + joyHalf;
   const joyY = vh - padBottom - joyCaptionH - joyHalf;
