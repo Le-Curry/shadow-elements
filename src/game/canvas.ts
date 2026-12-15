@@ -4,7 +4,20 @@
  * while keeping all physics, hitboxes, and draw calls in fixed logical coordinates.
  */
 
-export const MAX_CANVAS_DPR = 1.5;
+export function isMobileTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.matchMedia('(any-pointer: coarse)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const MAX_CANVAS_DPR = isMobileTouchDevice() ? 1 : 1.5;
 
 export function syncCanvasDpr(
   canvas: HTMLCanvasElement,

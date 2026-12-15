@@ -1,3 +1,5 @@
+import {isMobileTouchDevice} from './canvas';
+
 export type GraphicsQualityPreset = 'low' | 'medium' | 'high' | 'custom';
 export type DprScaleOption = 1 | 1.25 | 1.5 | 2;
 export type ParticleDensityOption = 0.3 | 0.65 | 1;
@@ -147,6 +149,7 @@ export function setActiveGraphicsSettings(next: GraphicsSettings): void {
 export function getEffectiveCanvasDprCap(
   settings: GraphicsSettings = activeGraphicsSettings,
 ): number {
+  if (isMobileTouchDevice()) return 1;
   const desktop = isDesktopGraphicsDevice();
   if (!desktop && settings.dprScale > 1.5) return 1.5;
   return settings.dprScale;

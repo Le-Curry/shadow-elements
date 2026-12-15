@@ -66,7 +66,7 @@ import {
   DEFAULT_P1_PERKS,
   DEFAULT_P2_PERKS,
 } from '../game/constants';
-import {getCanvasTextScale, syncCanvasDpr} from '../game/canvas';
+import {getCanvasTextScale, isMobileTouchDevice, syncCanvasDpr} from '../game/canvas';
 import {createVfxObjectPools, type VfxObjectPools} from '../game/vfxPools';
 import {
   createGamepadPollTracker,
@@ -2622,7 +2622,7 @@ export function MatchArena({
         }
       }
 
-      const frameCap60 = getFrameRateCapMode() === '60fps';
+      const frameCap60 = getFrameRateCapMode() === '60fps' || isMobileTouchDevice();
       const shouldRenderCanvas =
         !frameCap60 ||
         lastRenderTimeMs === 0 ||
