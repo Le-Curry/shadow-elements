@@ -21,3 +21,13 @@ A fast-paced, *Shadow Fight 2*-inspired martial arts fighting game featuring ele
    ```bash
   git clone https://github.com/Le-Curry/shadow-elements.git
   cd shadow-elements
+   ```
+2. Install dependencies:
+   ```bash
+   npm install --legacy-peer-deps
+   ```
+3. Start the development server:
+   ```bash
+   npm run dev
+   ```
+   ```
