@@ -386,6 +386,8 @@ export const MARTIAL_PERK_LIST: MartialPerkId[] = [
   'acrobat',
   'energy_siphon',
   'second_wind',
+  'shadow_reflex',
+  'iron_fist',
 ];
 
 export const MARTIAL_PERK_SPECS: Record<MartialPerkId, MartialPerkSpec> = {
@@ -435,6 +437,22 @@ export const MARTIAL_PERK_SPECS: Record<MartialPerkId, MartialPerkSpec> = {
     summary:
       'Once per match, dropping below 25% HP triggers an elemental surge aura that restores 15% HP and grants +25% Surge energy.',
     accent: '#a78bfa',
+  },
+  shadow_reflex: {
+    id: 'shadow_reflex',
+    name: 'Shadow Reflex',
+    tag: 'Evasion',
+    summary:
+      'Evading an attack with Shadow-Step Dodge immediately cuts active Signature Skill cooldowns by 1.5s and grants +15% dash and walk speed for 1.5s.',
+    accent: '#c084fc',
+  },
+  iron_fist: {
+    id: 'iron_fist',
+    name: 'Iron Fist',
+    tag: 'Striker',
+    summary:
+      'Boosts Kicks, Low Sweeps, Throws, and unarmed strikes by +25% damage and +20% guard-poise damage, and prevents disarm stagger penalties.',
+    accent: '#f97316',
   },
 };
 
@@ -708,6 +726,14 @@ export interface EnchantmentSpec {
   summary: string;
 }
 
+export const WEAPON_ENCHANTMENT_LIST: WeaponEnchantment[] = [
+  'lifesteal',
+  'overcharge',
+  'iron_will',
+  'keen_edge',
+  'elemental_conduit',
+];
+
 export const ENCHANTMENT_SPECS: Record<WeaponEnchantment, EnchantmentSpec> = {
   lifesteal: {
     id: 'lifesteal',
@@ -735,6 +761,24 @@ export const ENCHANTMENT_SPECS: Record<WeaponEnchantment, EnchantmentSpec> = {
     glowColor: 'rgba(203, 213, 225, 0.32)',
     summary:
       'Poise through 1 Light Attack during Heavy wind-up without flinching (4s cooldown).',
+  },
+  keen_edge: {
+    id: 'keen_edge',
+    name: 'Keen Edge',
+    auraLabel: 'Silver-Gold Aura',
+    color: '#fde68a',
+    glowColor: 'rgba(253, 230, 138, 0.34)',
+    summary:
+      'Boosts weapon Critical Hit and Head Hit damage multipliers by +20% and automatically wins Weapon Clashes against non-Keen rivals.',
+  },
+  elemental_conduit: {
+    id: 'elemental_conduit',
+    name: 'Elemental Conduit',
+    auraLabel: 'Prismatic Aura',
+    color: '#38bdf8',
+    glowColor: 'rgba(56, 189, 248, 0.34)',
+    summary:
+      'Extends Elemental Style Effect duration and potency by +25%, and deals +15% bonus damage against foes afflicted by an elemental debuff.',
   },
 };
 

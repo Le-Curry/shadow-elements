@@ -3900,6 +3900,47 @@ export function drawFighterSilhouette(
       ctx.fill();
       ctx.restore();
     }
+    // Keen Edge silver-gold outer-edge glint pulse on Heavy swings and Critical impacts (zero shadowBlur)
+    if (
+      options?.enchantment === 'keen_edge' &&
+      ((options.action === 'attack_heavy' && options.isAttackGlow) ||
+        options.isCritFlash)
+    ) {
+      const pulse = 0.72 + Math.sin(elapsed * 24) * 0.28;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92 * pulse;
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pose.weaponBase.x, pose.weaponBase.y);
+      ctx.lineTo(pose.weaponTip.x, pose.weaponTip.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(pose.weaponBase.x, pose.weaponBase.y);
+      ctx.lineTo(pose.weaponTip.x, pose.weaponTip.y);
+      ctx.stroke();
+
+      const tx = pose.weaponTip.x;
+      const ty = pose.weaponTip.y;
+      const starR = 6.5 * pulse;
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - starR * 1.4);
+      ctx.lineTo(tx + starR * 0.32, ty - starR * 0.32);
+      ctx.lineTo(tx + starR * 1.4, ty);
+      ctx.lineTo(tx + starR * 0.32, ty + starR * 0.32);
+      ctx.lineTo(tx, ty + starR * 1.4);
+      ctx.lineTo(tx - starR * 0.32, ty + starR * 0.32);
+      ctx.lineTo(tx - starR * 1.4, ty);
+      ctx.lineTo(tx - starR * 0.32, ty - starR * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     // Brief flame edge glow along Kazan's katana during Round 1 draw
     if (style === 'fire' && options?.action === 'intro' && introP >= 0.36 && introP <= 0.74) {
       const fAlpha = Math.sin(((introP - 0.36) / 0.38) * Math.PI);
@@ -9724,6 +9765,80 @@ export function getPreviewMotion(
       };
     }
 
+    case 'enchant_keen_edge': {
+      const dur = spec.heavy.windup + spec.heavy.active + spec.heavy.recovery;
+      const cycle = dur + 0.55;
+      const t = elapsed % cycle;
+      const inAtk = t < dur;
+      const active = inAtk && t >= spec.heavy.windup && t <= spec.heavy.windup + spec.heavy.active;
+      return {
+        x: baseX + (active ? 14 : 0),
+        y: floorY,
+        action: inAtk ? 'attack_heavy' : 'idle',
+        actionTime: inAtk ? t : 0,
+        actionDuration: dur,
+        comboStep: 1,
+        isAttackGlow: active,
+        isBlock: false,
+        isEnergized: false,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        enchantment: 'keen_edge',
+        showWeaponTrail: inAtk && t >= spec.heavy.windup * 0.75,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+      };
+    }
+
+    case 'enchant_elemental_conduit': {
+      const skill = getFighterComboSkill(style, 1);
+      const dur = skill.steps.reduce((acc, s) => acc + s.duration, 0);
+      const cycle = dur + 0.5;
+      const t = elapsed % cycle;
+      const inSkill = t < dur;
+      let acc = 0;
+      let visualAction: FighterAction = 'attack_light';
+      let visualVariant: AttackVariant = 'neutral';
+      let stepTime = 0;
+      let stepDur = 0.25;
+      let comboStep: 1 | 2 | 3 = 1;
+      let isGlow = false;
+      for (const s of skill.steps) {
+        if (t < acc + s.duration) {
+          visualAction = s.visualAction;
+          visualVariant = s.attackVariant;
+          stepTime = t - acc;
+          stepDur = s.duration;
+          comboStep = s.comboStep;
+          isGlow = s.hitAt >= 0 && stepTime >= s.hitAt && stepTime <= s.hitAt + 0.1;
+          break;
+        }
+        acc += s.duration;
+      }
+      return {
+        x: baseX + (inSkill ? 14 : 0),
+        y: floorY,
+        action: inSkill ? visualAction : 'idle',
+        actionTime: inSkill ? stepTime : 0,
+        actionDuration: inSkill ? stepDur : 1,
+        comboStep,
+        attackVariant: visualVariant,
+        isAttackGlow: isGlow,
+        isBlock: false,
+        isEnergized: inSkill,
+        isDisarmed: false,
+        isIronWillFlash: false,
+        enchantment: 'elemental_conduit',
+        showWeaponTrail: inSkill,
+        showKickTrail: false,
+        loopProgress: t / cycle,
+        windupRatio: 0,
+        activeRatio: 1,
+      };
+    }
+
     case 'light_forward':
     case 'light_up':
     case 'light_down':
@@ -10474,6 +10589,7 @@ function getPreviewKeyStripTokens(
     case 'heavy':
     case 'enchant_lifesteal':
     case 'enchant_iron_will':
+    case 'enchant_keen_edge':
       return ['heavy'];
     case 'heavy_forward':
       return ['fwd', 'heavy'];
@@ -10487,6 +10603,7 @@ function getPreviewKeyStripTokens(
     case 'throw':
       return ['throw'];
     case 'skill':
+    case 'enchant_elemental_conduit':
       return ['skill'];
     case 'skill_1':
       return ['skill1'];
@@ -10559,6 +10676,7 @@ function getActivePreviewInputs(
     case 'heavy':
     case 'enchant_lifesteal':
     case 'enchant_iron_will':
+    case 'enchant_keen_edge':
       return m.actionTime < 0.22 ? ['heavy'] : [];
     case 'dir_lights': {
       const d: PreviewInputToken =
@@ -10581,6 +10699,7 @@ function getActivePreviewInputs(
     case 'throw':
       return m.actionTime < 0.18 ? ['throw'] : [];
     case 'skill':
+    case 'enchant_elemental_conduit':
       return m.actionTime < 0.22 ? ['skill'] : [];
     case 'skill_1':
       return m.actionTime < 0.22 ? ['skill1'] : [];
@@ -11502,7 +11621,8 @@ export function computePreviewDummy(
     previewId === 'heavy_forward' ||
     previewId === 'heavy_air' ||
     previewId === 'dir_heavies' ||
-    previewId === 'enchant_lifesteal';
+    previewId === 'enchant_lifesteal' ||
+    previewId === 'enchant_keen_edge';
   const hitNow = m.isAttackGlow;
   const recentRecoil =
     m.action !== 'idle' &&
@@ -11985,6 +12105,7 @@ export function renderMovePreview(
         previewId === 'dir_heavies'),
     enchantment: m.enchantment,
     action: m.action,
+    isCritFlash: previewId === 'enchant_keen_edge' && m.isAttackGlow,
     clothKey: `preview_${style}_${previewId}`,
   });
 
@@ -12300,15 +12421,33 @@ export function renderMovePreview(
     }
   }
 
-  // Rising crimson lifesteal / golden overcharge particles in enchantment preview
-  if (previewId === 'enchant_lifesteal' || previewId === 'enchant_overcharge') {
-    const pColor = previewId === 'enchant_lifesteal' ? '#ef4444' : '#facc15';
+  // Rising crimson lifesteal / golden overcharge / keen-edge / elemental conduit particles in enchantment preview
+  if (
+    previewId === 'enchant_lifesteal' ||
+    previewId === 'enchant_overcharge' ||
+    previewId === 'enchant_keen_edge' ||
+    previewId === 'enchant_elemental_conduit'
+  ) {
+    const pColor =
+      previewId === 'enchant_lifesteal'
+        ? '#ef4444'
+        : previewId === 'enchant_overcharge'
+          ? '#facc15'
+          : previewId === 'enchant_keen_edge'
+            ? '#fde68a'
+            : spec.accentSecondary;
     ctx.save();
     ctx.fillStyle = pColor;
     for (let i = 0; i < 6; i++) {
       const prog = (elapsed * 1.1 + i * 0.17) % 1;
-      const px = m.x + Math.sin(i * 2.1 + elapsed * 2) * 26;
-      const py = floorY - 18 - prog * 124;
+      const px =
+        previewId === 'enchant_elemental_conduit'
+          ? pose.weaponTip.x + Math.cos(i * 1.9 + elapsed * 5) * 14
+          : m.x + Math.sin(i * 2.1 + elapsed * 2) * 26;
+      const py =
+        previewId === 'enchant_elemental_conduit'
+          ? pose.weaponTip.y + Math.sin(i * 1.9 + elapsed * 5) * 14 - prog * 18
+          : floorY - 18 - prog * 124;
       ctx.globalAlpha = Math.sin(prog * Math.PI) * 0.85;
       ctx.beginPath();
       ctx.arc(px, py, 2.5, 0, Math.PI * 2);

@@ -4,6 +4,7 @@ import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
   getComboRankLabel,
+  MARTIAL_PERK_SPECS,
 } from '../game/constants';
 import {resolveControllerBadges} from '../game/controllerTags';
 import {
@@ -30,6 +31,7 @@ import {
   ComboTracker,
   ElementStyle,
   HUDStateSnapshot,
+  MartialPerkId,
   NameplateStyleId,
   VoidStance,
   WeaponEnchantment,
@@ -592,6 +594,16 @@ const ENCHANTMENT_BADGE_STYLES: Record<
     text: 'text-slate-200',
     dot: 'bg-slate-200 shadow-[0_0_6px_rgba(226,232,240,0.8)]',
   },
+  keen_edge: {
+    border: 'border-amber-200/45 bg-[#1b160a]/82',
+    text: 'text-amber-100',
+    dot: 'bg-amber-200 shadow-[0_0_6px_rgba(254,240,138,0.85)]',
+  },
+  elemental_conduit: {
+    border: 'border-cyan-300/45 bg-[#091820]/82',
+    text: 'text-cyan-200',
+    dot: 'bg-cyan-300 shadow-[0_0_6px_rgba(56,189,248,0.85)]',
+  },
 };
 
 function EnchantmentBadge({
@@ -621,6 +633,41 @@ function EnchantmentBadge({
         </span>
       )}
     </span>
+  );
+}
+
+function PerkBadges({
+  perks,
+  align,
+}: {
+  perks: [MartialPerkId, MartialPerkId];
+  align: 'left' | 'right';
+}) {
+  return (
+    <div
+      className={`inline-flex items-center gap-1 flex-wrap ${
+        align === 'right' ? 'flex-row-reverse' : ''
+      }`}
+    >
+      {perks.map((perkId) => {
+        const spec = MARTIAL_PERK_SPECS[perkId];
+        return (
+          <span
+            key={perkId}
+            title={`${spec.name}: ${spec.summary}`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-amber-100/20 bg-[#09070a]/82 text-[9.5px] font-semibold tracking-wide text-amber-100/90 whitespace-nowrap ${
+              align === 'right' ? 'flex-row-reverse' : ''
+            }`}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{backgroundColor: spec.accent}}
+            />
+            <span>{spec.name}</span>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
@@ -1004,12 +1051,13 @@ export const MatchHUD = memo(function MatchHUD({
               </div>
             )}
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <EnchantmentBadge
                 enchantment={hud.p1.enchantment}
                 ironWillCooldown={hud.p1.ironWillCooldown}
                 align="left"
               />
+              <PerkBadges perks={hud.p1.perks} align="left" />
               {isAiVsAi &&
                 (() => {
                   const badge = AI_DIFFICULTY_BADGES[hud.ai1DifficultyLevel];
@@ -1085,6 +1133,11 @@ export const MatchHUD = memo(function MatchHUD({
                 </span>
               )}
               <ElementalStatusBadges fighter={hud.p1} />
+              {hud.p1.shadowReflexTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-fuchsia-400/65 bg-fuchsia-950/75 text-fuchsia-200 text-[10px] font-semibold whitespace-nowrap">
+                  Reflex {hud.p1.shadowReflexTimer.toFixed(1)}s
+                </span>
+              )}
               {hud.p1.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed
@@ -1402,6 +1455,11 @@ export const MatchHUD = memo(function MatchHUD({
                 </span>
               )}
               <ElementalStatusBadges fighter={hud.p2} alignRight />
+              {hud.p2.shadowReflexTimer > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-fuchsia-400/65 bg-fuchsia-950/75 text-fuchsia-200 text-[10px] font-semibold whitespace-nowrap">
+                  Reflex {hud.p2.shadowReflexTimer.toFixed(1)}s
+                </span>
+              )}
               {hud.p2.mistSlowTimer > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm border border-cyan-400/50 bg-cyan-950/65 text-cyan-200 text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
                   Slowed
@@ -1496,6 +1554,7 @@ export const MatchHUD = memo(function MatchHUD({
                     </span>
                   );
                 })()}
+              <PerkBadges perks={hud.p2.perks} align="right" />
               <EnchantmentBadge
                 enchantment={hud.p2.enchantment}
                 ironWillCooldown={hud.p2.ironWillCooldown}

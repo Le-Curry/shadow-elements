@@ -50,6 +50,7 @@ import {
   UNARMED_SPECS,
   VOID_STANCE_CYCLE,
   VOID_STANCE_DURATION,
+  WEAPON_ENCHANTMENT_LIST,
   getComboDamageScale,
   getKickAttackSpec,
 } from './constants';
@@ -115,6 +116,7 @@ import {
   SignatureComboStep,
 } from './skills';
 import {getStageShuffleEnabled} from './qolSettings';
+import {createSeededRng, generateMatchSeed, SeededRng} from './replay';
 import {
   ASSIST_COOLDOWN,
   computeTeamResonanceIds,
@@ -409,15 +411,16 @@ function clearElementalStatuses(f: Fighter) {
   f.venomTimer = 0;
   f.venomTickTimer = 0;
   f.statusFxTimer = 0;
+  f.debuffPotency = 1;
+  f.tailwindPotency = 1;
 }
 
-function hasAnyActiveElementalStatus(f: Fighter): boolean {
+function hasActiveElementalDebuff(f: Fighter): boolean {
   return (
     f.chillTimer > 0 ||
     f.burnTimer > 0 ||
     f.crackedGuardTimer > 0 ||
     f.soakedTimer > 0 ||
-    f.tailwindTimer > 0 ||
     f.galeLiftTimer > 0 ||
     f.shockTimer > 0 ||
     f.dazzleTimer > 0 ||
@@ -426,10 +429,29 @@ function hasAnyActiveElementalStatus(f: Fighter): boolean {
     f.bleedTimer > 0 ||
     f.meltdownTimer > 0 ||
     f.venomTimer > 0 ||
+    f.mistSlowTimer > 0
+  );
+}
+
+function hasActiveWeaponEnchantment(
+  state: GameState | undefined,
+  f: Fighter,
+  ench: WeaponEnchantment,
+): boolean {
+  return (
+    f.enchantment === ench &&
+    f.disarmTimer <= 0 &&
+    state?.mutator !== 'bare_knuckle'
+  );
+}
+
+function hasAnyActiveElementalStatus(f: Fighter): boolean {
+  return (
+    hasActiveElementalDebuff(f) ||
+    f.tailwindTimer > 0 ||
     f.counterStanceTimer > 0 ||
     f.glacialMirrorTimer > 0 ||
     f.stoneArmorTimer > 0 ||
-    f.mistSlowTimer > 0 ||
     f.voidPhaseTimer > 0
   );
 }
@@ -505,6 +527,8 @@ function resetTransientFighterState(f: Fighter, pools?: VfxObjectPools) {
   f.solarFlareFlashTimer = 0;
   f.secondWindFlashTimer = 0;
   f.critEyeFlashTimer = 0;
+  f.shadowReflexTimer = 0;
+  f.shadowReflexTriggeredThisDodge = false;
   clearElementalStatuses(f);
   f.buffer = null;
   if (pools) {
@@ -570,10 +594,22 @@ function applyElementalStyleEffect(
 ) {
   const style = attacker.style;
   const spec = ELEMENTAL_STYLE_EFFECTS[style];
+  const hasConduit = hasActiveWeaponEnchantment(
+    state,
+    attacker,
+    'elemental_conduit',
+  );
+  const mult = hasConduit ? 1.25 : 1;
+
+  if (style !== 'wind') {
+    defender.debuffPotency = hasActiveElementalDebuff(defender)
+      ? Math.max(defender.debuffPotency || 1, mult)
+      : mult;
+  }
 
   if (style === 'fire') {
     const isFresh = defender.burnTimer <= 0;
-    defender.burnTimer = ELEMENTAL_STATUS_DURATIONS.burn;
+    defender.burnTimer = ELEMENTAL_STATUS_DURATIONS.burn * mult;
     if (isFresh) {
       defender.burnTickTimer = ELEMENTAL_STATUS_DURATIONS.burnTickInterval;
       spawnFloatingText(state, defender.x, defender.y - 208, 'IGNITE!', spec.color, 0.86);
@@ -581,7 +617,7 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#fb923c', 6, 210, 'ember');
   } else if (style === 'earth') {
     const isFresh = defender.crackedGuardTimer <= 0;
-    defender.crackedGuardTimer = ELEMENTAL_STATUS_DURATIONS.cracked;
+    defender.crackedGuardTimer = ELEMENTAL_STATUS_DURATIONS.cracked * mult;
     if (isFresh) {
       defender.crackedGuardHits = 0;
       spawnFloatingText(state, defender.x, defender.y - 208, 'CRACKED!', spec.color, 0.86);
@@ -589,7 +625,7 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#fbbf24', 6, 240, 'spark');
   } else if (style === 'water') {
     const isFresh = defender.soakedTimer <= 0;
-    defender.soakedTimer = ELEMENTAL_STATUS_DURATIONS.soaked;
+    defender.soakedTimer = ELEMENTAL_STATUS_DURATIONS.soaked * mult;
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'SOAKED!', spec.color, 0.86);
     }
@@ -597,15 +633,22 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#7dd3fc', 5, 190, 'ember');
   } else if (style === 'wind') {
     const isFresh = attacker.tailwindTimer <= 0;
-    attacker.tailwindTimer = ELEMENTAL_STATUS_DURATIONS.tailwind;
-    defender.galeLiftTimer = ELEMENTAL_STATUS_DURATIONS.galeLift;
+    attacker.tailwindPotency =
+      attacker.tailwindTimer > 0
+        ? Math.max(attacker.tailwindPotency || 1, mult)
+        : mult;
+    attacker.tailwindTimer = ELEMENTAL_STATUS_DURATIONS.tailwind * mult;
+    defender.debuffPotency = hasActiveElementalDebuff(defender)
+      ? Math.max(defender.debuffPotency || 1, mult)
+      : mult;
+    defender.galeLiftTimer = ELEMENTAL_STATUS_DURATIONS.galeLift * mult;
     if (isFresh) {
       spawnFloatingText(state, attacker.x, attacker.y - 196, 'TAILWIND!', spec.color, 0.84);
     }
     pushParticle(state, attacker.x, attacker.y - 10, 0, 0, 26, '#34d399', 0.72, 0.28, 0.28, 0, 'ring');
   } else if (style === 'lightning') {
     const isFresh = defender.shockTimer <= 0;
-    defender.shockTimer = ELEMENTAL_STATUS_DURATIONS.shocked;
+    defender.shockTimer = ELEMENTAL_STATUS_DURATIONS.shocked * mult;
     if (isFresh) {
       defender.shockHitCount = 0;
       spawnFloatingText(state, defender.x, defender.y - 208, 'SHOCKED!', spec.color, 0.86);
@@ -613,16 +656,19 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#fde047', 6, 300, 'spark');
   } else if (style === 'ice') {
     const isFresh = defender.chillTimer <= 0;
-    defender.chillTimer = Math.max(defender.chillTimer, ELEMENTAL_STATUS_DURATIONS.chilled);
+    defender.chillTimer = Math.max(
+      defender.chillTimer,
+      ELEMENTAL_STATUS_DURATIONS.chilled * mult,
+    );
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'CHILLED!', spec.color, 0.86);
     }
     spawnSparks(state, impactX, impactY, '#bae6fd', 6, 175, 'ember');
   } else if (style === 'light') {
     const isFresh = defender.dazzleTimer <= 0;
-    defender.dazzleTimer = ELEMENTAL_STATUS_DURATIONS.dazzled;
+    defender.dazzleTimer = ELEMENTAL_STATUS_DURATIONS.dazzled * mult;
     if (isFresh) {
-      const heal = ELEMENTAL_STATUS_DURATIONS.dazzleHealAmount;
+      const heal = Math.round(ELEMENTAL_STATUS_DURATIONS.dazzleHealAmount * mult);
       if (attacker.hp > 0 && attacker.hp < attacker.maxHp) {
         attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
       }
@@ -634,21 +680,21 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#fef08a', 5, 180, 'ember');
   } else if (style === 'void') {
     const isFresh = defender.voidSiphonTimer <= 0;
-    defender.voidSiphonTimer = ELEMENTAL_STATUS_DURATIONS.siphon;
+    defender.voidSiphonTimer = ELEMENTAL_STATUS_DURATIONS.siphon * mult;
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'SIPHON!', spec.color, 0.86);
     }
     spawnSparks(state, impactX, impactY, '#c084fc', 6, 200, 'ember');
   } else if (style === 'wood') {
     const isFresh = defender.entangleTimer <= 0;
-    defender.entangleTimer = ELEMENTAL_STATUS_DURATIONS.entangle;
+    defender.entangleTimer = ELEMENTAL_STATUS_DURATIONS.entangle * mult;
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'ENTANGLED!', spec.color, 0.86);
     }
     spawnSparks(state, impactX, impactY, '#4ade80', 6, 185, 'ember');
   } else if (style === 'metal') {
     const isFresh = defender.bleedTimer <= 0;
-    defender.bleedTimer = ELEMENTAL_STATUS_DURATIONS.bleed;
+    defender.bleedTimer = ELEMENTAL_STATUS_DURATIONS.bleed * mult;
     if (isFresh) {
       defender.bleedTickTimer = ELEMENTAL_STATUS_DURATIONS.bleedTickInterval;
       spawnFloatingText(state, defender.x, defender.y - 208, 'BLEED!', spec.color, 0.86);
@@ -656,10 +702,12 @@ function applyElementalStyleEffect(
     spawnSparks(state, impactX, impactY, '#f43f5e', 6, 250, 'spark');
   } else if (style === 'magma') {
     const isFresh = defender.meltdownTimer <= 0;
-    defender.meltdownTimer = ELEMENTAL_STATUS_DURATIONS.meltdown;
+    defender.meltdownTimer = ELEMENTAL_STATUS_DURATIONS.meltdown * mult;
     if (isFresh) {
       spawnFloatingText(state, defender.x, defender.y - 208, 'MELTDOWN!', spec.color, 0.86);
     }
+    const patchDur = 2.2 * mult;
+    const patchDmg = Math.round(2 * mult);
     const existingPatch = state.mistZones.find(
       (mz) =>
         mz.ownerId === attacker.id &&
@@ -668,15 +716,16 @@ function applyElementalStyleEffect(
     );
     if (existingPatch) {
       existingPatch.x = defender.x;
-      existingPatch.life = 2.2;
-      existingPatch.maxLife = 2.2;
+      existingPatch.life = patchDur;
+      existingPatch.maxLife = patchDur;
+      existingPatch.damagePerTick = Math.max(existingPatch.damagePerTick ?? 2, patchDmg);
     } else {
-      pushMistZone(state, attacker.id, defender.x, FLOOR_Y, 56, 2.2, 2.2, 'molten_patch', 'magma', 2, 0.45);
+      pushMistZone(state, attacker.id, defender.x, FLOOR_Y, 56, patchDur, patchDur, 'molten_patch', 'magma', patchDmg, 0.45);
     }
     spawnSparks(state, impactX, impactY, '#fb923c', 6, 220, 'ember');
   } else if (style === 'venom') {
     const isFresh = defender.venomTimer <= 0;
-    defender.venomTimer = ELEMENTAL_STATUS_DURATIONS.venom;
+    defender.venomTimer = ELEMENTAL_STATUS_DURATIONS.venom * mult;
     if (isFresh) {
       defender.venomTickTimer = ELEMENTAL_STATUS_DURATIONS.venomTickInterval;
       spawnFloatingText(state, defender.x, defender.y - 208, 'ENVENOMED!', spec.color, 0.86);
@@ -842,6 +891,35 @@ function createStageProps(arena: ArenaStageId): StagePropsState {
   return {bamboo, lanterns};
 }
 
+export function simRandom(state?: GameState): number {
+  return state?.simRng ? state.simRng.next() : Math.random();
+}
+
+export function aiRandom(state?: GameState): number {
+  return state?.simRng ? state.simRng.aiNext() : Math.random();
+}
+
+export function fxRandom(state?: GameState): number {
+  return state?.simRng ? state.simRng.fxNext() : Math.random();
+}
+
+const EMPTY_STEP_INPUT: InputState = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
+  lightPressed: false,
+  heavyPressed: false,
+  kickPressed: false,
+  grapplePressed: false,
+  surgePressed: false,
+  skill1Pressed: false,
+  skill2Pressed: false,
+  skill3Pressed: false,
+  dashDir: 0,
+  dodgePressed: false,
+};
+
 function sliceNearbyBamboo(
   state: GameState,
   x: number,
@@ -857,22 +935,22 @@ function sliceNearbyBamboo(
       stalk.cutY = Math.max(FLOOR_Y - 175, Math.min(FLOOR_Y - 58, cutY));
       stalk.topX = stalk.x;
       stalk.topY = stalk.cutY;
-      stalk.topVx = dir * (95 + Math.random() * 65);
-      stalk.topVy = -140 - Math.random() * 70;
+      stalk.topVx = dir * (95 + fxRandom(state) * 65);
+      stalk.topVy = -140 - fxRandom(state) * 70;
       stalk.topAngle = stalk.lean;
-      stalk.topVAngle = dir * (2.6 + Math.random() * 1.4);
+      stalk.topVAngle = dir * (2.6 + fxRandom(state) * 1.4);
       stalk.topAlpha = 1;
       // Capped leaf bursts for 60 FPS mobile safety
       if (state.particles.length < 95) {
         for (let i = 0; i < 4; i++) {
-          const life = 0.45 + Math.random() * 0.25;
+          const life = 0.45 + fxRandom(state) * 0.25;
           pushParticle(
             state,
-            stalk.x + (Math.random() - 0.5) * 16,
-            stalk.cutY + (Math.random() - 0.5) * 20,
-            dir * (70 + Math.random() * 160),
-            -90 - Math.random() * 120,
-            3.5 + Math.random() * 2.5,
+            stalk.x + (fxRandom(state) - 0.5) * 16,
+            stalk.cutY + (fxRandom(state) - 0.5) * 20,
+            dir * (70 + fxRandom(state) * 160),
+            -90 - fxRandom(state) * 120,
+            3.5 + fxRandom(state) * 2.5,
             i % 2 === 0 ? '#4ade80' : '#bbf7d0',
             0.9,
             life,
@@ -995,10 +1073,10 @@ function hasAnyClashTap(inp: InputState): boolean {
   );
 }
 
-function getAiClashInterval(level: AIDifficultyLevel): number {
-  if (level === 'novice') return 0.24 + Math.random() * 0.11;
-  if (level === 'grandmaster') return 0.11 + Math.random() * 0.055;
-  return 0.155 + Math.random() * 0.075;
+function getAiClashInterval(level: AIDifficultyLevel, state?: GameState): number {
+  if (level === 'novice') return 0.24 + aiRandom(state) * 0.11;
+  if (level === 'grandmaster') return 0.11 + aiRandom(state) * 0.055;
+  return 0.155 + aiRandom(state) * 0.075;
 }
 
 export function resetTrainingPositions(state: GameState, fillSurge = false) {
@@ -1722,46 +1800,46 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   if (f.style === 'fire' && p < 0.78) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 72,
-      FLOOR_Y - 8 - Math.random() * 90,
-      (Math.random() - 0.5) * 34,
-      -85 - Math.random() * 80,
-      2.2 + Math.random() * 2.4,
-      Math.random() < 0.45 ? '#fde047' : '#ff6a1f',
+      bx + (fxRandom(state) - 0.5) * 72,
+      FLOOR_Y - 8 - fxRandom(state) * 90,
+      (fxRandom(state) - 0.5) * 34,
+      -85 - fxRandom(state) * 80,
+      2.2 + fxRandom(state) * 2.4,
+      fxRandom(state) < 0.45 ? '#fde047' : '#ff6a1f',
       0.92,
-      0.5 + Math.random() * 0.35,
+      0.5 + fxRandom(state) * 0.35,
       0.85,
       -40,
       'ember',
     );
   } else if (f.style === 'earth' && p >= 0.27 && p < 0.62) {
-    const side = Math.random() < 0.5 ? -1 : 1;
+    const side = fxRandom(state) < 0.5 ? -1 : 1;
     pushParticle(
       state,
-      bx + side * (16 + Math.random() * 44),
+      bx + side * (16 + fxRandom(state) * 44),
       FLOOR_Y - 4,
-      side * (45 + Math.random() * 75),
-      -32 - Math.random() * 45,
-      2.5 + Math.random() * 2.6,
-      Math.random() < 0.5 ? '#d97706' : '#d6c09c',
+      side * (45 + fxRandom(state) * 75),
+      -32 - fxRandom(state) * 45,
+      2.5 + fxRandom(state) * 2.6,
+      fxRandom(state) < 0.5 ? '#d97706' : '#d6c09c',
       0.8,
-      0.42 + Math.random() * 0.26,
+      0.42 + fxRandom(state) * 0.26,
       0.68,
       170,
       'rock',
     );
   } else if (f.style === 'water' && p < 0.74) {
-    const ang = p * Math.PI * 6 + Math.random() * 1.2;
+    const ang = p * Math.PI * 6 + fxRandom(state) * 1.2;
     pushParticle(
       state,
       bx + Math.cos(ang) * 44,
-      FLOOR_Y - 14 - Math.random() * 130,
+      FLOOR_Y - 14 - fxRandom(state) * 130,
       -Math.sin(ang) * 58,
-      -55 - Math.random() * 45,
-      2.4 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#22d3ee' : '#cffafe',
+      -55 - fxRandom(state) * 45,
+      2.4 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#22d3ee' : '#cffafe',
       0.88,
-      0.52 + Math.random() * 0.28,
+      0.52 + fxRandom(state) * 0.28,
       0.8,
       55,
       'droplet',
@@ -1769,14 +1847,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'wind' && p < 0.68) {
     pushParticle(
       state,
-      bx - dir * (65 + Math.random() * 35),
-      FLOOR_Y - 22 - Math.random() * 135,
-      dir * (190 + Math.random() * 130),
-      (Math.random() - 0.5) * 42,
-      3.4 + Math.random() * 2.4,
-      Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      bx - dir * (65 + fxRandom(state) * 35),
+      FLOOR_Y - 22 - fxRandom(state) * 135,
+      dir * (190 + fxRandom(state) * 130),
+      (fxRandom(state) - 0.5) * 42,
+      3.4 + fxRandom(state) * 2.4,
+      fxRandom(state) < 0.5 ? '#34d399' : '#a7f3d0',
       0.88,
-      0.42 + Math.random() * 0.24,
+      0.42 + fxRandom(state) * 0.24,
       0.66,
       -18,
       'wind',
@@ -1784,14 +1862,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'lightning' && (p < 0.36 || (p >= 0.64 && p < 0.86))) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 66,
-      p < 0.36 ? FLOOR_Y - Math.random() * 240 : FLOOR_Y - 10 - Math.random() * 42,
-      (Math.random() - 0.5) * 140,
-      -40 - Math.random() * 90,
-      2 + Math.random() * 2.1,
-      Math.random() < 0.5 ? '#e9d5ff' : '#a855f7',
+      bx + (fxRandom(state) - 0.5) * 66,
+      p < 0.36 ? FLOOR_Y - fxRandom(state) * 240 : FLOOR_Y - 10 - fxRandom(state) * 42,
+      (fxRandom(state) - 0.5) * 140,
+      -40 - fxRandom(state) * 90,
+      2 + fxRandom(state) * 2.1,
+      fxRandom(state) < 0.5 ? '#e9d5ff' : '#a855f7',
       0.95,
-      0.24 + Math.random() * 0.2,
+      0.24 + fxRandom(state) * 0.2,
       0.44,
       110,
       'spark',
@@ -1799,14 +1877,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'ice' && p < 0.72) {
     pushParticle(
       state,
-      bx - dir * (12 + Math.random() * 95),
-      FLOOR_Y - 4 - Math.random() * 28,
-      -dir * (20 + Math.random() * 35),
-      -18 - Math.random() * 30,
-      2.3 + Math.random() * 2.1,
-      Math.random() < 0.5 ? '#e0f2fe' : '#38bdf8',
+      bx - dir * (12 + fxRandom(state) * 95),
+      FLOOR_Y - 4 - fxRandom(state) * 28,
+      -dir * (20 + fxRandom(state) * 35),
+      -18 - fxRandom(state) * 30,
+      2.3 + fxRandom(state) * 2.1,
+      fxRandom(state) < 0.5 ? '#e0f2fe' : '#38bdf8',
       0.9,
-      0.5 + Math.random() * 0.28,
+      0.5 + fxRandom(state) * 0.28,
       0.78,
       -8,
       'droplet',
@@ -1814,14 +1892,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'light' && p < 0.84) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 92,
-      FLOOR_Y - 24 - Math.random() * 220,
-      (Math.random() - 0.5) * 18,
-      28 + Math.random() * 35,
-      2.1 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#fef9c3' : '#facc15',
+      bx + (fxRandom(state) - 0.5) * 92,
+      FLOOR_Y - 24 - fxRandom(state) * 220,
+      (fxRandom(state) - 0.5) * 18,
+      28 + fxRandom(state) * 35,
+      2.1 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#fef9c3' : '#facc15',
       0.82,
-      0.6 + Math.random() * 0.32,
+      0.6 + fxRandom(state) * 0.32,
       0.92,
       -12,
       'ember',
@@ -1829,14 +1907,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'void' && p < 0.72) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 86,
-      FLOOR_Y - 230 + (Math.random() - 0.5) * 38 + p * 120,
-      (Math.random() - 0.5) * 42,
-      -24 + Math.random() * 58,
-      2.4 + Math.random() * 2.4,
-      Math.random() < 0.5 ? '#e879f9' : '#9333ea',
+      bx + (fxRandom(state) - 0.5) * 86,
+      FLOOR_Y - 230 + (fxRandom(state) - 0.5) * 38 + p * 120,
+      (fxRandom(state) - 0.5) * 42,
+      -24 + fxRandom(state) * 58,
+      2.4 + fxRandom(state) * 2.4,
+      fxRandom(state) < 0.5 ? '#e879f9' : '#9333ea',
       0.88,
-      0.48 + Math.random() * 0.28,
+      0.48 + fxRandom(state) * 0.28,
       0.76,
       -10,
       'ember',
@@ -1844,14 +1922,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'wood' && p < 0.76) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 88,
-      FLOOR_Y - 12 - Math.random() * 140,
-      (Math.random() - 0.5) * 44,
-      -42 - Math.random() * 38,
-      2.6 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      bx + (fxRandom(state) - 0.5) * 88,
+      FLOOR_Y - 12 - fxRandom(state) * 140,
+      (fxRandom(state) - 0.5) * 44,
+      -42 - fxRandom(state) * 38,
+      2.6 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#22c55e' : '#bef264',
       0.9,
-      0.54 + Math.random() * 0.28,
+      0.54 + fxRandom(state) * 0.28,
       0.82,
       16,
       'ember',
@@ -1859,14 +1937,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'metal' && p < 0.74) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 76,
-      FLOOR_Y - 30 - Math.random() * 120,
-      (Math.random() - 0.5) * 110,
-      -60 - Math.random() * 75,
-      2 + Math.random() * 2,
-      Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      bx + (fxRandom(state) - 0.5) * 76,
+      FLOOR_Y - 30 - fxRandom(state) * 120,
+      (fxRandom(state) - 0.5) * 110,
+      -60 - fxRandom(state) * 75,
+      2 + fxRandom(state) * 2,
+      fxRandom(state) < 0.5 ? '#e2e8f0' : '#f43f5e',
       0.94,
-      0.28 + Math.random() * 0.2,
+      0.28 + fxRandom(state) * 0.2,
       0.48,
       180,
       'spark',
@@ -1874,14 +1952,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'magma' && p < 0.78) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 86,
-      FLOOR_Y - 6 - Math.random() * 90,
-      (Math.random() - 0.5) * 52,
-      -78 - Math.random() * 70,
-      2.6 + Math.random() * 2.6,
-      Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      bx + (fxRandom(state) - 0.5) * 86,
+      FLOOR_Y - 6 - fxRandom(state) * 90,
+      (fxRandom(state) - 0.5) * 52,
+      -78 - fxRandom(state) * 70,
+      2.6 + fxRandom(state) * 2.6,
+      fxRandom(state) < 0.5 ? '#ef4444' : '#fb923c',
       0.92,
-      0.48 + Math.random() * 0.3,
+      0.48 + fxRandom(state) * 0.3,
       0.78,
       -22,
       'ember',
@@ -1889,14 +1967,14 @@ function spawnIntroParticlesForFighter(state: GameState, f: Fighter, p: number) 
   } else if (f.style === 'venom' && p < 0.76) {
     pushParticle(
       state,
-      bx + (Math.random() - 0.5) * 82,
-      FLOOR_Y - 18 - Math.random() * 135,
-      (Math.random() - 0.5) * 38,
-      -34 - Math.random() * 44,
-      2.4 + Math.random() * 2.1,
-      Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      bx + (fxRandom(state) - 0.5) * 82,
+      FLOOR_Y - 18 - fxRandom(state) * 135,
+      (fxRandom(state) - 0.5) * 38,
+      -34 - fxRandom(state) * 44,
+      2.4 + fxRandom(state) * 2.1,
+      fxRandom(state) < 0.5 ? '#a855f7' : '#bef264',
       0.9,
-      0.52 + Math.random() * 0.28,
+      0.52 + fxRandom(state) * 0.28,
       0.8,
       -14,
       'ember',
@@ -1916,14 +1994,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.09;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 68,
-      FLOOR_Y - 12 - Math.random() * 110,
-      (Math.random() - 0.5) * 28,
-      -75 - Math.random() * 65,
-      2.4 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#ff6a1f' : '#fde047',
+      winner.x + (fxRandom(state) - 0.5) * 68,
+      FLOOR_Y - 12 - fxRandom(state) * 110,
+      (fxRandom(state) - 0.5) * 28,
+      -75 - fxRandom(state) * 65,
+      2.4 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#ff6a1f' : '#fde047',
       0.9,
-      0.75 + Math.random() * 0.4,
+      0.75 + fxRandom(state) * 0.4,
       1.15,
       -35,
       'ember',
@@ -1947,17 +2025,17 @@ function spawnVictoryParticles(
         'ring',
       );
     }
-    const dir = Math.random() < 0.5 ? -1 : 1;
+    const dir = fxRandom(state) < 0.5 ? -1 : 1;
     pushParticle(
       state,
-      plantX + dir * (6 + Math.random() * 14),
+      plantX + dir * (6 + fxRandom(state) * 14),
       FLOOR_Y - 4,
-      dir * (38 + Math.random() * 55),
-      -22 - Math.random() * 28,
-      2.5 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#f59e0b' : '#fde68a',
+      dir * (38 + fxRandom(state) * 55),
+      -22 - fxRandom(state) * 28,
+      2.5 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#f59e0b' : '#fde68a',
       0.82,
-      0.55 + Math.random() * 0.25,
+      0.55 + fxRandom(state) * 0.25,
       0.8,
       90,
       'rock',
@@ -1966,31 +2044,31 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 74,
-      FLOOR_Y - 18 - Math.random() * 135,
-      (Math.random() - 0.5) * 24,
-      -26 - Math.random() * 34,
-      2.6 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#06b6d4' : '#a5f3fc',
+      winner.x + (fxRandom(state) - 0.5) * 74,
+      FLOOR_Y - 18 - fxRandom(state) * 135,
+      (fxRandom(state) - 0.5) * 24,
+      -26 - fxRandom(state) * 34,
+      2.6 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#06b6d4' : '#a5f3fc',
       0.88,
-      0.75 + Math.random() * 0.35,
+      0.75 + fxRandom(state) * 0.35,
       1.1,
       32,
       'droplet',
     );
   } else if (winner.style === 'wind') {
     state.victoryParticleTimer = 0.08;
-    const ang = state.elapsed * 4.2 + Math.random() * 1.4;
+    const ang = state.elapsed * 4.2 + fxRandom(state) * 1.4;
     pushParticle(
       state,
       winner.x + Math.cos(ang) * 42,
-      FLOOR_Y - 30 - Math.random() * 88,
+      FLOOR_Y - 30 - fxRandom(state) * 88,
       -Math.sin(ang) * 95,
-      -28 - Math.random() * 30,
-      3.6 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#34d399' : '#a7f3d0',
+      -28 - fxRandom(state) * 30,
+      3.6 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#34d399' : '#a7f3d0',
       0.85,
-      0.65 + Math.random() * 0.3,
+      0.65 + fxRandom(state) * 0.3,
       0.95,
       -15,
       'wind',
@@ -1999,14 +2077,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.08;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 86,
-      FLOOR_Y - 115 + (Math.random() - 0.5) * 52,
-      (Math.random() - 0.5) * 90,
-      (Math.random() - 0.5) * 90,
-      2.2 + Math.random() * 1.8,
-      Math.random() < 0.5 ? '#a855f7' : '#e9d5ff',
+      winner.x + (fxRandom(state) - 0.5) * 86,
+      FLOOR_Y - 115 + (fxRandom(state) - 0.5) * 52,
+      (fxRandom(state) - 0.5) * 90,
+      (fxRandom(state) - 0.5) * 90,
+      2.2 + fxRandom(state) * 1.8,
+      fxRandom(state) < 0.5 ? '#a855f7' : '#e9d5ff',
       0.95,
-      0.24 + Math.random() * 0.16,
+      0.24 + fxRandom(state) * 0.16,
       0.4,
       0,
       'spark',
@@ -2015,14 +2093,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 88,
-      FLOOR_Y - 175 - Math.random() * 35,
-      (Math.random() - 0.5) * 26,
-      38 + Math.random() * 38,
-      2.4 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#7dd3fc' : '#e0f2fe',
+      winner.x + (fxRandom(state) - 0.5) * 88,
+      FLOOR_Y - 175 - fxRandom(state) * 35,
+      (fxRandom(state) - 0.5) * 26,
+      38 + fxRandom(state) * 38,
+      2.4 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#7dd3fc' : '#e0f2fe',
       0.9,
-      0.95 + Math.random() * 0.4,
+      0.95 + fxRandom(state) * 0.4,
       1.35,
       14,
       'droplet',
@@ -2031,14 +2109,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.095;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 66,
-      FLOOR_Y - 24 - Math.random() * 125,
-      (Math.random() - 0.5) * 18,
-      -42 - Math.random() * 38,
-      2.4 + Math.random() * 2,
-      Math.random() < 0.5 ? '#facc15' : '#fef08a',
+      winner.x + (fxRandom(state) - 0.5) * 66,
+      FLOOR_Y - 24 - fxRandom(state) * 125,
+      (fxRandom(state) - 0.5) * 18,
+      -42 - fxRandom(state) * 38,
+      2.4 + fxRandom(state) * 2,
+      fxRandom(state) < 0.5 ? '#facc15' : '#fef08a',
       0.9,
-      0.8 + Math.random() * 0.35,
+      0.8 + fxRandom(state) * 0.35,
       1.15,
       -20,
       'ember',
@@ -2047,14 +2125,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 80,
-      FLOOR_Y - 18 - Math.random() * 135,
-      (Math.random() - 0.5) * 32,
-      -36 - Math.random() * 36,
-      2.6 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#22c55e' : '#bef264',
+      winner.x + (fxRandom(state) - 0.5) * 80,
+      FLOOR_Y - 18 - fxRandom(state) * 135,
+      (fxRandom(state) - 0.5) * 32,
+      -36 - fxRandom(state) * 36,
+      2.6 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#22c55e' : '#bef264',
       0.9,
-      0.75 + Math.random() * 0.35,
+      0.75 + fxRandom(state) * 0.35,
       1.1,
       14,
       'ember',
@@ -2063,14 +2141,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 76,
-      FLOOR_Y - 40 - Math.random() * 110,
-      (Math.random() - 0.5) * 78,
-      -55 - Math.random() * 55,
-      2.1 + Math.random() * 1.8,
-      Math.random() < 0.5 ? '#e2e8f0' : '#f43f5e',
+      winner.x + (fxRandom(state) - 0.5) * 76,
+      FLOOR_Y - 40 - fxRandom(state) * 110,
+      (fxRandom(state) - 0.5) * 78,
+      -55 - fxRandom(state) * 55,
+      2.1 + fxRandom(state) * 1.8,
+      fxRandom(state) < 0.5 ? '#e2e8f0' : '#f43f5e',
       0.94,
-      0.34 + Math.random() * 0.2,
+      0.34 + fxRandom(state) * 0.2,
       0.54,
       120,
       'spark',
@@ -2079,14 +2157,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.09;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 76,
-      FLOOR_Y - 12 - Math.random() * 110,
-      (Math.random() - 0.5) * 36,
-      -72 - Math.random() * 60,
-      2.6 + Math.random() * 2.4,
-      Math.random() < 0.5 ? '#ef4444' : '#fb923c',
+      winner.x + (fxRandom(state) - 0.5) * 76,
+      FLOOR_Y - 12 - fxRandom(state) * 110,
+      (fxRandom(state) - 0.5) * 36,
+      -72 - fxRandom(state) * 60,
+      2.6 + fxRandom(state) * 2.4,
+      fxRandom(state) < 0.5 ? '#ef4444' : '#fb923c',
       0.92,
-      0.7 + Math.random() * 0.35,
+      0.7 + fxRandom(state) * 0.35,
       1.05,
       -26,
       'ember',
@@ -2095,14 +2173,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 76,
-      FLOOR_Y - 18 - Math.random() * 130,
-      (Math.random() - 0.5) * 30,
-      -40 - Math.random() * 38,
-      2.5 + Math.random() * 2.1,
-      Math.random() < 0.5 ? '#a855f7' : '#bef264',
+      winner.x + (fxRandom(state) - 0.5) * 76,
+      FLOOR_Y - 18 - fxRandom(state) * 130,
+      (fxRandom(state) - 0.5) * 30,
+      -40 - fxRandom(state) * 38,
+      2.5 + fxRandom(state) * 2.1,
+      fxRandom(state) < 0.5 ? '#a855f7' : '#bef264',
       0.9,
-      0.72 + Math.random() * 0.32,
+      0.72 + fxRandom(state) * 0.32,
       1.04,
       -16,
       'ember',
@@ -2111,14 +2189,14 @@ function spawnVictoryParticles(
     state.victoryParticleTimer = 0.085;
     pushParticle(
       state,
-      winner.x + (Math.random() - 0.5) * 84,
-      FLOOR_Y - 16 - Math.random() * 140,
-      (Math.random() - 0.5) * 32,
-      -56 - Math.random() * 52,
-      2.8 + Math.random() * 2.4,
-      Math.random() < 0.5 ? '#c026d3' : '#e879f9',
+      winner.x + (fxRandom(state) - 0.5) * 84,
+      FLOOR_Y - 16 - fxRandom(state) * 140,
+      (fxRandom(state) - 0.5) * 32,
+      -56 - fxRandom(state) * 52,
+      2.8 + fxRandom(state) * 2.4,
+      fxRandom(state) < 0.5 ? '#c026d3' : '#e879f9',
       0.88,
-      0.72 + Math.random() * 0.36,
+      0.72 + fxRandom(state) * 0.36,
       1.08,
       -24,
       'ember',
@@ -2285,6 +2363,10 @@ function createFighter(
     secondWindUsed,
     secondWindFlashTimer: 0,
     critEyeFlashTimer: 0,
+    debuffPotency: 1,
+    tailwindPotency: 1,
+    shadowReflexTimer: 0,
+    shadowReflexTriggeredThisDodge: false,
     buffer: null,
     weaponTrail: [],
     offhandTrail: [],
@@ -2294,11 +2376,11 @@ function createFighter(
   };
 }
 
-function pickRandomPerks(): [MartialPerkId, MartialPerkId] {
+function pickRandomPerks(state?: GameState): [MartialPerkId, MartialPerkId] {
   const pool = [...MARTIAL_PERK_LIST];
-  const firstIdx = Math.floor(Math.random() * pool.length);
+  const firstIdx = Math.floor(simRandom(state) * pool.length);
   const first = pool.splice(firstIdx, 1)[0];
-  const second = pool[Math.floor(Math.random() * pool.length)];
+  const second = pool[Math.floor(simRandom(state) * pool.length)];
   return [first, second];
 }
 
@@ -2338,8 +2420,10 @@ export function createMatchState(
     p1CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
     p2CosmeticsMap?: Partial<Record<PlayableElementStyle, FighterCosmetics>>;
     stageHazardsEnabled?: boolean;
+    stageShuffleEnabled?: boolean;
     raidBossId?: RaidBossId;
     raidDifficulty?: RaidDifficulty;
+    simRng?: SeededRng;
     vfxPools?: VfxObjectPools;
   },
 ): GameState {
@@ -2543,6 +2627,10 @@ export function createMatchState(
     p2.actionDuration = INTRO_ENTRANCE_DURATION;
   }
 
+  const simRng = options?.simRng ?? createSeededRng(generateMatchSeed());
+  const stageShuffleEnabled =
+    options?.stageShuffleEnabled ?? getStageShuffleEnabled();
+
   return {
     mode,
     arena,
@@ -2594,6 +2682,8 @@ export function createMatchState(
     raid: raidState,
     hazards: [],
     stageHazardsEnabled,
+    stageShuffleEnabled,
+    simRng,
     stageHazardTimer: 5.5,
     weatherIntensity: 0,
     windGustVx: 0,
@@ -2839,11 +2929,7 @@ function resetForNextRound(state: GameState) {
   state.bannerSubtext = state.isBossMatch ? `${nextBossStance.toUpperCase()} STANCE` : 'READY';
 }
 
-const SURVIVAL_ENCHANTMENTS: WeaponEnchantment[] = [
-  'lifesteal',
-  'overcharge',
-  'iron_will',
-];
+const SURVIVAL_ENCHANTMENTS: WeaponEnchantment[] = [...WEAPON_ENCHANTMENT_LIST];
 
 function advanceSurvivalBout(state: GameState) {
   state.survivalStreak += 1;
@@ -2861,11 +2947,11 @@ function advanceSurvivalBout(state: GameState) {
 
   const candidates = PLAYABLE_STYLES.filter((s) => s !== state.p2.style);
   const nextStyle: PlayableElementStyle =
-    candidates[Math.floor(Math.random() * candidates.length)] ??
+    candidates[Math.floor(simRandom(state) * candidates.length)] ??
     PLAYABLE_STYLES[0];
   const nextEnchantment =
     SURVIVAL_ENCHANTMENTS[
-      Math.floor(Math.random() * SURVIVAL_ENCHANTMENTS.length)
+      Math.floor(simRandom(state) * SURVIVAL_ENCHANTMENTS.length)
     ];
 
   const tier = Math.floor(state.survivalStreak / 3);
@@ -2903,7 +2989,7 @@ function advanceSurvivalBout(state: GameState) {
     -1,
     0,
     'fire',
-    pickRandomPerks(),
+    pickRandomPerks(state),
     false,
     false,
     state.p2CosmeticsMap?.[nextStyle],
@@ -2913,7 +2999,7 @@ function advanceSurvivalBout(state: GameState) {
   state.ai1InputLog = createEmptyAIInputSnapshot();
   state.ai2InputLog = createEmptyAIInputSnapshot();
   resetGlobalTransientMatchState(state);
-  if (getStageShuffleEnabled()) {
+  if (state.stageShuffleEnabled) {
     const weatherCycle: StageWeatherPreset[] = ['dawn', 'sunset', 'night', 'eclipse'];
     const curWIdx = weatherCycle.indexOf(state.weatherPreset);
     state.weatherPreset = weatherCycle[(curWIdx + 1) % weatherCycle.length];
@@ -3205,8 +3291,8 @@ function spawnSparks(
   kind: Particle['kind'] = 'spark',
 ) {
   for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const spd = speed * (0.35 + Math.random() * 0.75);
+    const angle = fxRandom(state) * Math.PI * 2;
+    const spd = speed * (0.35 + fxRandom(state) * 0.75);
     pushParticle(
       state,
       x,
@@ -3214,13 +3300,13 @@ function spawnSparks(
       Math.cos(angle) * spd,
       Math.sin(angle) * spd - 60,
       kind === 'rock'
-        ? 5 + Math.random() * 6
+        ? 5 + fxRandom(state) * 6
         : kind === 'droplet'
-          ? 3 + Math.random() * 3.5
-          : 2 + Math.random() * 2.5,
+          ? 3 + fxRandom(state) * 3.5
+          : 2 + fxRandom(state) * 2.5,
       color,
       1,
-      0.25 + Math.random() * 0.25,
+      0.25 + fxRandom(state) * 0.25,
       0.5,
       kind === 'rock' ? 1400 : kind === 'droplet' ? 920 : 520,
       kind,
@@ -3354,15 +3440,18 @@ function triggerEntangleThornRecoil(state: GameState, f: Fighter) {
   if (f.entangleTimer <= 0 || state.phase !== 'FIGHTING' || f.action === 'ko') {
     return;
   }
+  const thornDmg = Math.round(
+    ELEMENTAL_STATUS_DURATIONS.entangleRecoilDamage * (f.debuffPotency || 1),
+  );
   if (f.hp > 1) {
-    f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.entangleRecoilDamage);
+    f.hp = Math.max(1, f.hp - thornDmg);
   }
   spawnSparks(state, f.x, FLOOR_Y - 22, '#4ade80', 7, 210, 'ember');
   spawnFloatingText(
     state,
     f.x,
     f.y - 160,
-    `THORN -${ELEMENTAL_STATUS_DURATIONS.entangleRecoilDamage}`,
+    `THORN -${thornDmg}`,
     '#4ade80',
     0.78,
   );
@@ -3380,18 +3469,26 @@ function startDash(
   f.attackPhase = 'none';
   f.dodgeDir = dir;
   const tailwindDashMult =
-    f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
+    f.tailwindTimer > 0
+      ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus * (f.tailwindPotency || 1)
+      : 1;
   const chillDashMult =
-    f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
+    f.chillTimer > 0
+      ? Math.max(0.35, 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty * (f.debuffPotency || 1))
+      : 1;
   const entangleDashMult =
-    f.entangleTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.entangleDashSlow : 1;
+    f.entangleTimer > 0
+      ? Math.max(0.25, 1 - ELEMENTAL_STATUS_DURATIONS.entangleDashSlow * (f.debuffPotency || 1))
+      : 1;
+  const reflexDashMult = f.shadowReflexTimer > 0 ? 1.15 : 1;
   f.vx =
     dir *
     DASH_SPEED *
     speedMult *
     tailwindDashMult *
     chillDashMult *
-    entangleDashMult;
+    entangleDashMult *
+    reflexDashMult;
   f.invulnTimer = 0;
   f.dodgeAfterimagesLeft = 0;
   f.dodgeAfterimageTimer = 0;
@@ -3410,9 +3507,17 @@ function startDodge(f: Fighter, dir: -1 | 1, speedMult = 1) {
   f.actionDuration = DODGE_DURATION;
   f.attackPhase = 'none';
   f.dodgeDir = dir;
-  const tailwindDashMult = f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
-  const chillDashMult = f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
-  f.vx = dir * DODGE_SPEED * speedMult * tailwindDashMult * chillDashMult;
+  f.shadowReflexTriggeredThisDodge = false;
+  const tailwindDashMult =
+    f.tailwindTimer > 0
+      ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus * (f.tailwindPotency || 1)
+      : 1;
+  const chillDashMult =
+    f.chillTimer > 0
+      ? Math.max(0.35, 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty * (f.debuffPotency || 1))
+      : 1;
+  const reflexDodgeMult = f.shadowReflexTimer > 0 ? 1.15 : 1;
+  f.vx = dir * DODGE_SPEED * speedMult * tailwindDashMult * chillDashMult * reflexDodgeMult;
   f.invulnTimer = DODGE_INVULN_DURATION;
   f.dodgeCooldown = f.perks.includes('acrobat')
     ? DODGE_COOLDOWN * 0.65
@@ -3424,6 +3529,45 @@ function startDodge(f: Fighter, dir: -1 | 1, speedMult = 1) {
   f.comboQueued = false;
   f.buffer = null;
   sound.playDodge();
+}
+
+function tryTriggerShadowReflex(state: GameState, defender: Fighter) {
+  if (
+    defender.action !== 'dodge' ||
+    defender.invulnTimer <= 0 ||
+    defender.shadowReflexTriggeredThisDodge ||
+    !defender.perks.includes('shadow_reflex')
+  ) {
+    return;
+  }
+  defender.shadowReflexTriggeredThisDodge = true;
+  const prevCds: [number, number, number] = [
+    defender.skillCooldowns[0],
+    defender.skillCooldowns[1],
+    defender.skillCooldowns[2],
+  ];
+  defender.skillCooldowns[0] = Math.max(0, defender.skillCooldowns[0] - 1.5);
+  defender.skillCooldowns[1] = Math.max(0, defender.skillCooldowns[1] - 1.5);
+  defender.skillCooldowns[2] = Math.max(0, defender.skillCooldowns[2] - 1.5);
+  defender.shadowReflexTimer = 1.5;
+
+  if (
+    state.phase === 'FIGHTING' &&
+    state.mode !== 'ai_vs_ai' &&
+    (state.mode === 'local_pvp' || defender.id === 'p1')
+  ) {
+    sound.playShadowReflex();
+    if (prevCds[0] > 0 && defender.skillCooldowns[0] === 0) {
+      sound.playSkillReady(1, defender.style);
+    } else if (prevCds[1] > 0 && defender.skillCooldowns[1] === 0) {
+      sound.playSkillReady(2, defender.style);
+    } else if (prevCds[2] > 0 && defender.skillCooldowns[2] === 0) {
+      sound.playSkillReady(3, defender.style);
+    }
+  }
+  pushParticle(state, defender.x, defender.y - 92, 0, 0, 38, '#c084fc', 0.92, 0.28, 0.28, 0, 'ring');
+  spawnSparks(state, defender.x, defender.y - 92, '#e9d5ff', 10, 320, 'spark');
+  spawnFloatingText(state, defender.x, defender.y - 208, 'REFLEX -1.5S', '#c084fc', 0.96, 3);
 }
 
 function getActiveSkillSteps(f: Fighter): SignatureComboStep[] {
@@ -3727,6 +3871,14 @@ function startGrapple(
     opponent.stoneArmorTimer <= 0;
 
   if (!validTarget) {
+    if (
+      dist <= GRAPPLE_SPECS.range &&
+      opponent.grounded &&
+      opponent.action === 'dodge' &&
+      opponent.invulnTimer > 0
+    ) {
+      tryTriggerShadowReflex(state, opponent);
+    }
     f.action = 'attack_grapple';
     f.grapplePhase = 'whiff';
     f.grappleDir = 'forward';
@@ -3962,7 +4114,7 @@ function createInitialFreezeParticles(
           : 'ember';
   for (let i = 0; i < 18; i++) {
     const angle = (i / 18) * Math.PI * 2;
-    const radius = 140 + Math.random() * 90;
+    const radius = 140 + fxRandom(state) * 90;
     const px = x + Math.cos(angle) * radius;
     const py = y - 92 + Math.sin(angle) * radius * 0.65;
     particles.push(
@@ -3970,12 +4122,12 @@ function createInitialFreezeParticles(
         pools,
         px,
         py,
-        -Math.cos(angle) * (180 + Math.random() * 140),
-        -Math.sin(angle) * (120 + Math.random() * 100),
-        kind === 'rock' ? 5 + Math.random() * 5 : 2.5 + Math.random() * 2.5,
+        -Math.cos(angle) * (180 + fxRandom(state) * 140),
+        -Math.sin(angle) * (120 + fxRandom(state) * 100),
+        kind === 'rock' ? 5 + fxRandom(state) * 5 : 2.5 + fxRandom(state) * 2.5,
         i % 2 === 0 ? spec.accentSecondary : spec.accentPrimary,
         0.95,
-        0.4 + Math.random() * 0.35,
+        0.4 + fxRandom(state) * 0.35,
         0.75,
         0,
         kind,
@@ -3991,21 +4143,21 @@ function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: 
     pushFreezeParticle(
       state,
       sf,
-      actor.x + (Math.random() - 0.5) * 140,
+      actor.x + (fxRandom(state) - 0.5) * 140,
       FLOOR_Y - 2,
-      (Math.random() - 0.5) * 28,
-      -95 - Math.random() * 110,
-      5 + Math.random() * 6,
-      Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
+      (fxRandom(state) - 0.5) * 28,
+      -95 - fxRandom(state) * 110,
+      5 + fxRandom(state) * 6,
+      fxRandom(state) < 0.45 ? spec.accentSecondary : spec.accentPrimary,
       0.95,
-      0.55 + Math.random() * 0.3,
+      0.55 + fxRandom(state) * 0.3,
       0.85,
       -35,
       'rock',
     );
   } else if (actor.style === 'water' || actor.style === 'ice') {
-    const angle = sf.elapsed * 9 + Math.random() * Math.PI * 2;
-    const dist = 48 + Math.random() * 34;
+    const angle = sf.elapsed * 9 + fxRandom(state) * Math.PI * 2;
+    const dist = 48 + fxRandom(state) * 34;
     pushFreezeParticle(
       state,
       sf,
@@ -4013,23 +4165,23 @@ function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: 
       actor.y - 88 + Math.sin(angle) * dist * 0.42,
       -Math.sin(angle) * 180,
       Math.cos(angle) * 70 - 30,
-      3 + Math.random() * 2.8,
+      3 + fxRandom(state) * 2.8,
       actor.style === 'ice'
-        ? Math.random() < 0.5
+        ? fxRandom(state) < 0.5
           ? '#e0f2fe'
           : '#38bdf8'
-        : Math.random() < 0.5
+        : fxRandom(state) < 0.5
           ? '#cffafe'
           : '#06b6d4',
       0.95,
-      0.3 + Math.random() * 0.25,
+      0.3 + fxRandom(state) * 0.25,
       0.55,
       0,
       'droplet',
     );
   } else if (actor.style === 'wind') {
-    const angle = sf.elapsed * 12 + Math.random() * Math.PI * 2;
-    const dist = 54 + Math.random() * 36;
+    const angle = sf.elapsed * 12 + fxRandom(state) * Math.PI * 2;
+    const dist = 54 + fxRandom(state) * 36;
     pushFreezeParticle(
       state,
       sf,
@@ -4038,9 +4190,9 @@ function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: 
       -Math.sin(angle) * 240,
       -45 + Math.cos(angle) * 60,
       2.2,
-      Math.random() < 0.5 ? '#ecfdf5' : '#34d399',
+      fxRandom(state) < 0.5 ? '#ecfdf5' : '#34d399',
       0.92,
-      0.25 + Math.random() * 0.2,
+      0.25 + fxRandom(state) * 0.2,
       0.45,
       0,
       'wind',
@@ -4049,14 +4201,14 @@ function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: 
     pushFreezeParticle(
       state,
       sf,
-      actor.x + (Math.random() - 0.5) * 110,
-      actor.y - 20 - Math.random() * 140,
-      (Math.random() - 0.5) * 140,
-      -140 - Math.random() * 140,
-      2.4 + Math.random() * 2.2,
-      Math.random() < 0.5 ? '#e9d5ff' : '#818cf8',
+      actor.x + (fxRandom(state) - 0.5) * 110,
+      actor.y - 20 - fxRandom(state) * 140,
+      (fxRandom(state) - 0.5) * 140,
+      -140 - fxRandom(state) * 140,
+      2.4 + fxRandom(state) * 2.2,
+      fxRandom(state) < 0.5 ? '#e9d5ff' : '#818cf8',
       0.96,
-      0.25 + Math.random() * 0.22,
+      0.25 + fxRandom(state) * 0.22,
       0.47,
       0,
       'spark',
@@ -4065,14 +4217,14 @@ function spawnFreezeAuraParticle(state: GameState, sf: SuperFreezeState, actor: 
     pushFreezeParticle(
       state,
       sf,
-      actor.x + (Math.random() - 0.5) * 90,
-      actor.y - 16 - Math.random() * 110,
-      (Math.random() - 0.5) * 65,
-      -130 - Math.random() * 120,
-      2.4 + Math.random() * 2.6,
-      Math.random() < 0.45 ? spec.accentSecondary : spec.accentPrimary,
+      actor.x + (fxRandom(state) - 0.5) * 90,
+      actor.y - 16 - fxRandom(state) * 110,
+      (fxRandom(state) - 0.5) * 65,
+      -130 - fxRandom(state) * 120,
+      2.4 + fxRandom(state) * 2.6,
+      fxRandom(state) < 0.45 ? spec.accentSecondary : spec.accentPrimary,
       0.96,
-      0.35 + Math.random() * 0.3,
+      0.35 + fxRandom(state) * 0.3,
       0.65,
       -60,
       'ember',
@@ -4277,14 +4429,22 @@ function updateFighter(
   const stanceSpeedMult =
     f.isBoss && f.voidStance === 'fire' ? 1.22 : 1;
   const mistSlowMult = f.mistSlowTimer > 0 ? 0.6 : 1;
-  const chillSlowMult = f.chillTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty : 1;
-  const tailwindSpeedMult = f.tailwindTimer > 0 ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus : 1;
+  const chillSlowMult =
+    f.chillTimer > 0
+      ? Math.max(0.35, 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty * (f.debuffPotency || 1))
+      : 1;
+  const tailwindSpeedMult =
+    f.tailwindTimer > 0
+      ? 1 + ELEMENTAL_STATUS_DURATIONS.tailwindSpeedBonus * (f.tailwindPotency || 1)
+      : 1;
+  const shadowReflexSpeedMult = f.shadowReflexTimer > 0 ? 1.15 : 1;
   const effectiveWalkSpeed =
     spec.walkSpeed *
     stanceSpeedMult *
     mistSlowMult *
     chillSlowMult *
     tailwindSpeedMult *
+    shadowReflexSpeedMult *
     resMods.moveSpeedMult;
   const jumpVel = spec.jumpVelocity * (f.perks.includes('acrobat') ? 1.07 : 1);
 
@@ -4316,13 +4476,17 @@ function updateFighter(
   const dodgeCooldownRate =
     f.isBoss && f.voidStance === 'wind' ? 1.5 : 1;
   const venomCdMult =
-    f.venomTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.venomCooldownSlow : 1;
+    f.venomTimer > 0
+      ? Math.max(0.4, 1 - ELEMENTAL_STATUS_DURATIONS.venomCooldownSlow * (f.debuffPotency || 1))
+      : 1;
   f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt * dodgeCooldownRate * venomCdMult);
   f.throwCooldown = 0;
   const instantCd =
     state.mode === 'training' && state.training.instantSkillCooldown;
   const soakedCdMult =
-    f.soakedTimer > 0 ? 1 - ELEMENTAL_STATUS_DURATIONS.soakedCooldownSlow : 1;
+    f.soakedTimer > 0
+      ? Math.max(0.4, 1 - ELEMENTAL_STATUS_DURATIONS.soakedCooldownSlow * (f.debuffPotency || 1))
+      : 1;
   const skillCdRate = soakedCdMult * venomCdMult;
   f.skillCooldowns[0] = instantCd ? 0 : Math.max(0, f.skillCooldowns[0] - dt * skillCdRate);
   f.skillCooldowns[1] = instantCd ? 0 : Math.max(0, f.skillCooldowns[1] - dt * skillCdRate);
@@ -4365,6 +4529,7 @@ function updateFighter(
     f.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.x + state.windGustVx * dt));
   }
   f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+  f.shadowReflexTimer = Math.max(0, f.shadowReflexTimer - dt);
   f.ironWillCooldown = Math.max(0, f.ironWillCooldown - dt);
   f.ironWillFlashTimer = Math.max(0, f.ironWillFlashTimer - dt);
   f.voidStanceFlashTimer = Math.max(0, f.voidStanceFlashTimer - dt);
@@ -4385,13 +4550,16 @@ function updateFighter(
       f.burnTickTimer -= dt;
       if (f.burnTickTimer <= 0) {
         f.burnTickTimer += ELEMENTAL_STATUS_DURATIONS.burnTickInterval;
+        const burnDmg = Math.round(
+          ELEMENTAL_STATUS_DURATIONS.burnTickDamage * (f.debuffPotency || 1),
+        );
         if (f.hp > 1) {
-          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.burnTickDamage);
+          f.hp = Math.max(1, f.hp - burnDmg);
           spawnFloatingText(
             state,
-            f.x + (Math.random() - 0.5) * 20,
+            f.x + (fxRandom(state) - 0.5) * 20,
             f.y - 166,
-            `-${ELEMENTAL_STATUS_DURATIONS.burnTickDamage}`,
+            `-${burnDmg}`,
             '#fb923c',
             0.72,
           );
@@ -4406,6 +4574,7 @@ function updateFighter(
   }
   f.soakedTimer = Math.max(0, f.soakedTimer - dt);
   f.tailwindTimer = Math.max(0, f.tailwindTimer - dt);
+  if (f.tailwindTimer === 0) f.tailwindPotency = 1;
   f.galeLiftTimer = Math.max(0, f.galeLiftTimer - dt);
   if (f.shockTimer > 0) {
     f.shockTimer = Math.max(0, f.shockTimer - dt);
@@ -4422,7 +4591,7 @@ function updateFighter(
     ) {
       const drained = Math.min(
         f.energy,
-        ELEMENTAL_STATUS_DURATIONS.siphonRatePerSec * dt,
+        ELEMENTAL_STATUS_DURATIONS.siphonRatePerSec * (f.debuffPotency || 1) * dt,
       );
       f.energy = Math.max(0, f.energy - drained);
       opponent.energy = Math.min(opponent.maxEnergy, opponent.energy + drained);
@@ -4436,13 +4605,16 @@ function updateFighter(
       f.bleedTickTimer -= dt;
       if (f.bleedTickTimer <= 0) {
         f.bleedTickTimer += ELEMENTAL_STATUS_DURATIONS.bleedTickInterval;
+        const bleedDmg = Math.round(
+          ELEMENTAL_STATUS_DURATIONS.bleedTickDamage * (f.debuffPotency || 1),
+        );
         if (f.hp > 1) {
-          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.bleedTickDamage);
+          f.hp = Math.max(1, f.hp - bleedDmg);
           spawnFloatingText(
             state,
-            f.x + (Math.random() - 0.5) * 18,
+            f.x + (fxRandom(state) - 0.5) * 18,
             f.y - 166,
-            `-${ELEMENTAL_STATUS_DURATIONS.bleedTickDamage}`,
+            `-${bleedDmg}`,
             '#f43f5e',
             0.72,
           );
@@ -4457,13 +4629,16 @@ function updateFighter(
       f.venomTickTimer -= dt;
       if (f.venomTickTimer <= 0) {
         f.venomTickTimer += ELEMENTAL_STATUS_DURATIONS.venomTickInterval;
+        const venomDmg = Math.round(
+          ELEMENTAL_STATUS_DURATIONS.venomTickDamage * (f.debuffPotency || 1),
+        );
         if (f.hp > 1) {
-          f.hp = Math.max(1, f.hp - ELEMENTAL_STATUS_DURATIONS.venomTickDamage);
+          f.hp = Math.max(1, f.hp - venomDmg);
           spawnFloatingText(
             state,
-            f.x + (Math.random() - 0.5) * 18,
+            f.x + (fxRandom(state) - 0.5) * 18,
             f.y - 166,
-            `-${ELEMENTAL_STATUS_DURATIONS.venomTickDamage}`,
+            `-${venomDmg}`,
             '#c084fc',
             0.72,
           );
@@ -4471,6 +4646,9 @@ function updateFighter(
       }
     }
     if (f.venomTimer === 0) f.venomTickTimer = 0;
+  }
+  if (!hasActiveElementalDebuff(f)) {
+    f.debuffPotency = 1;
   }
   f.solarFlareFlashTimer = Math.max(0, f.solarFlareFlashTimer - dt);
   f.secondWindFlashTimer = Math.max(0, f.secondWindFlashTimer - dt);
@@ -4590,7 +4768,11 @@ function updateFighter(
   if (f.action === 'stunned') {
     f.actionTime += dt;
     f.stunTimer -= dt;
-    f.vx *= Math.pow(0.02, dt);
+    if (f.clashPushTimer > 0) {
+      f.vx = f.clashPushVx * Math.min(1, f.clashPushTimer / 0.16);
+    } else {
+      f.vx *= Math.pow(0.02, dt);
+    }
     applyPhysics(state, f, dt);
     if (f.stunTimer <= 0) {
       f.action = f.grounded ? 'idle' : 'jump';
@@ -4986,7 +5168,9 @@ function updateFighter(
         if (f.grappleDir === 'back') {
           f.facing = opponent.x >= f.x ? 1 : -1;
         }
-        const baseSlamDmg = GRAPPLE_SPECS.damage;
+        const baseSlamDmg = Math.round(
+          GRAPPLE_SPECS.damage * (f.perks.includes('iron_fist') ? 1.25 : 1),
+        );
         const slamDmg =
           state.mutator === 'sudden_death' && state.mode !== 'training'
             ? Math.max(baseSlamDmg, opponent.hp)
@@ -5299,7 +5483,7 @@ function updateFighter(
     // Counter stance phase (stepIndex === -1): Kazan Skill 3 & Yuki Skill 2
     if (f.activeSkillStepIndex === -1) {
       f.vx *= Math.pow(0.02, dt);
-      if (Math.random() < 0.45) {
+      if (fxRandom(state) < 0.45) {
         spawnSparks(
           state,
           f.x,
@@ -5364,7 +5548,7 @@ function updateFighter(
     }
 
     // Emit crisp elemental trail sparks during multi-hit skills
-    if (Math.random() < 0.42) {
+    if (fxRandom(state) < 0.42) {
       const pKind: Particle['kind'] =
         f.style === 'earth'
           ? 'rock'
@@ -5383,6 +5567,48 @@ function updateFighter(
         1,
         190,
         pKind,
+      );
+    }
+
+    // Emit subtle low-cost elemental motes from weapon tip during Signature Skills for Elemental Conduit
+    if (
+      hasActiveWeaponEnchantment(state, f, 'elemental_conduit') &&
+      fxRandom(state) < 0.55
+    ) {
+      const conduitPose = solveWorldPose(
+        f.x,
+        f.y,
+        f.facing,
+        f.style,
+        f.activeSkillVisualAction,
+        f.activeSkillVisualTime,
+        Math.max(0.18, step.duration),
+        state.elapsed,
+        f.activeSkillVisualComboStep,
+        false,
+        f.activeSkillVisualVariant,
+      );
+      const moteKind: Particle['kind'] =
+        f.style === 'earth'
+          ? 'rock'
+          : f.style === 'water' || f.style === 'ice'
+            ? 'droplet'
+            : f.style === 'wind'
+              ? 'wind'
+              : 'ember';
+      pushParticle(
+        state,
+        conduitPose.weaponTip.x,
+        conduitPose.weaponTip.y,
+        (fxRandom(state) - 0.5) * 70,
+        -40 - fxRandom(state) * 70,
+        2.2 + fxRandom(state) * 1.8,
+        fxRandom(state) < 0.5 ? skillSpec.accent : spec.accentSecondary,
+        0.92,
+        0.28 + fxRandom(state) * 0.14,
+        0.42,
+        -60,
+        moteKind,
       );
     }
 
@@ -5428,7 +5654,7 @@ function updateFighter(
       }
 
       // Check forgiving choreographed hitbox overlap with opponent
-      if (opponent.action !== 'ko' && opponent.invulnTimer <= 0) {
+      if (opponent.action !== 'ko') {
         const boxX = f.facing === 1 ? f.x - 16 : f.x - step.reach + 16;
         const boxY = f.y + step.hitboxOffsetY;
         const boxW = step.reach;
@@ -5440,7 +5666,9 @@ function updateFighter(
           boxY < oppHurt.y + oppHurt.h &&
           boxY + boxH > oppHurt.y;
 
-        if (overlaps) {
+        if (overlaps && opponent.invulnTimer > 0) {
+          tryTriggerShadowReflex(state, opponent);
+        } else if (overlaps) {
           const prevHp = opponent.hp;
           const impactX = (f.x + opponent.x) * 0.5 + f.facing * 18;
           const impactY = opponent.y + Math.max(-145, Math.min(-38, step.hitboxOffsetY * 0.65));
@@ -5487,7 +5715,13 @@ function updateFighter(
               opponent.vy = step.launchVy;
             }
             if (step.chill) {
-              opponent.chillTimer = Math.max(opponent.chillTimer, CHILL_DURATION);
+              const chillMult = hasActiveWeaponEnchantment(state, f, 'elemental_conduit')
+                ? 1.25
+                : 1;
+              opponent.debuffPotency = hasActiveElementalDebuff(opponent)
+                ? Math.max(opponent.debuffPotency || 1, chillMult)
+                : chillMult;
+              opponent.chillTimer = Math.max(opponent.chillTimer, CHILL_DURATION * chillMult);
             }
             if (step.extraStun && opponent.hp > 0) {
               opponent.action = 'stunned';
@@ -5577,7 +5811,7 @@ function updateFighter(
 
     const windupChillMult =
       f.chillTimer > 0 && f.attackPhase === 'windup'
-        ? 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty
+        ? Math.max(0.35, 1 - ELEMENTAL_STATUS_DURATIONS.chillSlowPenalty * (f.debuffPotency || 1))
         : 1;
     f.actionTime += dt * windupChillMult;
 
@@ -5885,7 +6119,7 @@ function updateFighter(
           f.surgeDashStartX +
           (f.surgeDashTargetX - f.surgeDashStartX) * clampedT;
         f.vx = 0;
-        if (Math.random() < 0.75) {
+        if (fxRandom(state) < 0.75) {
           pushAfterimage(state, f.x, f.y, f.facing, f.style, f.action, f.actionTime, 1, 0.9);
           spawnSparks(state, f.x, f.y - 75, '#ff6b2b', 2, 180, 'ember');
         }
@@ -6117,7 +6351,7 @@ function updateFighter(
           f.y = FLOOR_Y - 245 * (1 - slamT * slamT);
           f.vx = 0;
           f.vy = 0;
-          if (slamT < 1 && Math.random() < 0.85) {
+          if (slamT < 1 && fxRandom(state) < 0.85) {
             pushAfterimage(state, f.x, f.y, f.facing, 'void', 'surge', f.actionTime, 1, 0.85);
           }
           if (slamT >= 1 && !f.surgeTriggeredSpawn) {
@@ -6506,7 +6740,10 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
       f.galeLiftTimer > 0 &&
       f.vy > 0 &&
       (f.action === 'hitstun' || f.action === 'stunned' || f.action === 'knockdown')
-        ? ELEMENTAL_STATUS_DURATIONS.galeLiftGravityMult
+        ? Math.max(
+            0.2,
+            1 - (1 - ELEMENTAL_STATUS_DURATIONS.galeLiftGravityMult) * (f.debuffPotency || 1),
+          )
         : 1;
     const mutatorGravMult = state.mutator === 'low_gravity' ? 0.62 : 1;
     f.vy += GRAVITY * galeFloatMult * mutatorGravMult * dt;
@@ -6570,14 +6807,14 @@ function applyPhysics(state: GameState, f: Fighter, dt: number) {
           const dir = i % 2 === 0 ? 1 : -1;
           pushParticle(
             state,
-            f.x + (Math.random() - 0.5) * 46,
-            FLOOR_Y - 4 - Math.random() * 6,
-            dir * (70 + Math.random() * 170),
-            -35 - Math.random() * 95,
-            8 + Math.random() * 9,
+            f.x + (fxRandom(state) - 0.5) * 46,
+            FLOOR_Y - 4 - fxRandom(state) * 6,
+            dir * (70 + fxRandom(state) * 170),
+            -35 - fxRandom(state) * 95,
+            8 + fxRandom(state) * 9,
             i % 3 === 0 ? '#e7dfd3' : '#b8afa4',
             0.68,
-            0.32 + Math.random() * 0.24,
+            0.32 + fxRandom(state) * 0.24,
             0.56,
             120,
             'dust',
@@ -6705,7 +6942,10 @@ function addEnergyWithEnchantment(
   state?: GameState,
 ) {
   const mutatorMult = state?.mutator === 'hyper_surge' ? 3 : 1;
-  const mult = (f.enchantment === 'overcharge' ? 1.3 : 1) * extraMult * mutatorMult;
+  const mult =
+    (hasActiveWeaponEnchantment(state, f, 'overcharge') ? 1.3 : 1) *
+    extraMult *
+    mutatorMult;
   const scaled = baseAmount * 0.6 * mult;
   const gain =
     baseAmount > 0 ? Math.max(1, Math.round(scaled)) : Math.round(scaled);
@@ -6716,14 +6956,14 @@ function spawnLifestealParticles(state: GameState, attacker: Fighter) {
   for (let i = 0; i < 10; i++) {
     pushParticle(
       state,
-      attacker.x + (Math.random() - 0.5) * 40,
-      attacker.y - 30 - Math.random() * 80,
-      (Math.random() - 0.5) * 36,
-      -115 - Math.random() * 90,
-      2.5 + Math.random() * 2.5,
+      attacker.x + (fxRandom(state) - 0.5) * 40,
+      attacker.y - 30 - fxRandom(state) * 80,
+      (fxRandom(state) - 0.5) * 36,
+      -115 - fxRandom(state) * 90,
+      2.5 + fxRandom(state) * 2.5,
       i % 2 === 0 ? '#ef4444' : '#fca5a5',
       0.95,
-      0.45 + Math.random() * 0.25,
+      0.45 + fxRandom(state) * 0.25,
       0.7,
       -160,
       'ember',
@@ -6759,7 +6999,53 @@ function triggerWeaponClash(
   const clashX = (interLeft + interRight) * 0.5;
   const clashY = (interTop + interBottom) * 0.5;
 
-  // Smooth push-apart back to neutral spacing
+  const p1Keen = hasActiveWeaponEnchantment(state, p1, 'keen_edge');
+  const p2Keen = hasActiveWeaponEnchantment(state, p2, 'keen_edge');
+
+  if (p1Keen !== p2Keen) {
+    const winner = p1Keen ? p1 : p2;
+    const loser = p1Keen ? p2 : p1;
+    const winDir: 1 | -1 = loser.x >= winner.x ? 1 : -1;
+
+    const sep = Math.abs(p2.x - p1.x);
+    if (sep < 104) {
+      const pushOut = 104 - sep;
+      loser.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, loser.x + winDir * pushOut));
+    }
+    winner.clashPushTimer = 0.08;
+    winner.clashPushVx = -winDir * 110;
+    winner.energy = Math.min(winner.maxEnergy, winner.energy + CLASH_ENERGY_BONUS);
+    winner.critEyeFlashTimer = Math.max(winner.critEyeFlashTimer, 0.28);
+
+    loser.clashPushTimer = 0.24;
+    loser.clashPushVx = winDir * 440;
+    loser.action = 'stunned';
+    loser.stunTimer = Math.max(loser.stunTimer, 0.34);
+    loser.actionTime = 0;
+    loser.guardPoise = Math.max(0, loser.guardPoise - 34);
+    if (
+      loser.guardPoise <= 0 &&
+      !(state.mode === 'training' && state.training.dummyBehavior === 'block_always')
+    ) {
+      loser.guardPoise = loser.maxGuardPoise * 0.65;
+      loser.poiseCrackWarned = false;
+      loser.stunTimer = Math.max(loser.stunTimer, 0.72);
+      spawnFloatingText(state, loser.x, loser.y - 208, 'GUARD BREAK!', '#fbbf24', 1.08);
+    }
+
+    state.hitStopTimer = 0.095;
+    state.shakeTimer = 0.2;
+    state.shakeIntensity = 8.5;
+    sound.playClash();
+    pushParticle(state, clashX, clashY, 0, 0, 36, '#fde68a', 0.98, 0.3, 0.3, 0, 'ring');
+    spawnSparks(state, clashX, clashY, '#fde68a', 18, 560, 'spark');
+    spawnSparks(state, clashX, clashY, '#ffffff', 12, 480, 'spark');
+    spawnFloatingText(state, clashX, clashY - 38, 'KEEN CLASH!', '#fde68a', 1.18);
+    triggerHaptic(24);
+    return;
+  }
+
+  // Smooth symmetrical push-apart back to neutral spacing
   const dir = p2.x >= p1.x ? 1 : -1;
   const sep = Math.abs(p2.x - p1.x);
   if (sep < 96) {
@@ -6834,7 +7120,7 @@ function spawnDroppedWeapon(
       defender.style,
       pose.frontHand.x,
       pose.frontHand.y,
-      knockDir * (165 + Math.random() * 65),
+      knockDir * (165 + fxRandom(state) * 65),
       -560,
       0,
       knockDir * 13.5,
@@ -6875,6 +7161,7 @@ function applyDamageHit(
   isProjectile = false,
   isCounterSlash = false,
   moveLabel?: string,
+  isThrowMove = false,
 ) {
   const spec = FIGHTER_SPECS[attacker.style];
   const defenderWasGrounded = defender.grounded;
@@ -6882,6 +7169,17 @@ function applyDamageHit(
     !isProjectile &&
     !isCounterSlash &&
     (isKickAction(attacker.action) || attacker.action === 'wakeup_kick');
+  const isUnarmedHandStrike =
+    !isSurge &&
+    !isProjectile &&
+    !isCounterSlash &&
+    !isKick &&
+    (attacker.disarmTimer > 0 || state.mutator === 'bare_knuckle');
+  const isIronFistStrike =
+    !isSurge &&
+    !isCounterSlash &&
+    attacker.perks.includes('iron_fist') &&
+    (isKick || isUnarmedHandStrike || isThrowMove);
   const isLowSweep =
     !isProjectile &&
     !isCounterSlash &&
@@ -7062,7 +7360,7 @@ function applyDamageHit(
     const defenderRes = getFighterResonanceMods(state, defender.id);
     const crackedPoiseMult =
       defender.crackedGuardTimer > 0
-        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedPoiseReduction
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedPoiseReduction * (defender.debuffPotency || 1)
         : 1;
     const rawChip = isProjectile
       ? 0
@@ -7083,9 +7381,12 @@ function applyDamageHit(
       : attacker.action === 'attack_heavy' || attacker.action === 'skill'
         ? Math.max(12, Math.round(damage * 1.45 * crackedPoiseMult))
         : Math.max(7, Math.round(damage * 0.9 * crackedPoiseMult));
-    const poiseDamage = hasShockwaveGuard
-      ? Math.max(2, Math.round(poiseDamageBase * 0.75))
+    const poiseAfterIronFist = isIronFistStrike
+      ? Math.max(2, Math.round(poiseDamageBase * 1.2))
       : poiseDamageBase;
+    const poiseDamage = hasShockwaveGuard
+      ? Math.max(2, Math.round(poiseAfterIronFist * 0.75))
+      : poiseAfterIronFist;
     defender.guardPoise = Math.max(0, defender.guardPoise - poiseDamage);
     const poisedToBreak =
       defender.guardPoise <= 0 &&
@@ -7171,7 +7472,7 @@ function applyDamageHit(
     defender.comboLinkTimer = 0;
     const soakedBlockBonus =
       defender.soakedTimer > 0
-        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus * (defender.debuffPotency || 1)
         : 1;
     addEnergyWithEnchantment(
       attacker,
@@ -7225,7 +7526,7 @@ function applyDamageHit(
       !isProjectile &&
       !isCounterSlash &&
       (attacker.action === 'attack_light' || isKick) &&
-      defender.enchantment === 'iron_will' &&
+      hasActiveWeaponEnchantment(state, defender, 'iron_will') &&
       defender.action === 'attack_heavy' &&
       defender.attackPhase === 'windup' &&
       defender.ironWillCooldown <= 0;
@@ -7275,17 +7576,29 @@ function applyDamageHit(
           : CRIT_CHANCE_LIGHT;
       const windupBonus = wasInWindup ? CRIT_WINDUP_BONUS : 0;
       const bleedCritBonus =
-        defender.bleedTimer > 0 ? ELEMENTAL_STATUS_DURATIONS.bleedCritBonus : 0;
+        defender.bleedTimer > 0
+          ? ELEMENTAL_STATUS_DURATIONS.bleedCritBonus * (defender.debuffPotency || 1)
+          : 0;
       const critChance =
         state.mode === 'training' && state.training.forceCritDisarm
           ? 1
           : Math.min(1, baseCrit + windupBonus + bleedCritBonus);
-      isCrit = Math.random() < critChance;
+      isCrit = simRandom(state) < critChance;
     }
 
+    const hasKeenEdge =
+      !isSurge &&
+      !isProjectile &&
+      !isCounterSlash &&
+      !isKick &&
+      hasActiveWeaponEnchantment(state, attacker, 'keen_edge');
     const headMult =
-      isHeadHit && !isSurge && !isProjectile ? HEAD_HIT_MULTIPLIER : 1;
-    const critMult = isCrit ? CRIT_DAMAGE_MULTIPLIER : 1;
+      isHeadHit && !isSurge && !isProjectile
+        ? HEAD_HIT_MULTIPLIER * (hasKeenEdge ? 1.2 : 1)
+        : 1;
+    const critMult = isCrit
+      ? CRIT_DAMAGE_MULTIPLIER * (hasKeenEdge ? 1.2 : 1)
+      : 1;
     const counterMult = isCounterHit ? 1.1 : 1;
     const headhunterMult =
       attacker.perks.includes('headhunter') && (isHeadHit || isCrit) ? 1.2 : 1;
@@ -7296,6 +7609,12 @@ function applyDamageHit(
       attacker.perks.includes('iron_grip') &&
       (isKick || attacker.disarmTimer > 0 || state.mutator === 'bare_knuckle')
         ? 1.3
+        : 1;
+    const ironFistDmgMult = isIronFistStrike ? 1.25 : 1;
+    const conduitDebuffBonusMult =
+      hasActiveWeaponEnchantment(state, attacker, 'elemental_conduit') &&
+      hasActiveElementalDebuff(defender)
+        ? 1.15
         : 1;
     const stoneArmorMult = hasStoneArmor ? 0.4 : 1;
 
@@ -7342,15 +7661,15 @@ function applyDamageHit(
     const crackedDmgMult =
       defender.crackedGuardTimer > 0 &&
       (attacker.action === 'attack_heavy' || attacker.action === 'skill')
-        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedHeavySkillBonus
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.crackedHeavySkillBonus * (defender.debuffPotency || 1)
         : 1;
     const dazzleOutMult =
       attacker.dazzleTimer > 0
-        ? 1 - ELEMENTAL_STATUS_DURATIONS.dazzleDamagePenalty
+        ? Math.max(0.45, 1 - ELEMENTAL_STATUS_DURATIONS.dazzleDamagePenalty * (attacker.debuffPotency || 1))
         : 1;
     const meltdownVulnMult =
       defender.meltdownTimer > 0
-        ? 1 + ELEMENTAL_STATUS_DURATIONS.meltdownDamageVuln
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.meltdownDamageVuln * (defender.debuffPotency || 1)
         : 1;
 
     let finalDamage = Math.max(
@@ -7362,6 +7681,8 @@ function applyDamageHit(
           counterMult *
           headhunterMult *
           ironGripMult *
+          ironFistDmgMult *
+          conduitDebuffBonusMult *
           stoneArmorMult *
           crackedDmgMult *
           dazzleOutMult *
@@ -7398,7 +7719,7 @@ function applyDamageHit(
         state.mode === 'training' && state.training.forceCritDisarm
           ? 1
           : DISARM_CHANCE;
-      if (Math.random() < disarmProb) {
+      if (simRandom(state) < disarmProb) {
         triggeredDisarm = true;
         defender.disarmTimer = defender.perks.includes('iron_grip')
           ? DISARM_DURATION * 0.5
@@ -7450,18 +7771,18 @@ function applyDamageHit(
         pushParticle(state, defender.x, defender.y - 120, 0, 0, 112, rSpec.accentPrimary, 0.72, 0.48, 0.48, 0, 'ring');
         // Shattering armor-shield crystalline fragments
         for (let sIdx = 0; sIdx < 12; sIdx++) {
-          const ang = (sIdx / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
-          const spd = 240 + Math.random() * 280;
+          const ang = (sIdx / 12) * Math.PI * 2 + (fxRandom(state) - 0.5) * 0.28;
+          const spd = 240 + fxRandom(state) * 280;
           pushParticle(
             state,
             defender.x + Math.cos(ang) * 34,
             defender.y - 120 + Math.sin(ang) * 52,
             Math.cos(ang) * spd + knockDir * 70,
             Math.sin(ang) * spd - 140,
-            5 + Math.random() * 4.5,
+            5 + fxRandom(state) * 4.5,
             sIdx % 2 === 0 ? rSpec.accentSecondary : '#ffffff',
             0.96,
-            0.48 + Math.random() * 0.22,
+            0.48 + fxRandom(state) * 0.22,
             0.7,
             780,
             'spark',
@@ -7557,18 +7878,18 @@ function applyDamageHit(
       spawnSparks(state, impactX, impactY, '#f59e0b', 4, 180, 'spark');
     }
 
-    // Volt • Static Shock: every 2nd hit triggers a 0.22s micro-paralyze jolt +2 arc damage
+    // Volt • Static Shock: every 2nd hit triggers a micro-paralyze jolt + arc damage
     if (defender.shockTimer > 0 && defender.hp > 0) {
       defender.shockHitCount += 1;
       if (defender.shockHitCount % 2 === 0) {
-        defender.hp = Math.max(
-          0,
-          defender.hp - ELEMENTAL_STATUS_DURATIONS.shockArcDamage,
+        const shockDmg = Math.round(
+          ELEMENTAL_STATUS_DURATIONS.shockArcDamage * (defender.debuffPotency || 1),
         );
+        defender.hp = Math.max(0, defender.hp - shockDmg);
         if (!hasPoise) {
           stunDuration = Math.max(
             stunDuration,
-            ELEMENTAL_STATUS_DURATIONS.shockJoltDuration,
+            ELEMENTAL_STATUS_DURATIONS.shockJoltDuration * (defender.debuffPotency || 1),
           );
         }
         spawnSparks(state, impactX, impactY, '#fde047', 8, 340, 'spark');
@@ -7576,7 +7897,7 @@ function applyDamageHit(
           state,
           defender.x,
           defender.y - 194,
-          `JOLT +${ELEMENTAL_STATUS_DURATIONS.shockArcDamage}`,
+          `JOLT +${shockDmg}`,
           '#fde047',
           0.84,
         );
@@ -7598,7 +7919,7 @@ function applyDamageHit(
     defender.hitFlashTimer = 0.034;
     const soakedEnergyMult =
       defender.soakedTimer > 0
-        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus
+        ? 1 + ELEMENTAL_STATUS_DURATIONS.soakedSurgeGainBonus * (defender.debuffPotency || 1)
         : 1;
     addEnergyWithEnchantment(
       attacker,
@@ -7747,7 +8068,9 @@ function applyDamageHit(
         defender.grounded = false;
         defender.invulnTimer = Math.max(defender.invulnTimer, 0.45);
       } else {
-        defender.vx = knockDir * (triggeredDisarm ? Math.max(knockback, 310) : knockback);
+        const applyDisarmStagger =
+          triggeredDisarm && !defender.perks.includes('iron_fist');
+        defender.vx = knockDir * (applyDisarmStagger ? Math.max(knockback, 310) : knockback);
         // Up + Heavy Rising Launcher pops foe upward for Jump Cancel aerial follow-ups
         if (
           !isProjectile &&
@@ -7786,7 +8109,7 @@ function applyDamageHit(
         } else {
           defender.action = 'hitstun';
           defender.actionTime = 0;
-          defender.actionDuration = triggeredDisarm
+          defender.actionDuration = applyDisarmStagger
             ? Math.max(hitstun, 0.36)
             : attacker.action === 'attack_heavy' && attacker.attackVariant === 'up'
               ? Math.max(hitstun, 0.56)
@@ -8023,7 +8346,7 @@ function applyDamageHit(
     const triggersLifesteal =
       !isSurge &&
       !isCounterSlash &&
-      attacker.enchantment === 'lifesteal' &&
+      hasActiveWeaponEnchantment(state, attacker, 'lifesteal') &&
       (attacker.action === 'attack_heavy' || isComboFinisher);
     if (triggersLifesteal) {
       const heal = Math.max(1, Math.round(finalDamage * 0.25));
@@ -8090,6 +8413,9 @@ function applyDamageHit(
       pushParticle(state, impactX, impactY, 0, 0, 32, '#fef08a', 0.96, 0.26, 0.26, 0, 'ring');
       spawnSparks(state, impactX, impactY, '#fef08a', 18, 520, 'spark');
       spawnSparks(state, impactX, impactY, '#ffffff', 12, 460, 'spark');
+      if (hasKeenEdge) {
+        spawnSparks(state, impactX, impactY, '#fde68a', 8, 560, 'spark');
+      }
     }
 
     if (attacker.style === 'water') {
@@ -8251,11 +8577,7 @@ function checkCombatHits(
   ];
 
   for (const [attacker, defender, defInput] of pairs) {
-    if (
-      attacker.hasHitCurrentAttack ||
-      defender.action === 'ko' ||
-      defender.invulnTimer > 0
-    ) {
+    if (attacker.hasHitCurrentAttack || defender.action === 'ko') {
       continue;
     }
     const hitbox = getActiveHitbox(attacker, isBareKnuckle);
@@ -8266,6 +8588,11 @@ function checkCombatHits(
     const hitHead = rectsOverlap(hitbox, headHurtbox);
     const hitBody = rectsOverlap(hitbox, bodyHurtbox);
     if (!hitHead && !hitBody) continue;
+
+    if (defender.invulnTimer > 0) {
+      tryTriggerShadowReflex(state, defender);
+      continue;
+    }
 
     const isHeadHit = hitHead && attacker.action !== 'surge';
     const hitPointX = isHeadHit
@@ -8442,36 +8769,38 @@ function checkCombatHits(
     const owner = sw.ownerId === 'p1' ? state.p1 : state.p2;
     const target = sw.ownerId === 'p1' ? state.p2 : state.p1;
     const defInput = sw.ownerId === 'p1' ? p2Input : p1Input;
-    if (target.action === 'ko' || target.invulnTimer > 0) continue;
+    if (target.action === 'ko') continue;
 
     const swRect = getShockwaveRect(sw);
 
     // Tactical throwing weapons can be deflected out of mid-air by a timed armed weapon swing
     if (sw.kind === 'throw_projectile') {
-      const targetArmedSwing =
-        !isBareKnuckle &&
-        target.disarmTimer <= 0 &&
-        (target.action === 'attack_light' || target.action === 'attack_heavy') &&
-        target.attackPhase === 'active';
-      if (targetArmedSwing) {
-        const deflectBox = getActiveHitbox(target, isBareKnuckle);
-        if (deflectBox && rectsOverlap(swRect, deflectBox)) {
-          sw.hasHit = true;
-          sw.life = 0;
-          state.hitStopTimer = 0.045;
-          sound.playDeflect();
-          addEnergyWithEnchantment(target, 6, 1, state);
-          pushParticle(state, sw.x, sw.y, 0, 0, 24, '#fef08a', 0.95, 0.22, 0.22, 0, 'ring');
-          spawnSparks(state, sw.x, sw.y, '#fef08a', 14, 420, 'spark');
-          spawnFloatingText(
-            state,
-            sw.x,
-            sw.y - 26,
-            'DEFLECT!',
-            '#fef08a',
-            1.02,
-          );
-          continue;
+      if (target.invulnTimer <= 0) {
+        const targetArmedSwing =
+          !isBareKnuckle &&
+          target.disarmTimer <= 0 &&
+          (target.action === 'attack_light' || target.action === 'attack_heavy') &&
+          target.attackPhase === 'active';
+        if (targetArmedSwing) {
+          const deflectBox = getActiveHitbox(target, isBareKnuckle);
+          if (deflectBox && rectsOverlap(swRect, deflectBox)) {
+            sw.hasHit = true;
+            sw.life = 0;
+            state.hitStopTimer = 0.045;
+            sound.playDeflect();
+            addEnergyWithEnchantment(target, 6, 1, state);
+            pushParticle(state, sw.x, sw.y, 0, 0, 24, '#fef08a', 0.95, 0.22, 0.22, 0, 'ring');
+            spawnSparks(state, sw.x, sw.y, '#fef08a', 14, 420, 'spark');
+            spawnFloatingText(
+              state,
+              sw.x,
+              sw.y - 26,
+              'DEFLECT!',
+              '#fef08a',
+              1.02,
+            );
+            continue;
+          }
         }
       }
 
@@ -8487,6 +8816,10 @@ function checkCombatHits(
       const hurtbox = getHurtbox(target);
       const headbox = getHeadHurtbox(target, state.elapsed);
       if (!rectsOverlap(swRect, hurtbox) && !rectsOverlap(swRect, headbox)) {
+        continue;
+      }
+      if (target.invulnTimer > 0) {
+        tryTriggerShadowReflex(state, target);
         continue;
       }
 
@@ -8513,12 +8846,17 @@ function checkCombatHits(
         true,
         false,
         throwSpec.name,
+        true,
       );
       continue;
     }
 
     const hurtbox = getHurtbox(target);
     if (!rectsOverlap(swRect, hurtbox)) continue;
+    if (target.invulnTimer > 0) {
+      tryTriggerShadowReflex(state, target);
+      continue;
+    }
 
     if (sw.kind === 'seismic') {
       sw.hasHit = true;
@@ -8615,7 +8953,13 @@ function checkCombatHits(
     } else if (sw.kind === 'ice_wave') {
       sw.hasHit = true;
       sw.life = Math.min(sw.life, 0.16);
-      target.chillTimer = Math.max(target.chillTimer, CHILL_DURATION);
+      const iceMult = hasActiveWeaponEnchantment(state, owner, 'elemental_conduit')
+        ? 1.25
+        : 1;
+      target.debuffPotency = hasActiveElementalDebuff(target)
+        ? Math.max(target.debuffPotency || 1, iceMult)
+        : iceMult;
+      target.chillTimer = Math.max(target.chillTimer, CHILL_DURATION * iceMult);
       spawnFloatingText(
         state,
         target.x,
@@ -9081,7 +9425,7 @@ export function stepGame(
         clash.p1AiCooldown -= realDt;
         if (clash.p1AiCooldown <= 0) {
           p1Tapped = true;
-          clash.p1AiCooldown = getAiClashInterval(state.ai1DifficultyLevel);
+          clash.p1AiCooldown = getAiClashInterval(state.ai1DifficultyLevel, state);
         }
       } else {
         p1Tapped = hasAnyClashTap(p1ClashIn);
@@ -9090,7 +9434,7 @@ export function stepGame(
         clash.p2AiCooldown -= realDt;
         if (clash.p2AiCooldown <= 0) {
           p2Tapped = true;
-          clash.p2AiCooldown = getAiClashInterval(state.ai2DifficultyLevel);
+          clash.p2AiCooldown = getAiClashInterval(state.ai2DifficultyLevel, state);
         }
       } else {
         p2Tapped = hasAnyClashTap(p2ClashIn);
@@ -9178,6 +9522,7 @@ export function stepGame(
     const rival = sf.actorId === 'p1' ? state.p2 : state.p1;
     sf.elapsed += realDt;
 
+    const isReplayMode = replayOptions?.isReplay === true;
     // Ult-vs-Ult Surge Clash window (250ms): rival pressing Surge triggers Clash!
     if (
       sf.elapsed <= SURGE_CLASH_WINDOW &&
@@ -9185,12 +9530,29 @@ export function stepGame(
       rival.action !== 'ko'
     ) {
       const rivalIn = sf.actorId === 'p1' ? p2InputOverride : playerInput;
-      const isReplayMode = replayOptions?.isReplay === true;
+      const rivalDiffLevel =
+        rival.id === 'p1' ? state.ai1DifficultyLevel : state.ai2DifficultyLevel;
       const rivalAiCounter =
         !isReplayMode &&
         rival.isAI &&
-        Math.random() < (state.aiDifficultyLevel === 'grandmaster' ? 0.08 : state.aiDifficultyLevel === 'master' ? 0.04 : 0.015);
+        aiRandom(state) <
+          (rivalDiffLevel === 'grandmaster'
+            ? 0.08
+            : rivalDiffLevel === 'master'
+              ? 0.04
+              : 0.015);
       if ((rivalIn && rivalIn.surgePressed) || rivalAiCounter) {
+        if (!isReplayMode) {
+          const p1CounterIn =
+            sf.actorId === 'p2'
+              ? {...EMPTY_STEP_INPUT, surgePressed: true}
+              : EMPTY_STEP_INPUT;
+          const p2CounterIn =
+            sf.actorId === 'p1'
+              ? {...EMPTY_STEP_INPUT, surgePressed: true}
+              : EMPTY_STEP_INPUT;
+          replayOptions?.onResolvedInputs?.(p1CounterIn, p2CounterIn);
+        }
         startSurgeClash(state);
         return;
       }
@@ -9201,7 +9563,7 @@ export function stepGame(
     state.cameraTargetZoom = 1.18;
     state.cameraZoom += (1.18 - state.cameraZoom) * Math.min(1, realDt * 14);
 
-    if (sf.particles.length < 64 && Math.random() < 0.72) {
+    if (sf.particles.length < 64 && fxRandom(state) < 0.72) {
       spawnFreezeAuraParticle(state, sf, actor);
     }
     const pools = getStatePools(state);
@@ -9237,6 +9599,9 @@ export function stepGame(
           startAttack(attacker, defender, 'surge');
         }
       }
+    }
+    if (!isReplayMode) {
+      replayOptions?.onResolvedInputs?.(EMPTY_STEP_INPUT, EMPTY_STEP_INPUT);
     }
     return;
   }
@@ -9342,11 +9707,11 @@ export function stepGame(
           for (let d = 0; d < (isTitan ? 4 : 3); d++) {
             pushParticle(
               state,
-              f.x + (Math.random() - 0.5) * (isTitan ? 38 : 22),
+              f.x + (fxRandom(state) - 0.5) * (isTitan ? 38 : 22),
               FLOOR_Y - 3,
-              -Math.sign(f.vx || f.facing) * (35 + Math.random() * 55) + (Math.random() - 0.5) * 30,
-              -(24 + Math.random() * 44),
-              (isTitan ? 5.5 : 3.8) + Math.random() * 3,
+              -Math.sign(f.vx || f.facing) * (35 + fxRandom(state) * 55) + (fxRandom(state) - 0.5) * 30,
+              -(24 + fxRandom(state) * 44),
+              (isTitan ? 5.5 : 3.8) + fxRandom(state) * 3,
               'rgba(214, 198, 178, 0.52)',
               0.55,
               0.34,
@@ -9366,6 +9731,9 @@ export function stepGame(
 
   if (state.hitStopTimer > 0 && state.slowMoTimer <= 0) {
     state.hitStopTimer = Math.max(0, state.hitStopTimer - realDt);
+    if (replayOptions?.isReplay !== true) {
+      replayOptions?.onResolvedInputs?.(EMPTY_STEP_INPUT, EMPTY_STEP_INPUT);
+    }
     return;
   }
 
@@ -9499,75 +9867,75 @@ export function stepGame(
       sw.hitCooldown = 0;
       spawnSparks(state, sw.x, sw.y, '#fb923c', 6, 200, 'ember');
     }
-    if (sw.kind === 'seismic' && Math.random() < 0.65) {
+    if (sw.kind === 'seismic' && fxRandom(state) < 0.65) {
       spawnSparks(state, sw.x, FLOOR_Y - 6, '#f59e0b', 1, 200, 'rock');
-    } else if (sw.kind === 'tidal_whip' && Math.random() < 0.75) {
+    } else if (sw.kind === 'tidal_whip' && fxRandom(state) < 0.75) {
       spawnSparks(state, sw.x, sw.y, '#67e8f9', 1, 160, 'droplet');
-    } else if (sw.kind === 'gale_tornado' && Math.random() < 0.8) {
+    } else if (sw.kind === 'gale_tornado' && fxRandom(state) < 0.8) {
       spawnSparks(
         state,
-        sw.x + (Math.random() - 0.5) * 44,
-        FLOOR_Y - Math.random() * 190,
+        sw.x + (fxRandom(state) - 0.5) * 44,
+        FLOOR_Y - fxRandom(state) * 190,
         '#a7f3d0',
         1,
         240,
         'wind',
       );
-    } else if (sw.kind === 'void_rift' && Math.random() < 0.8) {
+    } else if (sw.kind === 'void_rift' && fxRandom(state) < 0.8) {
       spawnSparks(
         state,
-        sw.x + (Math.random() - 0.5) * 32,
-        FLOOR_Y - 12 - Math.random() * 44,
+        sw.x + (fxRandom(state) - 0.5) * 32,
+        FLOOR_Y - 12 - fxRandom(state) * 44,
         '#c026d3',
         1,
         220,
         'ember',
       );
-    } else if (sw.kind === 'ice_wave' && Math.random() < 0.75) {
+    } else if (sw.kind === 'ice_wave' && fxRandom(state) < 0.75) {
       spawnSparks(state, sw.x, FLOOR_Y - 22, '#7dd3fc', 1, 190, 'droplet');
-    } else if (sw.kind === 'lightning_pillar' && Math.random() < 0.85) {
+    } else if (sw.kind === 'lightning_pillar' && fxRandom(state) < 0.85) {
       spawnSparks(
         state,
-        sw.x + (Math.random() - 0.5) * 64,
-        FLOOR_Y - Math.random() * 340,
+        sw.x + (fxRandom(state) - 0.5) * 64,
+        FLOOR_Y - fxRandom(state) * 340,
         '#e9d5ff',
         2,
         280,
         'spark',
       );
-    } else if (sw.kind === 'solar_beam' && Math.random() < 0.85) {
+    } else if (sw.kind === 'solar_beam' && fxRandom(state) < 0.85) {
       spawnSparks(
         state,
         sw.x,
-        FLOOR_Y - 102 + (Math.random() - 0.5) * 68,
+        FLOOR_Y - 102 + (fxRandom(state) - 0.5) * 68,
         '#fef08a',
         2,
         260,
         'ember',
       );
-    } else if (sw.kind === 'thorn_leaf' && Math.random() < 0.7) {
+    } else if (sw.kind === 'thorn_leaf' && fxRandom(state) < 0.7) {
       spawnSparks(state, sw.x, sw.y, '#4ade80', 1, 140, 'ember');
-    } else if (sw.kind === 'thorn_root' && Math.random() < 0.82) {
-      spawnSparks(state, sw.x + (Math.random() - 0.5) * 48, FLOOR_Y - 16 - Math.random() * 110, '#22c55e', 1, 210, 'ember');
-    } else if (sw.kind === 'blade_slash' && Math.random() < 0.75) {
+    } else if (sw.kind === 'thorn_root' && fxRandom(state) < 0.82) {
+      spawnSparks(state, sw.x + (fxRandom(state) - 0.5) * 48, FLOOR_Y - 16 - fxRandom(state) * 110, '#22c55e', 1, 210, 'ember');
+    } else if (sw.kind === 'blade_slash' && fxRandom(state) < 0.75) {
       spawnSparks(state, sw.x, sw.y, '#e2e8f0', 1, 180, 'spark');
-    } else if (sw.kind === 'cinder_axe' && Math.random() < 0.75) {
+    } else if (sw.kind === 'cinder_axe' && fxRandom(state) < 0.75) {
       spawnSparks(state, sw.x, sw.y, '#fb923c', 1, 160, 'ember');
-    } else if (sw.kind === 'magma_geyser' && Math.random() < 0.9) {
-      spawnSparks(state, sw.x + (Math.random() - 0.5) * 58, FLOOR_Y - Math.random() * 240, '#ef4444', 2, 300, 'ember');
-    } else if (sw.kind === 'venom_wave' && Math.random() < 0.75) {
+    } else if (sw.kind === 'magma_geyser' && fxRandom(state) < 0.9) {
+      spawnSparks(state, sw.x + (fxRandom(state) - 0.5) * 58, FLOOR_Y - fxRandom(state) * 240, '#ef4444', 2, 300, 'ember');
+    } else if (sw.kind === 'venom_wave' && fxRandom(state) < 0.75) {
       spawnSparks(state, sw.x, sw.y, '#a855f7', 1, 150, 'ember');
-    } else if (sw.kind === 'astral_crescent' && Math.random() < 0.88) {
+    } else if (sw.kind === 'astral_crescent' && fxRandom(state) < 0.88) {
       spawnSparks(
         state,
         sw.x,
-        sw.y + (Math.random() - 0.5) * 86,
-        Math.random() < 0.55 ? '#e11d48' : '#a855f7',
+        sw.y + (fxRandom(state) - 0.5) * 86,
+        fxRandom(state) < 0.55 ? '#e11d48' : '#a855f7',
         2,
         240,
         'ember',
       );
-    } else if (sw.kind === 'throw_projectile' && Math.random() < 0.55) {
+    } else if (sw.kind === 'throw_projectile' && fxRandom(state) < 0.55) {
       const pStyle = sw.projectileStyle ?? sw.style;
       const tSpec = THROW_SPECS[pStyle];
       spawnSparks(
@@ -9622,7 +9990,7 @@ export function stepGame(
               target.hp = Math.max(1, target.hp - mz.damagePerTick);
               spawnFloatingText(
                 state,
-                target.x + (Math.random() - 0.5) * 18,
+                target.x + (fxRandom(state) - 0.5) * 18,
                 target.y - 164,
                 `-${mz.damagePerTick}`,
                 mz.kind === 'molten_patch' ? '#fb923c' : '#c084fc',
@@ -9791,7 +10159,7 @@ export function stepGame(
       state.p1.isAI &&
       state.p1.assistCooldown <= 0 &&
       Math.abs(state.p1.x - state.p2.x) < 280 &&
-      Math.random() < dt * 0.28
+      aiRandom(state) < dt * 0.28
     ) {
       p1Input.assistPressed = true;
     }
@@ -9799,7 +10167,7 @@ export function stepGame(
       state.p2.isAI &&
       state.p2.assistCooldown <= 0 &&
       Math.abs(state.p1.x - state.p2.x) < 280 &&
-      Math.random() < dt * 0.28
+      aiRandom(state) < dt * 0.28
     ) {
       p2Input.assistPressed = true;
     }
@@ -10224,6 +10592,7 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       meltdownTimer: state.p1.meltdownTimer,
       venomTimer: state.p1.venomTimer,
       secondWindUsed: state.p1.secondWindUsed,
+      shadowReflexTimer: state.p1.shadowReflexTimer,
     },
     p2: {
       name: state.p2.name,
@@ -10267,6 +10636,7 @@ export function extractHUDSnapshot(state: GameState): HUDStateSnapshot {
       meltdownTimer: state.p2.meltdownTimer,
       venomTimer: state.p2.venomTimer,
       secondWindUsed: state.p2.secondWindUsed,
+      shadowReflexTimer: state.p2.shadowReflexTimer,
     },
   };
 }
@@ -10431,7 +10801,7 @@ function stepRaidAndStageHazards(
         state.raid.hazardTimer = rSpec.hazardInterval;
         const primaryX = Math.max(
           STAGE_LEFT + 60,
-          Math.min(STAGE_RIGHT - 60, state.p1.x + (Math.random() - 0.5) * 60),
+          Math.min(STAGE_RIGHT - 60, state.p1.x + (simRandom(state) - 0.5) * 60),
         );
         pushHazard(state, rSpec.hazardKind, 'boss', primaryX, 112, 1.2, 0.45, rSpec.accentPrimary);
         if (state.raid.phase === 3 && state.raid.bossId === 'void_archon') {
@@ -10456,12 +10826,12 @@ function stepRaidAndStageHazards(
     if (state.arena === 'pagoda') {
       state.stageHazardTimer -= dt;
       if (state.stageHazardTimer <= 0) {
-        state.stageHazardTimer = 6.5 + Math.random() * 2.0;
+        state.stageHazardTimer = 6.5 + simRandom(state) * 2.0;
         const targetX = Math.max(
           STAGE_LEFT + 70,
           Math.min(
             STAGE_RIGHT - 70,
-            (state.p1.x + state.p2.x) * 0.5 + (Math.random() - 0.5) * 260,
+            (state.p1.x + state.p2.x) * 0.5 + (simRandom(state) - 0.5) * 260,
           ),
         );
         pushHazard(state, 'stage_lightning', 'stage', targetX, 92, 1.2, 0.36, '#38bdf8');
@@ -10469,8 +10839,8 @@ function stepRaidAndStageHazards(
     } else if (state.arena === 'forge') {
       state.stageHazardTimer -= dt;
       if (state.stageHazardTimer <= 0) {
-        state.stageHazardTimer = 7.0 + Math.random() * 2.0;
-        const ventX = ARENA_WIDTH * 0.5 + (Math.random() - 0.5) * 240;
+        state.stageHazardTimer = 7.0 + simRandom(state) * 2.0;
+        const ventX = ARENA_WIDTH * 0.5 + (simRandom(state) - 0.5) * 240;
         pushHazard(state, 'steam_vent', 'stage', ventX, 118, 1.2, 0.48, '#fb923c');
       }
     } else if (state.arena === 'bamboo' || state.arena === 'sunset') {
@@ -10486,9 +10856,9 @@ function stepRaidAndStageHazards(
       } else {
         state.windGustCooldown -= dt;
         if (state.windGustCooldown <= 0) {
-          state.windGustCooldown = 7.5 + Math.random() * 2.5;
+          state.windGustCooldown = 7.5 + simRandom(state) * 2.5;
           state.windGustTimer = 3.2;
-          state.windGustVx = Math.random() < 0.5 ? 115 : -115;
+          state.windGustVx = simRandom(state) < 0.5 ? 115 : -115;
         }
       }
     }

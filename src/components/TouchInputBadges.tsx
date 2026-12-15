@@ -172,6 +172,8 @@ export const MOVE_TOUCH_COMMANDS: Record<MovePreviewId, TouchToken[]> = {
   enchant_lifesteal: [note('Passive Aura')],
   enchant_overcharge: [note('Passive Aura')],
   enchant_iron_will: [note('Passive Aura')],
+  enchant_keen_edge: [note('Passive Aura')],
+  enchant_elemental_conduit: [note('Passive Aura')],
 };
 
 export function TouchActionPill({

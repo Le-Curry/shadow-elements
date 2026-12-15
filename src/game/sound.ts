@@ -1528,6 +1528,42 @@ class SoundEngine {
     noise.stop(now + 0.2);
   }
 
+  public playShadowReflex() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const oscA = ctx.createOscillator();
+    const gainA = ctx.createGain();
+    oscA.type = 'sine';
+    oscA.frequency.setValueAtTime(740, now);
+    oscA.frequency.exponentialRampToValueAtTime(1180, now + 0.09);
+    gainA.gain.setValueAtTime(0.001, now);
+    gainA.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    gainA.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    this.bindAutoDisconnect(oscA, gainA);
+    oscA.connect(gainA);
+    gainA.connect(out);
+    oscA.start(now);
+    oscA.stop(now + 0.18);
+
+    const oscB = ctx.createOscillator();
+    const gainB = ctx.createGain();
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(1480, now + 0.03);
+    oscB.frequency.exponentialRampToValueAtTime(2220, now + 0.13);
+    gainB.gain.setValueAtTime(0.001, now + 0.03);
+    gainB.gain.linearRampToValueAtTime(0.048, now + 0.045);
+    gainB.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    this.bindAutoDisconnect(oscB, gainB);
+    oscB.connect(gainB);
+    gainB.connect(out);
+    oscB.start(now + 0.03);
+    oscB.stop(now + 0.18);
+  }
+
   public playDodgeReady() {
     const ctx = this.ensureUiCtx();
     if (!ctx) return;

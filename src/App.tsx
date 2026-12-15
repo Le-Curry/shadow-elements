@@ -63,6 +63,7 @@ import {
   MARTIAL_PERK_LIST,
   PLAYABLE_STYLES,
   ROUND_FORMAT_OPTIONS,
+  WEAPON_ENCHANTMENT_LIST,
 } from './game/constants';
 import {BgmTrackId} from './game/bgm';
 import {
@@ -133,18 +134,14 @@ import {
   WeaponEnchantment,
 } from './game/types';
 
-const ALL_ENCHANTMENTS: WeaponEnchantment[] = [
-  'lifesteal',
-  'overcharge',
-  'iron_will',
-];
-
 function pickRandomStyle(): PlayableElementStyle {
   return PLAYABLE_STYLES[Math.floor(Math.random() * PLAYABLE_STYLES.length)];
 }
 
 function pickRandomEnchantment(): WeaponEnchantment {
-  return ALL_ENCHANTMENTS[Math.floor(Math.random() * ALL_ENCHANTMENTS.length)];
+  return WEAPON_ENCHANTMENT_LIST[
+    Math.floor(Math.random() * WEAPON_ENCHANTMENT_LIST.length)
+  ];
 }
 
 function pickRandomPerks(): [MartialPerkId, MartialPerkId] {

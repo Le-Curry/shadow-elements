@@ -1,5 +1,5 @@
 import {useCallback, useSyncExternalStore} from 'react';
-import {MARTIAL_PERK_LIST, PLAYABLE_STYLES} from './constants';
+import {MARTIAL_PERK_LIST, PLAYABLE_STYLES, WEAPON_ENCHANTMENT_LIST} from './constants';
 import {sanitizeNameplateStyle, sanitizeTrailStyle} from './cosmetics';
 import {
   ArenaStageId,
@@ -152,7 +152,7 @@ const EMPTY_PRESET_STORE: FighterPresetStore = {
   slotsByFighter: {},
 };
 
-const VALID_ENCHANTS = new Set<string>(['lifesteal', 'overcharge', 'iron_will']);
+const VALID_ENCHANTS = new Set<string>(WEAPON_ENCHANTMENT_LIST);
 const VALID_PERKS = new Set<string>(MARTIAL_PERK_LIST);
 
 function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {

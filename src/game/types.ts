@@ -29,7 +29,12 @@ export type StageWeatherPreset = 'dawn' | 'sunset' | 'night' | 'eclipse';
 
 export type VoidStance = 'fire' | 'earth' | 'water' | 'wind';
 
-export type WeaponEnchantment = 'lifesteal' | 'overcharge' | 'iron_will';
+export type WeaponEnchantment =
+  | 'lifesteal'
+  | 'overcharge'
+  | 'iron_will'
+  | 'keen_edge'
+  | 'elemental_conduit';
 
 export type MartialPerkId =
   | 'shockwave_guard'
@@ -37,7 +42,9 @@ export type MartialPerkId =
   | 'iron_grip'
   | 'acrobat'
   | 'energy_siphon'
-  | 'second_wind';
+  | 'second_wind'
+  | 'shadow_reflex'
+  | 'iron_fist';
 
 export type TrailStyleId =
   | 'default'
@@ -498,6 +505,10 @@ export interface Fighter {
   secondWindUsed: boolean;
   secondWindFlashTimer: number;
   critEyeFlashTimer: number;
+  debuffPotency: number;
+  tailwindPotency: number;
+  shadowReflexTimer: number;
+  shadowReflexTriggeredThisDodge: boolean;
 
   // Input buffer
   buffer: BufferedInput | null;
@@ -941,6 +952,7 @@ export interface HUDStateSnapshot {
     meltdownTimer: number;
     venomTimer: number;
     secondWindUsed: boolean;
+    shadowReflexTimer: number;
   };
   p2: {
     name: string;
@@ -980,6 +992,7 @@ export interface HUDStateSnapshot {
     meltdownTimer: number;
     venomTimer: number;
     secondWindUsed: boolean;
+    shadowReflexTimer: number;
   };
 }
 
@@ -1046,6 +1059,16 @@ export interface GameState {
   raid: RaidBattleState | null;
   hazards: TelegraphedHazard[];
   stageHazardsEnabled: boolean;
+  stageShuffleEnabled?: boolean;
+  simRng?: {
+    next: () => number;
+    aiNext: () => number;
+    fxNext: () => number;
+    getState: () => number;
+    setState: (state: number) => void;
+    reset: () => void;
+    readonly seed: number;
+  };
   stageHazardTimer: number;
   weatherIntensity: number;
   windGustVx: number;

@@ -69,7 +69,9 @@ export type MovePreviewId =
   | 'disarmed'
   | 'enchant_lifesteal'
   | 'enchant_overcharge'
-  | 'enchant_iron_will';
+  | 'enchant_iron_will'
+  | 'enchant_keen_edge'
+  | 'enchant_elemental_conduit';
 
 export interface MoveEntrySpec {
   id: MovePreviewId;
@@ -704,6 +706,30 @@ export const UNIVERSAL_ENCHANTMENTS: Array<
     damageLabel: 'Absorbs 1 Light Hit',
     timingLabel: '4.0s Cooldown',
     description: ENCHANTMENT_SPECS.iron_will.summary,
+  },
+  {
+    id: 'enchant_keen_edge',
+    enchantment: 'keen_edge',
+    auraColor: ENCHANTMENT_SPECS.keen_edge.color,
+    name: ENCHANTMENT_SPECS.keen_edge.name,
+    category: ENCHANTMENT_SPECS.keen_edge.auraLabel,
+    keys: ['Pre-Match Aura'],
+    touchHint: 'Crit / Clash Edge',
+    damageLabel: '+20% Crit/Head · Auto-Win Clash',
+    timingLabel: 'Active While Armed',
+    description: ENCHANTMENT_SPECS.keen_edge.summary,
+  },
+  {
+    id: 'enchant_elemental_conduit',
+    enchantment: 'elemental_conduit',
+    auraColor: ENCHANTMENT_SPECS.elemental_conduit.color,
+    name: ENCHANTMENT_SPECS.elemental_conduit.name,
+    category: ENCHANTMENT_SPECS.elemental_conduit.auraLabel,
+    keys: ['Pre-Match Aura'],
+    touchHint: 'Elemental Amplifier',
+    damageLabel: '+25% Status · +15% vs Debuffed',
+    timingLabel: 'Active While Armed',
+    description: ENCHANTMENT_SPECS.elemental_conduit.summary,
   },
 ];
 

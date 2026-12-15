@@ -1,3 +1,4 @@
+import {MARTIAL_PERK_LIST, WEAPON_ENCHANTMENT_LIST} from './constants';
 import {sanitizeMatchMutator, STAGE_WEATHER_LIST} from './mutators';
 import {
   AIDifficultyLevel,
@@ -22,6 +23,16 @@ export const REPLAY_STORAGE_KEY = 'shadow_elements_replays_v1';
 
 export type ReplaySpeed = 0.5 | 1 | 2;
 
+export interface ReplayRoundCheckpoint {
+  tick: number;
+  roundNumber: number;
+  p1RoundsWon: number;
+  p2RoundsWon: number;
+  p1X: number;
+  p2X: number;
+  rngState: number;
+}
+
 export interface SavedReplay {
   id: string;
   createdAt: number;
@@ -44,6 +55,7 @@ export interface SavedReplay {
   arcadeStage?: number;
   isBoss?: boolean;
   stageHazardsEnabled?: boolean;
+  stageShuffleEnabled?: boolean;
   mutator?: MatchMutatorId;
   weatherPreset?: StageWeatherPreset;
   raidBossId?: RaidBossId;
@@ -57,30 +69,64 @@ export interface SavedReplay {
   p2RoundsWon: number;
   totalFrames: number;
   skipIntroFrame: number | null;
+  skipVictoryPoseFrame?: number | null;
+  checkpoints?: ReplayRoundCheckpoint[];
   /** Sparse delta-encoded [frame, p1Bitmask, p2Bitmask] tuples */
   events: Array<[number, number, number]>;
 }
 
 export interface SeededRng {
   next: () => number;
+  aiNext: () => number;
+  fxNext: () => number;
+  getState: () => number;
+  setState: (state: number) => void;
   reset: () => void;
   readonly seed: number;
 }
 
-/** Fast deterministic Mulberry32 32-bit PRNG */
+function stepMulberry32(s: number): [number, number] {
+  const nextState = (s + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(nextState ^ (nextState >>> 15), 1 | nextState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return [nextState, ((t ^ (t >>> 14)) >>> 0) / 4294967296];
+}
+
+/** Fast deterministic triple-stream Mulberry32 32-bit PRNG (simulation, AI brain, & cosmetic VFX) */
 export function createSeededRng(seed: number): SeededRng {
   const initial = seed >>> 0;
-  let state = initial;
+  const aiInitial = (initial ^ 0x517cc1b7) >>> 0;
+  const fxInitial = (initial ^ 0x9e3779b9) >>> 0;
+  let simState = initial;
+  let aiState = aiInitial;
+  let fxState = fxInitial;
   const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const [n, val] = stepMulberry32(simState);
+    simState = n;
+    return val;
+  };
+  const aiNext = () => {
+    const [n, val] = stepMulberry32(aiState);
+    aiState = n;
+    return val;
+  };
+  const fxNext = () => {
+    const [n, val] = stepMulberry32(fxState);
+    fxState = n;
+    return val;
   };
   return {
     next,
+    aiNext,
+    fxNext,
+    getState: () => simState >>> 0,
+    setState: (s: number) => {
+      simState = s >>> 0;
+    },
     reset: () => {
-      state = initial;
+      simState = initial;
+      aiState = aiInitial;
+      fxState = fxInitial;
     },
     seed: initial,
   };
@@ -91,8 +137,8 @@ export function generateMatchSeed(): number {
 }
 
 /**
- * Temporarily routes Math.random through a seeded PRNG so the entire engine
- * (combat crits, disarms, AI, particles) runs bit-for-bit deterministically.
+ * Temporarily routes Math.random through a seeded PRNG so legacy calls
+ * remain deterministic alongside the isolated simulation stream.
  */
 export function withSeededRandom<T>(rng: SeededRng, fn: () => T): T {
   const originalRandom = Math.random;
@@ -188,14 +234,17 @@ export function createEmptyInput(): InputState {
   };
 }
 
-/** Lightweight sparse recorder storing only input state transitions */
+/** Lightweight sparse recorder storing only input state transitions and round checkpoints */
 export class ReplayRecorder {
   public seed: number;
   public frame = 0;
   public skipIntroFrame: number | null = null;
+  public skipVictoryPoseFrame: number | null = null;
+  private checkpoints: ReplayRoundCheckpoint[] = [];
   private events: Array<[number, number, number]> = [];
   private lastP1Mask = 0;
   private lastP2Mask = 0;
+  private frozen = false;
 
   constructor(seed: number) {
     this.seed = seed;
@@ -205,18 +254,43 @@ export class ReplayRecorder {
     this.seed = nextSeed;
     this.frame = 0;
     this.skipIntroFrame = null;
+    this.skipVictoryPoseFrame = null;
+    this.checkpoints = [];
     this.events = [];
     this.lastP1Mask = 0;
     this.lastP2Mask = 0;
+    this.frozen = false;
   }
 
   markIntroSkipped(): void {
+    if (this.frozen) return;
     if (this.skipIntroFrame === null) {
       this.skipIntroFrame = this.frame;
     }
   }
 
+  markVictoryPoseSkipped(): void {
+    if (this.frozen) return;
+    if (this.skipVictoryPoseFrame === null) {
+      this.skipVictoryPoseFrame = this.frame;
+    }
+  }
+
+  addCheckpoint(cp: ReplayRoundCheckpoint): void {
+    if (this.frozen) return;
+    this.checkpoints.push({
+      tick: cp.tick,
+      roundNumber: cp.roundNumber,
+      p1RoundsWon: cp.p1RoundsWon,
+      p2RoundsWon: cp.p2RoundsWon,
+      p1X: Math.round(cp.p1X * 100) / 100,
+      p2X: Math.round(cp.p2X * 100) / 100,
+      rngState: cp.rngState >>> 0,
+    });
+  }
+
   recordFrame(p1: InputState, p2: InputState): void {
+    if (this.frozen) return;
     const m1 = encodeInputMask(p1);
     const m2 = encodeInputMask(p2);
     if (m1 !== this.lastP1Mask || m2 !== this.lastP2Mask) {
@@ -227,7 +301,20 @@ export class ReplayRecorder {
   }
 
   advanceFrame(): void {
+    if (this.frozen) return;
     this.frame += 1;
+  }
+
+  freeze(): void {
+    this.frozen = true;
+  }
+
+  isFrozen(): boolean {
+    return this.frozen;
+  }
+
+  snapshotCheckpoints(): ReplayRoundCheckpoint[] {
+    return this.checkpoints.map((cp) => ({...cp}));
   }
 
   snapshotEvents(): Array<[number, number, number]> {
@@ -361,24 +448,13 @@ const VALID_STYLES = new Set<ElementStyle>([
   'venom',
   'void',
 ]);
-const VALID_ENCHANTS = new Set<WeaponEnchantment>([
-  'lifesteal',
-  'overcharge',
-  'iron_will',
-]);
+const VALID_ENCHANTS = new Set<WeaponEnchantment>(WEAPON_ENCHANTMENT_LIST);
 const VALID_DIFFS = new Set<AIDifficultyLevel>([
   'novice',
   'master',
   'grandmaster',
 ]);
-const VALID_PERKS = new Set<MartialPerkId>([
-  'shockwave_guard',
-  'headhunter',
-  'iron_grip',
-  'acrobat',
-  'energy_siphon',
-  'second_wind',
-]);
+const VALID_PERKS = new Set<MartialPerkId>(MARTIAL_PERK_LIST);
 
 function toBase64Url(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -411,6 +487,18 @@ export function encodeReplayCode(replay: SavedReplay): string {
       return [df, m1, m2];
     },
   );
+  const compactCheckpoints =
+    Array.isArray(replay.checkpoints) && replay.checkpoints.length > 0
+      ? replay.checkpoints.map((cp) => [
+          cp.tick,
+          cp.roundNumber,
+          cp.p1RoundsWon,
+          cp.p2RoundsWon,
+          cp.p1X,
+          cp.p2X,
+          cp.rngState >>> 0,
+        ])
+      : undefined;
   const compact = {
     v: 1,
     s: replay.seed >>> 0,
@@ -431,6 +519,11 @@ export function encodeReplayCode(replay: SavedReplay): string {
     r2: replay.p2RoundsWon,
     tf: replay.totalFrames,
     si: replay.skipIntroFrame,
+    ...(replay.skipVictoryPoseFrame !== undefined &&
+    replay.skipVictoryPoseFrame !== null
+      ? {sv: replay.skipVictoryPoseFrame}
+      : {}),
+    ...(compactCheckpoints ? {cp: compactCheckpoints} : {}),
     ev: deltaEvents,
     ...(replay.tournamentRoundLabel ? {tl: replay.tournamentRoundLabel} : {}),
     ...(replay.p1Crew ? {c1: replay.p1Crew} : {}),
@@ -441,6 +534,9 @@ export function encodeReplayCode(replay: SavedReplay): string {
     ...(replay.aiDifficulty ? {ad: replay.aiDifficulty} : {}),
     ...(replay.stageHazardsEnabled !== undefined
       ? {sh: replay.stageHazardsEnabled}
+      : {}),
+    ...(replay.stageShuffleEnabled !== undefined
+      ? {ss: replay.stageShuffleEnabled}
       : {}),
     ...(replay.mutator && replay.mutator !== 'standard'
       ? {mu: replay.mutator}
@@ -544,6 +640,30 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
       );
       return list.length === 3 ? list : undefined;
     };
+    const sanitizeCheckpoints = (
+      raw: unknown,
+    ): ReplayRoundCheckpoint[] | undefined => {
+      if (!Array.isArray(raw)) return undefined;
+      const list: ReplayRoundCheckpoint[] = [];
+      for (const item of raw.slice(0, 64)) {
+        if (
+          Array.isArray(item) &&
+          item.length === 7 &&
+          item.every((n) => typeof n === 'number' && Number.isFinite(n))
+        ) {
+          list.push({
+            tick: Math.max(0, Math.floor(item[0])),
+            roundNumber: Math.max(1, Math.floor(item[1])),
+            p1RoundsWon: Math.max(0, Math.floor(item[2])),
+            p2RoundsWon: Math.max(0, Math.floor(item[3])),
+            p1X: item[4],
+            p2X: item[5],
+            rngState: item[6] >>> 0,
+          });
+        }
+      }
+      return list.length > 0 ? list : undefined;
+    };
     const winnerId =
       obj.w === 'p1' || obj.w === 'p2' || obj.w === 'draw' ? obj.w : 'draw';
     const roundsToWin =
@@ -551,7 +671,7 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
         ? Math.floor(obj.rw)
         : 2;
     const totalFrames =
-      typeof obj.tf === 'number' && Number.isFinite(obj.tf) && obj.tf > 0
+      typeof obj.tf === 'number' && Number.isFinite(obj.tf) && obj.tf >= 0
         ? Math.min(200_000, Math.floor(obj.tf))
         : Math.max(60, accFrame + 60);
 
@@ -585,6 +705,9 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
       totalFrames,
       skipIntroFrame:
         typeof obj.si === 'number' && obj.si >= 0 ? Math.floor(obj.si) : null,
+      skipVictoryPoseFrame:
+        typeof obj.sv === 'number' && obj.sv >= 0 ? Math.floor(obj.sv) : null,
+      checkpoints: sanitizeCheckpoints(obj.cp),
       events,
       tournamentRoundLabel:
         typeof obj.tl === 'string' ? obj.tl.slice(0, 32) : undefined,
@@ -605,6 +728,8 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
           : undefined,
       stageHazardsEnabled:
         typeof obj.sh === 'boolean' ? obj.sh : undefined,
+      stageShuffleEnabled:
+        typeof obj.ss === 'boolean' ? obj.ss : undefined,
       mutator: obj.mu ? sanitizeMatchMutator(obj.mu) : undefined,
       weatherPreset:
         typeof obj.wp === 'string' &&

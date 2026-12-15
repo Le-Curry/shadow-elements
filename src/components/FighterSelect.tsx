@@ -24,6 +24,7 @@ import {
   MARTIAL_PERK_SPECS,
   PLAYABLE_STYLES,
   ROUND_FORMAT_OPTIONS,
+  WEAPON_ENCHANTMENT_LIST,
 } from '../game/constants';
 import {getFighterComboSkillList} from '../game/skills';
 import {
@@ -434,6 +435,22 @@ const ENCHANTMENT_ACCENTS: Record<
     aura: 'text-slate-300/90',
     dot: 'bg-slate-200 shadow-[0_0_8px_rgba(226,232,240,0.85)]',
   },
+  keen_edge: {
+    selectedCard:
+      'bg-[#1c170b]/92 border-amber-200/85 shadow-[0_0_18px_rgba(253,224,71,0.22)]',
+    topBar: 'bg-amber-200',
+    title: 'text-amber-100',
+    aura: 'text-amber-200/90',
+    dot: 'bg-amber-200 shadow-[0_0_8px_rgba(254,240,138,0.9)]',
+  },
+  elemental_conduit: {
+    selectedCard:
+      'bg-[#0a1820]/92 border-cyan-300/85 shadow-[0_0_18px_rgba(56,189,248,0.24)]',
+    topBar: 'bg-cyan-300',
+    title: 'text-cyan-100',
+    aura: 'text-cyan-200/90',
+    dot: 'bg-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.9)]',
+  },
 };
 
 const MODE_META: Record<
@@ -660,11 +677,7 @@ export function FighterSelect({
     return () => cancelAnimationFrame(rafId);
   }, [backdropTheme, isArcade, isRaid, weatherPreset]);
 
-  const enchantments: WeaponEnchantment[] = [
-    'lifesteal',
-    'overcharge',
-    'iron_will',
-  ];
+  const enchantments: readonly WeaponEnchantment[] = WEAPON_ENCHANTMENT_LIST;
   const arenaChoices: ArenaStageId[] = [...BASE_ARENA_IDS, 'void_eclipse'];
 
   const modeSubtitle = tournamentSetup
@@ -1722,7 +1735,7 @@ export function FighterSelect({
                       {ENCHANTMENT_SPECS[activeEnchantment].auraLabel}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {enchantments.map((enchId) => {
                       const spec = ENCHANTMENT_SPECS[enchId];
                       const accent = ENCHANTMENT_ACCENTS[enchId];
@@ -1778,7 +1791,7 @@ export function FighterSelect({
                       2 / 2 Equipped
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                     {MARTIAL_PERK_LIST.map((perkId) => {
                       const perk = MARTIAL_PERK_SPECS[perkId];
                       const slotIdx = activePerks.indexOf(perkId);

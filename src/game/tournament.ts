@@ -4,6 +4,7 @@ import {
   FIGHTER_SPECS,
   MARTIAL_PERK_LIST,
   PLAYABLE_STYLES,
+  WEAPON_ENCHANTMENT_LIST,
 } from './constants';
 import {
   AIDifficultyLevel,
@@ -64,11 +65,7 @@ export interface TournamentState {
   playerEliminatedRound: TournamentRoundTitle | null;
 }
 
-const ALL_ENCHANTMENTS: WeaponEnchantment[] = [
-  'lifesteal',
-  'overcharge',
-  'iron_will',
-];
+const ALL_ENCHANTMENTS: WeaponEnchantment[] = [...WEAPON_ENCHANTMENT_LIST];
 
 const ALL_TOURNAMENT_ARENAS: ArenaStageId[] = [
   ...BASE_ARENA_IDS,
@@ -79,17 +76,17 @@ const BALANCED_ENCHANTMENT_BY_STYLE: Record<
   PlayableElementStyle,
   WeaponEnchantment
 > = {
-  fire: 'overcharge',
+  fire: 'elemental_conduit',
   earth: 'iron_will',
   water: 'lifesteal',
   wind: 'overcharge',
   lightning: 'overcharge',
-  ice: 'iron_will',
-  light: 'lifesteal',
+  ice: 'elemental_conduit',
+  light: 'keen_edge',
   wood: 'iron_will',
-  metal: 'overcharge',
+  metal: 'keen_edge',
   magma: 'iron_will',
-  venom: 'lifesteal',
+  venom: 'elemental_conduit',
 };
 
 function shuffleArray<T>(items: readonly T[]): T[] {

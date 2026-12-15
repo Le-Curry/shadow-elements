@@ -14,6 +14,10 @@ import {
   SkillSlot,
 } from './types';
 
+function simRandom(state: GameState): number {
+  return state.simRng ? state.simRng.aiNext() : Math.random();
+}
+
 function isAnyKickAction(action: FighterAction): boolean {
   return (
     action === 'kick_stand' ||
@@ -99,7 +103,7 @@ export function computeAIInput(
       }
     }
     if (count === 0) return null;
-    const pick = Math.floor(Math.random() * count);
+    const pick = Math.floor(simRandom(state) * count);
     return pick === 0 ? c0 : pick === 1 ? c1 : c2;
   };
 
@@ -278,15 +282,20 @@ export function computeAIInput(
     isGrandmaster &&
     aiFighter.enchantment === 'lifesteal' &&
     aiFighter.hp < aiFighter.maxHp * 0.88;
+  const hasShadowReflex = aiFighter.perks.includes('shadow_reflex');
+  const hasIronFist = aiFighter.perks.includes('iron_fist');
+  const hasElementalConduit =
+    !isDisarmed && aiFighter.enchantment === 'elemental_conduit';
+  const hasKeenEdge = !isDisarmed && aiFighter.enchantment === 'keen_edge';
 
   const pickComboCount = (): number => {
     if (isNovice) {
-      return Math.random() < 0.15 ? 1 : 0; // Rarely chains past 1 hit
+      return simRandom(state) < 0.15 ? 1 : 0; // Rarely chains past 1 hit
     }
     if (isGrandmaster || wantsLifestealFinisher) {
-      return Math.random() < 0.9 ? 2 : 1; // Almost always full 3-hit combos
+      return simRandom(state) < 0.9 ? 2 : 1; // Almost always full 3-hit combos
     }
-    return Math.random() < 0.58 + diffScale * 0.16 ? 2 : 1;
+    return simRandom(state) < 0.58 + diffScale * 0.16 ? 2 : 1;
   };
 
   // Throw Tech reaction during the 0.20s clinch hold window
@@ -298,7 +307,7 @@ export function computeAIInput(
   ) {
     ai.reactionCooldown = 0.28;
     const techProb = isNovice ? 0 : isGrandmaster ? 0.34 : 0.12;
-    if (Math.random() < techProb) {
+    if (simRandom(state) < techProb) {
       input.grapplePressed = true;
       return input;
     }
@@ -317,7 +326,7 @@ export function computeAIInput(
       const cornered =
         (aiFighter.x < 240 && towardPlayer === 1) ||
         (aiFighter.x > 1040 && towardPlayer === -1);
-      const roll = Math.random();
+      const roll = simRandom(state);
 
       if (isNovice) {
         if (roll < 0.14) {
@@ -331,7 +340,7 @@ export function computeAIInput(
             input.kickPressed = true;
           } else if (roll < 0.82) {
             const rollDir =
-              cornered || Math.random() < 0.45 ? towardPlayer : awayFromPlayer;
+              cornered || simRandom(state) < 0.45 ? towardPlayer : awayFromPlayer;
             setMoveDir(rollDir);
           }
         } else if (roll < 0.44) {
@@ -343,7 +352,7 @@ export function computeAIInput(
           input.kickPressed = true;
         } else if (roll < 0.68) {
           const rollDir =
-            cornered || Math.random() < 0.35 ? towardPlayer : awayFromPlayer;
+            cornered || simRandom(state) < 0.35 ? towardPlayer : awayFromPlayer;
           setMoveDir(rollDir);
         }
       }
@@ -367,7 +376,7 @@ export function computeAIInput(
     ai.reactionCooldown <= 0
   ) {
     const cancelProb = isGrandmaster ? 0.58 : 0.36;
-    if (Math.random() < cancelProb) {
+    if (simRandom(state) < cancelProb) {
       const slot = pickReadySkillForRange(absDx, true);
       if (slot && triggerSkillSlot(slot)) {
         ai.comboRemaining = 0;
@@ -404,8 +413,8 @@ export function computeAIInput(
       : isGrandmaster
         ? 0.72
         : 0.42 + diffScale * 0.25;
-    if (Math.random() < airStrikeProb) {
-      if (Math.random() < 0.45) {
+    if (simRandom(state) < airStrikeProb) {
+      if (simRandom(state) < 0.45) {
         input.lightPressed = true;
       } else {
         input.kickPressed = true;
@@ -424,10 +433,10 @@ export function computeAIInput(
     ai.reactionCooldown <= 0
   ) {
     const antiAirProb = isGrandmaster ? 0.72 : 0.42 + diffScale * 0.16;
-    if (Math.random() < antiAirProb) {
+    if (simRandom(state) < antiAirProb) {
       ai.reactionCooldown = reactionBase;
       input.up = true;
-      if (isGrandmaster && Math.random() < 0.36) {
+      if (isGrandmaster && simRandom(state) < 0.36) {
         input.heavyPressed = true;
       } else {
         input.lightPressed = true;
@@ -446,18 +455,21 @@ export function computeAIInput(
   );
   if (incomingWave && aiFighter.grounded && ai.reactionCooldown <= 0) {
     ai.reactionCooldown = reactionBase;
-    const dodgeWaveProb = isNovice
-      ? 0.04
-      : isGrandmaster
-        ? 0.68
-        : 0.25 + diffScale * 0.35;
-    if (aiFighter.dodgeCooldown <= 0 && Math.random() < dodgeWaveProb) {
+    const dodgeWaveProb = Math.min(
+      0.86,
+      (isNovice
+        ? 0.04
+        : isGrandmaster
+          ? 0.68
+          : 0.25 + diffScale * 0.35) + (hasShadowReflex && !isNovice ? 0.14 : 0),
+    );
+    if (aiFighter.dodgeCooldown <= 0 && simRandom(state) < dodgeWaveProb) {
       setMoveDir(towardPlayer);
       input.dodgePressed = true;
       return input;
     }
     const jumpWaveProb = isNovice ? 0.28 : isGrandmaster ? 0.85 : 0.55 + diffScale * 0.3;
-    if (Math.random() < jumpWaveProb) {
+    if (simRandom(state) < jumpWaveProb) {
       input.up = true;
       return input;
     }
@@ -476,8 +488,8 @@ export function computeAIInput(
     absDx <= heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 68 : 24)
   ) {
     ai.reactionCooldown = reactionBase;
-    if (Math.random() < 0.92) {
-      if (wantsLifestealFinisher || Math.random() < 0.65) {
+    if (simRandom(state) < 0.92) {
+      if (wantsLifestealFinisher || simRandom(state) < 0.65) {
         if (absDx > heavyReach - 18) setMoveDir(towardPlayer);
         input.heavyPressed = true;
       } else {
@@ -505,7 +517,7 @@ export function computeAIInput(
   ) {
     ai.reactionCooldown = reactionBase;
     const shiftProb = isNovice ? 0.12 : isGrandmaster ? 0.85 : 0.62;
-    if (Math.random() < shiftProb) {
+    if (simRandom(state) < shiftProb) {
       ai.wantsCrouch = true;
     }
   }
@@ -515,7 +527,7 @@ export function computeAIInput(
     if (ai.decisionTimer <= 0) {
       ai.decisionTimer = decisionBase + 0.08;
       ai.wantsCrouch = false;
-      ai.wantsBlock = !isNovice && absDx < 135 && Math.random() < 0.35;
+      ai.wantsBlock = !isNovice && absDx < 135 && simRandom(state) < 0.35;
       if (ai.wantsBlock) {
         ai.blockTimer = 0.22;
       } else if (absDx < 95) {
@@ -557,7 +569,7 @@ export function computeAIInput(
         aiFighter.style === 'fire' &&
         (player.attackPhase === 'windup' || player.action === 'attack_heavy') &&
         absDx < 185 &&
-        Math.random() < skillProb &&
+        simRandom(state) < skillProb &&
         triggerSkillSlot(3)
       ) {
         return input;
@@ -568,7 +580,7 @@ export function computeAIInput(
           player.action === 'attack_heavy' ||
           player.action === 'kick_jump') &&
         absDx < 180 &&
-        Math.random() < skillProb &&
+        simRandom(state) < skillProb &&
         triggerSkillSlot(2)
       ) {
         return input;
@@ -576,7 +588,7 @@ export function computeAIInput(
       if (
         aiFighter.style === 'earth' &&
         absDx < 200 &&
-        Math.random() < skillProb * 0.78 &&
+        simRandom(state) < skillProb * 0.78 &&
         triggerSkillSlot(1)
       ) {
         return input;
@@ -585,7 +597,7 @@ export function computeAIInput(
         aiFighter.style === 'void' &&
         (player.action === 'attack_heavy' || player.action === 'skill') &&
         absDx < 220 &&
-        Math.random() < skillProb * 0.75 &&
+        simRandom(state) < skillProb * 0.75 &&
         triggerSkillSlot(1)
       ) {
         return input;
@@ -594,7 +606,7 @@ export function computeAIInput(
         aiFighter.style === 'magma' &&
         (player.attackPhase === 'windup' || player.action === 'attack_heavy') &&
         absDx < 195 &&
-        Math.random() < skillProb &&
+        simRandom(state) < skillProb &&
         triggerSkillSlot(3)
       ) {
         return input;
@@ -603,7 +615,7 @@ export function computeAIInput(
         (aiFighter.style === 'wood' || aiFighter.style === 'metal') &&
         absDx >= 130 &&
         absDx < 245 &&
-        Math.random() < skillProb * 0.75 &&
+        simRandom(state) < skillProb * 0.75 &&
         triggerSkillSlot(1)
       ) {
         return input;
@@ -620,7 +632,7 @@ export function computeAIInput(
         isAnyKickAction(player.action)) &&
       player.attackPhase === 'windup' &&
       absDx <= heavyReach + 12 &&
-      Math.random() < 0.72
+      simRandom(state) < 0.72
     ) {
       input.heavyPressed = true;
       return input;
@@ -636,23 +648,26 @@ export function computeAIInput(
       player.attackPhase === 'windup' &&
       aiFighter.grounded &&
       absDx <= 92 &&
-      Math.random() < interruptProb
+      simRandom(state) < interruptProb
     ) {
       input.kickPressed = true;
       return input;
     }
 
-    const dodgeAttackProb = isNovice
-      ? 0.03
-      : isGrandmaster
-        ? 0.56
-        : 0.14 + diffScale * 0.34;
+    const dodgeAttackProb = Math.min(
+      0.78,
+      (isNovice
+        ? 0.03
+        : isGrandmaster
+          ? 0.56
+          : 0.14 + diffScale * 0.34) + (hasShadowReflex && !isNovice ? 0.16 : 0),
+    );
     if (
       (player.action === 'attack_heavy' ||
         player.action === 'surge' ||
         player.action === 'skill') &&
       aiFighter.dodgeCooldown <= 0 &&
-      Math.random() < dodgeAttackProb
+      simRandom(state) < dodgeAttackProb
     ) {
       setMoveDir(
         isGrandmaster && player.action === 'attack_heavy' && absDx < 150
@@ -686,18 +701,18 @@ export function computeAIInput(
       player.attackVariant === 'neutral' &&
       player.comboStep <= 2 &&
       aiFighter.grounded &&
-      Math.random() < duckProb
+      simRandom(state) < duckProb
     ) {
       // Tactical duck under high horizontal light swing
       ai.wantsBlock = false;
       ai.wantsCrouch = true;
       ai.blockTimer = 0.24;
       ai.moveDir = 0;
-    } else if (Math.random() < blockChance) {
+    } else if (simRandom(state) < blockChance) {
       ai.wantsBlock = true;
       const lowBlockChance = isNovice ? 0.18 : isGrandmaster ? 0.86 : 0.66;
-      ai.wantsCrouch = playerLowAttack && Math.random() < lowBlockChance;
-      ai.blockTimer = (isNovice ? 0.22 : 0.3) + Math.random() * 0.18;
+      ai.wantsCrouch = playerLowAttack && simRandom(state) < lowBlockChance;
+      ai.blockTimer = (isNovice ? 0.22 : 0.3) + simRandom(state) * 0.18;
     }
   }
 
@@ -738,7 +753,7 @@ export function computeAIInput(
     absDx <= surgeMaxRange &&
     absDx >= surgeMinRange &&
     ai.decisionTimer <= 0 &&
-    Math.random() < surgeProb
+    simRandom(state) < surgeProb
   ) {
     input.surgePressed = true;
     ai.decisionTimer = isNovice ? 0.65 : 0.42;
@@ -747,7 +762,7 @@ export function computeAIInput(
 
   // Periodic spacing, directional strikes & close-range throws
   if (ai.decisionTimer <= 0) {
-    ai.decisionTimer = decisionBase + Math.random() * decisionVariance;
+    ai.decisionTimer = decisionBase + simRandom(state) * decisionVariance;
     ai.wantsJump = false;
     ai.wantsCrouch = false;
 
@@ -771,7 +786,7 @@ export function computeAIInput(
         player.action === 'block' ||
         player.action === 'idle' ||
         player.action === 'crouch';
-      const throwChance = playerBlocking
+      const baseThrowChance = playerBlocking
         ? isNovice
           ? 0.08
           : isGrandmaster
@@ -782,11 +797,15 @@ export function computeAIInput(
           : isGrandmaster
             ? 0.2
             : 0.11;
-      if (Math.random() < throwChance) {
+      const throwChance = Math.min(
+        0.72,
+        baseThrowChance + (hasIronFist && !isNovice ? 0.12 : 0),
+      );
+      if (simRandom(state) < throwChance) {
         const backNearCorner =
           (aiFighter.facing === 1 && aiFighter.x < 260) ||
           (aiFighter.facing === -1 && aiFighter.x > 1020);
-        if (backNearCorner || (!isNovice && Math.random() < 0.38)) {
+        if (backNearCorner || (!isNovice && simRandom(state) < 0.38)) {
           setMoveDir(awayFromPlayer);
         } else {
           setMoveDir(towardPlayer);
@@ -805,7 +824,7 @@ export function computeAIInput(
     ) {
       if (
         player.action === 'crouch' &&
-        Math.random() < (isGrandmaster ? 0.65 : 0.42)
+        simRandom(state) < (isGrandmaster ? 0.65 : 0.42)
       ) {
         input.heavyPressed = true;
         ai.moveDir = 0;
@@ -814,11 +833,11 @@ export function computeAIInput(
       if (
         (player.action === 'block' || player.action === 'idle') &&
         absDx <= 116 &&
-        Math.random() < (isGrandmaster ? 0.42 : 0.25)
+        simRandom(state) < (isGrandmaster ? 0.42 : 0.25)
       ) {
         ai.wantsCrouch = true;
         input.down = true;
-        if (Math.random() < 0.6) {
+        if (simRandom(state) < 0.6) {
           input.kickPressed = true;
         } else {
           input.heavyPressed = true;
@@ -837,7 +856,7 @@ export function computeAIInput(
       absDx >= 155 &&
       absDx <= 540 &&
       state.kuraiWaveCooldown <= 0 &&
-      Math.random() < 0.42
+      simRandom(state) < 0.42
     ) {
       input.heavyPressed = true;
       ai.moveDir = 0;
@@ -847,32 +866,36 @@ export function computeAIInput(
     if (absDx > idealRange + 42) {
       const gapSkill = pickReadySkillForRange(absDx, true);
       const gapSkillProb = isNovice ? 0.14 : isGrandmaster ? 0.46 : 0.3;
-      if (gapSkill && Math.random() < gapSkillProb && triggerSkillSlot(gapSkill)) {
+      if (gapSkill && simRandom(state) < gapSkillProb && triggerSkillSlot(gapSkill)) {
         ai.moveDir = 0;
         return input;
       }
-      if (!isNovice && aiFighter.grounded && absDx > idealRange + 88 && Math.random() < (isGrandmaster ? 0.38 : 0.2)) {
+      if (!isNovice && aiFighter.grounded && absDx > idealRange + 88 && simRandom(state) < (isGrandmaster ? 0.38 : 0.2)) {
         input.dashDir = towardPlayer;
         return input;
       }
       ai.moveDir = towardPlayer;
       const jumpProb = isNovice ? 0.06 : aiFighter.style === 'wind' ? 0.2 : 0.11;
-      if (absDx > 240 && Math.random() < jumpProb) {
+      if (absDx > 240 && simRandom(state) < jumpProb) {
         ai.wantsJump = true;
       }
     } else if (absDx <= crowdedRange) {
       // Player is crowding close range: mix Standing/Low Kicks, Low Lights/Heavies, and Lights
-      const kickChance = isNovice ? 0.18 : longWeaponStyle ? 0.56 : 0.34;
-      const roll = Math.random();
+      const kickChance = Math.min(
+        0.68,
+        (isNovice ? 0.18 : longWeaponStyle ? 0.56 : 0.34) +
+          (hasIronFist && !isNovice ? 0.12 : 0),
+      );
+      const roll = simRandom(state);
       if (roll < kickChance) {
         input.kickPressed = true;
-        ai.wantsCrouch = Math.random() < (isNovice ? 0.2 : 0.48);
+        ai.wantsCrouch = simRandom(state) < (isNovice ? 0.2 : 0.48);
         ai.moveDir = 0;
       } else if (!isNovice && roll < kickChance + 0.2) {
         // Low Light or Low Heavy mix-up
         ai.wantsCrouch = true;
         input.down = true;
-        if (Math.random() < 0.65) {
+        if (simRandom(state) < 0.65) {
           input.lightPressed = true;
         } else {
           input.heavyPressed = true;
@@ -883,7 +906,7 @@ export function computeAIInput(
         input.lightPressed = true;
         ai.comboRemaining = pickComboCount();
       } else {
-        if (!isNovice && aiFighter.grounded && Math.random() < (isGrandmaster ? 0.28 : 0.14)) {
+        if (!isNovice && aiFighter.grounded && simRandom(state) < (isGrandmaster ? 0.28 : 0.14)) {
           input.dashDir = awayFromPlayer;
           return input;
         }
@@ -891,20 +914,20 @@ export function computeAIInput(
       }
     } else if (absDx < idealRange - 44) {
       if (!isDisarmed && aiFighter.style === 'water') {
-        if (Math.random() < (isNovice ? 0.24 : 0.45)) {
+        if (simRandom(state) < (isNovice ? 0.24 : 0.45)) {
           input.lightPressed = true;
           ai.comboRemaining = pickComboCount();
         } else {
           ai.moveDir = awayFromPlayer;
         }
       } else {
-        if (!isNovice && Math.random() < 0.26) {
+        if (!isNovice && simRandom(state) < 0.26) {
           ai.wantsCrouch = true;
           input.down = true;
           input.lightPressed = true;
           return input;
         }
-        if (Math.random() < (isNovice ? 0.35 : 0.65)) {
+        if (simRandom(state) < (isNovice ? 0.35 : 0.65)) {
           input.lightPressed = true;
           ai.comboRemaining = pickComboCount();
         } else {
@@ -912,11 +935,12 @@ export function computeAIInput(
         }
       }
     } else {
-      const roll = Math.random();
-      const heavyBias = wantsLifestealFinisher ? 0.2 : 0;
+      const roll = simRandom(state);
+      const heavyBias =
+        (wantsLifestealFinisher ? 0.2 : 0) + (hasKeenEdge && !isNovice ? 0.08 : 0);
       if (roll < 0.36 - heavyBias * 0.5) {
-        if (!isNovice && Math.random() < 0.34) {
-          if (Math.random() < 0.55) {
+        if (!isNovice && simRandom(state) < 0.34) {
+          if (simRandom(state) < 0.55) {
             setMoveDir(towardPlayer);
             input.lightPressed = true;
             return input;
@@ -930,8 +954,8 @@ export function computeAIInput(
         ai.moveDir = aiFighter.style === 'wind' || isDisarmed ? towardPlayer : 0;
       } else if (roll < 0.6 + heavyBias * 0.5) {
         if (absDx <= heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 60 : 12)) {
-          if (!isNovice && Math.random() < 0.36) {
-            if (Math.random() < 0.55) {
+          if (!isNovice && simRandom(state) < 0.36) {
+            if (simRandom(state) < 0.55) {
               setMoveDir(towardPlayer);
             } else {
               input.down = true;
@@ -944,9 +968,14 @@ export function computeAIInput(
         }
       } else if (roll < 0.72 && absDx <= 98 && !isNovice) {
         input.kickPressed = true;
-        ai.wantsCrouch = Math.random() < 0.5;
+        ai.wantsCrouch = simRandom(state) < 0.5;
       } else if (
-        Math.random() < (isNovice ? 0.12 : isGrandmaster ? 0.52 : 0.34)
+        simRandom(state) <
+        Math.min(
+          0.68,
+          (isNovice ? 0.12 : isGrandmaster ? 0.52 : 0.34) +
+            (hasElementalConduit && !isNovice ? 0.12 : 0),
+        )
       ) {
         const readySkill = pickReadySkillForRange(absDx, false);
         if (readySkill && triggerSkillSlot(readySkill)) {
@@ -968,9 +997,9 @@ export function computeAIInput(
       (player.action === 'attack_heavy' || player.action === 'surge') &&
       player.attackPhase === 'recovery' &&
       absDx < heavyReach + (!isDisarmed && aiFighter.style === 'wind' ? 65 : 20) &&
-      Math.random() < punishChance
+      simRandom(state) < punishChance
     ) {
-      input.heavyPressed = Math.random() < (wantsLifestealFinisher ? 0.8 : 0.65);
+      input.heavyPressed = simRandom(state) < (wantsLifestealFinisher ? 0.8 : 0.65);
       if (!input.heavyPressed) {
         input.lightPressed = true;
         ai.comboRemaining = pickComboCount();
@@ -980,7 +1009,7 @@ export function computeAIInput(
 
   if (ai.wantsBlock && ai.blockTimer > 0) {
     // Auto-Guard triggers naturally when idle or crouching; optionally step back slightly on standing guard
-    if (!ai.wantsCrouch && Math.random() < 0.25) {
+    if (!ai.wantsCrouch && simRandom(state) < 0.25) {
       if (awayFromPlayer === -1) input.left = true;
       else input.right = true;
     }

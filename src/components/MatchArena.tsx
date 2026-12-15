@@ -28,7 +28,11 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DUMMY_BEHAVIOR_OPTIONS,
+  ENCHANTMENT_SPECS,
+  MARTIAL_PERK_LIST,
+  MARTIAL_PERK_SPECS,
   PLAYABLE_STYLES,
+  WEAPON_ENCHANTMENT_LIST,
 } from '../game/constants';
 import {
   createMatchState,
@@ -380,14 +384,11 @@ export function MatchArena({
       replayData ? replayData.seed : generateMatchSeed(),
     );
   }
-  const initialMatchMetaRef = useRef<{
-    p2Style: ElementStyle;
-    p2Enchantment: WeaponEnchantment;
-  }>({p2Style, p2Enchantment});
   const recorderRef = useRef<ReplayRecorder | null>(null);
   if (!recorderRef.current) {
     recorderRef.current = new ReplayRecorder(rngRef.current.seed);
   }
+  const frozenReplayRef = useRef<SavedReplay | null>(null);
   const replayCursorRef = useRef<ReplayCursor | null>(null);
   if (!replayCursorRef.current) {
     replayCursorRef.current = new ReplayCursor(replayData?.events ?? []);
@@ -409,19 +410,22 @@ export function MatchArena({
 
   const gameRef = useRef<GameState>(null as unknown as GameState);
   if (!gameRef.current) {
+    const initStageShuffle = replayData
+      ? Boolean(replayData.stageShuffleEnabled)
+      : getStageShuffleEnabled();
     gameRef.current = withSeededRandom(rngRef.current, () =>
       createMatchState(p1Style, p2Style, p1Enchantment, p2Enchantment, mode, {
-        arcadeStage,
-        isBoss,
-        aiDifficulty,
-        aiDifficultyLevel,
-        ai1DifficultyLevel,
-        ai2DifficultyLevel,
-        roundsToWin,
-        arena,
-        p1Perks,
-        p2Perks,
-        initialHighestCombo: highestComboRecord,
+        arcadeStage: replayData?.arcadeStage ?? arcadeStage,
+        isBoss: replayData?.isBoss ?? isBoss,
+        aiDifficulty: replayData?.aiDifficulty ?? aiDifficulty,
+        aiDifficultyLevel: replayData?.aiDifficultyLevel ?? aiDifficultyLevel,
+        ai1DifficultyLevel: replayData?.ai1DifficultyLevel ?? ai1DifficultyLevel,
+        ai2DifficultyLevel: replayData?.ai2DifficultyLevel ?? ai2DifficultyLevel,
+        roundsToWin: replayData?.roundsToWin ?? roundsToWin,
+        arena: replayData?.arena ?? arena,
+        p1Perks: replayData?.p1Perks ?? p1Perks,
+        p2Perks: replayData?.p2Perks ?? p2Perks,
+        initialHighestCombo: replayData ? 0 : highestComboRecord,
         p1Crew: replayData?.p1Crew ?? p1Crew,
         p2Crew: replayData?.p2Crew ?? p2Crew,
         crewSubMode: replayData?.crewSubMode ?? crewSubMode,
@@ -429,14 +433,67 @@ export function MatchArena({
         p2CosmeticsMap: replayData?.p2CosmeticsMap ?? p2CosmeticsMap,
         stageHazardsEnabled:
           replayData?.stageHazardsEnabled ?? stageHazardsEnabled,
+        stageShuffleEnabled: initStageShuffle,
         mutator: replayData?.mutator ?? mutator,
         weatherPreset: replayData?.weatherPreset ?? weatherPreset,
         raidBossId: replayData?.raidBossId ?? raidBossId,
         raidDifficulty: replayData?.raidDifficulty ?? raidDifficulty,
+        simRng: rngRef.current ?? undefined,
         vfxPools: vfxPoolsRef.current ?? undefined,
       }),
     );
+    if (!replayData && mode !== 'training' && recorderRef.current && rngRef.current) {
+      const gs = gameRef.current;
+      recorderRef.current.addCheckpoint({
+        tick: 0,
+        roundNumber: gs.roundNumber,
+        p1RoundsWon: gs.p1.roundsWon,
+        p2RoundsWon: gs.p2.roundsWon,
+        p1X: gs.p1.x,
+        p2X: gs.p2.x,
+        rngState: rngRef.current.getState(),
+      });
+    }
   }
+  const initialMatchMetaRef = useRef<{
+    p2Style: ElementStyle;
+    p2Enchantment: WeaponEnchantment;
+    arena: ArenaStageId;
+    weatherPreset: StageWeatherPreset;
+    p1Perks: [MartialPerkId, MartialPerkId];
+    p2Perks: [MartialPerkId, MartialPerkId];
+    roundsToWin: number;
+    arcadeStage?: number;
+    isBoss?: boolean;
+    aiDifficulty?: number;
+    aiDifficultyLevel: AIDifficultyLevel;
+    ai1DifficultyLevel: AIDifficultyLevel;
+    ai2DifficultyLevel: AIDifficultyLevel;
+    stageHazardsEnabled: boolean;
+    stageShuffleEnabled: boolean;
+    mutator?: MatchMutatorId;
+    raidBossId?: RaidBossId;
+    raidDifficulty?: RaidDifficulty;
+  }>({
+    p2Style,
+    p2Enchantment,
+    arena: gameRef.current.arena,
+    weatherPreset: gameRef.current.weatherPreset,
+    p1Perks: [...gameRef.current.p1.perks] as [MartialPerkId, MartialPerkId],
+    p2Perks: [...gameRef.current.p2.perks] as [MartialPerkId, MartialPerkId],
+    roundsToWin: gameRef.current.roundsToWin,
+    arcadeStage: gameRef.current.arcadeStage,
+    isBoss: gameRef.current.isBossMatch,
+    aiDifficulty: gameRef.current.aiDifficulty,
+    aiDifficultyLevel: gameRef.current.aiDifficultyLevel,
+    ai1DifficultyLevel: gameRef.current.ai1DifficultyLevel,
+    ai2DifficultyLevel: gameRef.current.ai2DifficultyLevel,
+    stageHazardsEnabled: gameRef.current.stageHazardsEnabled,
+    stageShuffleEnabled: Boolean(gameRef.current.stageShuffleEnabled),
+    mutator: gameRef.current.mutator,
+    raidBossId: gameRef.current.raid?.bossId ?? raidBossId,
+    raidDifficulty: gameRef.current.raid?.difficulty ?? raidDifficulty,
+  });
   const [paused, setPaused] = useState(false);
   const [comboTrialsOpen, setComboTrialsOpen] = useState(false);
   const [activeTrialIdx, setActiveTrialIdx] = useState(0);
@@ -462,6 +519,7 @@ export function MatchArena({
   const [replayFinished, setReplayFinished] = useState(false);
   const [replayDisplayFrame, setReplayDisplayFrame] = useState(0);
   const [trainingPanelOpen, setTrainingPanelOpen] = useState(false);
+  const [labLoadoutSide, setLabLoadoutSide] = useState<'p1' | 'p2'>('p1');
   const [isNarrowPortrait, setIsNarrowPortrait] = useState(() =>
     typeof window !== 'undefined'
       ? window.innerWidth < 768 && window.innerHeight > window.innerWidth
@@ -885,9 +943,9 @@ export function MatchArena({
     }
     bossVictoryHandledRef.current = false;
     bountyReportedRef.current = false;
+    const stageShuffleActive = !isReplayMode && getStageShuffleEnabled();
     const shuffleStageActive =
-      !isReplayMode &&
-      getStageShuffleEnabled() &&
+      stageShuffleActive &&
       (mode === 'versus' || mode === 'local_pvp' || mode === 'survival');
     if (shuffleStageActive) {
       const nextStage = advanceShuffledArenaAndWeather(
@@ -907,21 +965,15 @@ export function MatchArena({
       const others = PLAYABLE_STYLES.filter((s) => s !== p1Style);
       nextP2Style =
         others[Math.floor(Math.random() * others.length)] ?? p2Style;
-      const enchList: WeaponEnchantment[] = [
-        'lifesteal',
-        'overcharge',
-        'iron_will',
-      ];
       nextP2Enchantment =
-        enchList[Math.floor(Math.random() * enchList.length)] ?? p2Enchantment;
+        WEAPON_ENCHANTMENT_LIST[
+          Math.floor(Math.random() * WEAPON_ENCHANTMENT_LIST.length)
+        ] ?? p2Enchantment;
     }
-    initialMatchMetaRef.current = {
-      p2Style: nextP2Style,
-      p2Enchantment: nextP2Enchantment,
-    };
     const nextSeed = generateMatchSeed();
     rngRef.current = createSeededRng(nextSeed);
     recorderRef.current?.reset(nextSeed);
+    frozenReplayRef.current = null;
     simAccumRef.current = 0;
     setReplaySaved(false);
     gameRef.current = withSeededRandom(rngRef.current, () =>
@@ -949,16 +1001,50 @@ export function MatchArena({
           p1CosmeticsMap,
           p2CosmeticsMap,
           stageHazardsEnabled,
+          stageShuffleEnabled: stageShuffleActive,
           mutator,
           weatherPreset: shuffleStageActive
             ? shuffledWeatherRef.current
             : weatherPreset,
           raidBossId,
           raidDifficulty,
+          simRng: rngRef.current ?? undefined,
           vfxPools: vfxPoolsRef.current ?? undefined,
         },
       ),
     );
+    const gs = gameRef.current;
+    initialMatchMetaRef.current = {
+      p2Style: nextP2Style,
+      p2Enchantment: nextP2Enchantment,
+      arena: gs.arena,
+      weatherPreset: gs.weatherPreset,
+      p1Perks: [...gs.p1.perks] as [MartialPerkId, MartialPerkId],
+      p2Perks: [...gs.p2.perks] as [MartialPerkId, MartialPerkId],
+      roundsToWin: gs.roundsToWin,
+      arcadeStage: gs.arcadeStage,
+      isBoss: gs.isBossMatch,
+      aiDifficulty: gs.aiDifficulty,
+      aiDifficultyLevel: gs.aiDifficultyLevel,
+      ai1DifficultyLevel: gs.ai1DifficultyLevel,
+      ai2DifficultyLevel: gs.ai2DifficultyLevel,
+      stageHazardsEnabled: gs.stageHazardsEnabled,
+      stageShuffleEnabled: Boolean(gs.stageShuffleEnabled),
+      mutator: gs.mutator,
+      raidBossId: gs.raid?.bossId ?? raidBossId,
+      raidDifficulty: gs.raid?.difficulty ?? raidDifficulty,
+    };
+    if (!isReplayMode && mode !== 'training' && recorderRef.current && rngRef.current) {
+      recorderRef.current.addCheckpoint({
+        tick: 0,
+        roundNumber: gs.roundNumber,
+        p1RoundsWon: gs.p1.roundsWon,
+        p2RoundsWon: gs.p2.roundsWon,
+        p1X: gs.p1.x,
+        p2X: gs.p2.x,
+        rngState: rngRef.current.getState(),
+      });
+    }
     applyPausedState(false);
     setHud(extractHUDSnapshot(gameRef.current));
   };
@@ -973,16 +1059,16 @@ export function MatchArena({
     lastTimeRef.current = performance.now();
     gameRef.current = withSeededRandom(rngRef.current, () =>
       createMatchState(p1Style, p2Style, p1Enchantment, p2Enchantment, mode, {
-        arcadeStage,
-        isBoss,
-        aiDifficulty,
-        aiDifficultyLevel,
-        ai1DifficultyLevel,
-        ai2DifficultyLevel,
-        roundsToWin,
-        arena,
-        p1Perks,
-        p2Perks,
+        arcadeStage: replayData.arcadeStage ?? arcadeStage,
+        isBoss: replayData.isBoss ?? isBoss,
+        aiDifficulty: replayData.aiDifficulty ?? aiDifficulty,
+        aiDifficultyLevel: replayData.aiDifficultyLevel ?? aiDifficultyLevel,
+        ai1DifficultyLevel: replayData.ai1DifficultyLevel ?? ai1DifficultyLevel,
+        ai2DifficultyLevel: replayData.ai2DifficultyLevel ?? ai2DifficultyLevel,
+        roundsToWin: replayData.roundsToWin ?? roundsToWin,
+        arena: replayData.arena ?? arena,
+        p1Perks: replayData.p1Perks ?? p1Perks,
+        p2Perks: replayData.p2Perks ?? p2Perks,
         initialHighestCombo: 0,
         p1Crew: replayData.p1Crew,
         p2Crew: replayData.p2Crew,
@@ -990,10 +1076,12 @@ export function MatchArena({
         p1CosmeticsMap: replayData.p1CosmeticsMap,
         p2CosmeticsMap: replayData.p2CosmeticsMap,
         stageHazardsEnabled: replayData.stageHazardsEnabled,
+        stageShuffleEnabled: Boolean(replayData.stageShuffleEnabled),
         mutator: replayData.mutator,
         weatherPreset: replayData.weatherPreset,
         raidBossId: replayData.raidBossId,
         raidDifficulty: replayData.raidDifficulty,
+        simRng: rngRef.current ?? undefined,
         vfxPools: vfxPoolsRef.current ?? undefined,
       }),
     );
@@ -1005,49 +1093,72 @@ export function MatchArena({
     setHud(extractHUDSnapshot(gameRef.current));
   };
 
-  const buildCurrentReplay = (): SavedReplay | null => {
-    if (isReplayMode || !recorderRef.current || !gameRef.current) {
-      return null;
-    }
-    const state = gameRef.current;
-    const rec = recorderRef.current;
+  const buildReplaySnapshot = (
+    state: GameState,
+    rec: ReplayRecorder,
+  ): SavedReplay => {
+    const meta = initialMatchMetaRef.current;
     return {
       id: `replay-${Date.now()}-${rec.seed.toString(16)}`,
       createdAt: Date.now(),
       seed: rec.seed,
       mode,
       tournamentRoundLabel: tournamentMatchLabel,
-      arena: state.arena,
+      arena: meta.arena,
       p1Style,
-      p2Style: initialMatchMetaRef.current.p2Style,
+      p2Style: meta.p2Style,
       p1Crew: p1Crew && p1Crew.length === 3 ? [...p1Crew] : undefined,
       p2Crew: p2Crew && p2Crew.length === 3 ? [...p2Crew] : undefined,
       crewSubMode: p1Crew && p1Crew.length === 3 ? crewSubMode : undefined,
       p1CosmeticsMap,
       p2CosmeticsMap,
       p1Enchantment,
-      p2Enchantment: initialMatchMetaRef.current.p2Enchantment,
-      p1Perks: p1Perks ?? DEFAULT_P1_PERKS,
-      p2Perks: p2Perks ?? DEFAULT_P2_PERKS,
-      roundsToWin: state.roundsToWin,
-      arcadeStage,
-      isBoss,
-      aiDifficulty,
-      aiDifficultyLevel,
-      ai1DifficultyLevel,
-      ai2DifficultyLevel,
+      p2Enchantment: meta.p2Enchantment,
+      p1Perks: meta.p1Perks ?? DEFAULT_P1_PERKS,
+      p2Perks: meta.p2Perks ?? DEFAULT_P2_PERKS,
+      roundsToWin: meta.roundsToWin,
+      arcadeStage: meta.arcadeStage,
+      isBoss: meta.isBoss,
+      aiDifficulty: meta.aiDifficulty,
+      aiDifficultyLevel: meta.aiDifficultyLevel,
+      ai1DifficultyLevel: meta.ai1DifficultyLevel,
+      ai2DifficultyLevel: meta.ai2DifficultyLevel,
       winnerId: state.winnerId ?? 'draw',
       p1RoundsWon: state.p1.roundsWon,
       p2RoundsWon: state.p2.roundsWon,
       totalFrames: rec.frame,
       skipIntroFrame: rec.skipIntroFrame,
-      stageHazardsEnabled: state.stageHazardsEnabled,
-      mutator: state.mutator !== 'standard' ? state.mutator : undefined,
-      weatherPreset: state.weatherPreset,
-      raidBossId: state.raid?.bossId ?? raidBossId,
-      raidDifficulty: state.raid?.difficulty ?? raidDifficulty,
+      skipVictoryPoseFrame: rec.skipVictoryPoseFrame,
+      stageHazardsEnabled: meta.stageHazardsEnabled,
+      stageShuffleEnabled: meta.stageShuffleEnabled ? true : undefined,
+      mutator:
+        meta.mutator && meta.mutator !== 'standard' ? meta.mutator : undefined,
+      weatherPreset: meta.weatherPreset,
+      raidBossId: meta.raidBossId,
+      raidDifficulty: meta.raidDifficulty,
+      checkpoints: rec.snapshotCheckpoints(),
       events: rec.snapshotEvents(),
     };
+  };
+
+  const freezeReplaySnapshot = (state: GameState) => {
+    if (isReplayMode || mode === 'training' || !recorderRef.current) return;
+    const rec = recorderRef.current;
+    if (rec.isFrozen() || state.phase !== 'MATCH_END') return;
+    rec.freeze();
+    frozenReplayRef.current = buildReplaySnapshot(state, rec);
+  };
+  const freezeReplaySnapshotRef = useRef(freezeReplaySnapshot);
+  freezeReplaySnapshotRef.current = freezeReplaySnapshot;
+
+  const buildCurrentReplay = (): SavedReplay | null => {
+    if (isReplayMode || !recorderRef.current || !gameRef.current) {
+      return null;
+    }
+    if (frozenReplayRef.current) {
+      return frozenReplayRef.current;
+    }
+    return buildReplaySnapshot(gameRef.current, recorderRef.current);
   };
 
   const handleSaveCurrentReplay = () => {
@@ -1140,6 +1251,36 @@ export function MatchArena({
     state.ai.dummyBlockHoldTimer = 0;
     state.ai.dummyWasInHitstun = false;
     state.ai.dummyJumpCooldown = 0;
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const setLabFighterEnchantment = (
+    side: 'p1' | 'p2',
+    nextEnch: WeaponEnchantment,
+    e: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    const f = side === 'p1' ? state.p1 : state.p2;
+    f.enchantment = nextEnch;
+    f.ironWillCooldown = 0;
+    setHud(extractHUDSnapshot(state));
+  };
+
+  const toggleLabFighterPerk = (
+    side: 'p1' | 'p2',
+    perkId: MartialPerkId,
+    e: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    e.currentTarget.blur();
+    const state = gameRef.current;
+    const f = side === 'p1' ? state.p1 : state.p2;
+    const cur = f.perks;
+    if (cur[0] === perkId || cur[1] === perkId) return;
+    f.perks = [cur[1], perkId];
+    if (!f.perks.includes('shadow_reflex')) {
+      f.shadowReflexTimer = 0;
+    }
     setHud(extractHUDSnapshot(state));
   };
 
@@ -1360,6 +1501,8 @@ export function MatchArena({
           }
           if (isVictoryPoseSkip && skipVictoryPose(gameRef.current!)) {
             e.preventDefault();
+            recorderRef.current?.markVictoryPoseSkipped();
+            freezeReplaySnapshot(gameRef.current!);
             skipInputLockUntilRef.current = performance.now() + 260;
             clearPendingInputs();
             setHud(extractHUDSnapshot(gameRef.current!));
@@ -1923,14 +2066,23 @@ export function MatchArena({
           while (simAccumRef.current >= FIXED_SIM_DT) {
             simAccumRef.current -= FIXED_SIM_DT;
             const frame = replayFrameRef.current;
+            if (
+              activeReplayData.skipVictoryPoseFrame !== null &&
+              activeReplayData.skipVictoryPoseFrame !== undefined &&
+              activeReplayData.skipVictoryPoseFrame === frame
+            ) {
+              skipVictoryPose(state);
+            }
             if (frame >= maxEndFrame) {
               replayPlayingRef.current = false;
               setReplayFinished(true);
               setReplayPlaying(false);
               setReplayDisplayFrame(maxEndFrame);
+              setHud(extractHUDSnapshot(state));
               simAccumRef.current = 0;
               break;
             }
+            const prevRound = state.roundNumber;
             withSeededRandom(rng, () => {
               if (
                 activeReplayData.skipIntroFrame !== null &&
@@ -1945,6 +2097,20 @@ export function MatchArena({
               stepGame(state, p1, FIXED_SIM_DT, p2, {isReplay: true});
             });
             replayFrameRef.current += 1;
+            if (
+              state.roundNumber !== prevRound &&
+              state.phase === 'ROUND_INTRO' &&
+              activeReplayData.checkpoints
+            ) {
+              const cp = activeReplayData.checkpoints.find(
+                (c) =>
+                  c.tick === replayFrameRef.current &&
+                  c.roundNumber === state.roundNumber,
+              );
+              if (cp) {
+                rng.setState(cp.rngState);
+              }
+            }
           }
         }
       } else if (!pausedRef.current) {
@@ -1952,7 +2118,7 @@ export function MatchArena({
         const touch = touchInputRef.current;
         const kb = keybindsRef.current;
         const recorder = recorderRef.current!;
-        const shouldRecord = mode !== 'training';
+        const shouldRecord = mode !== 'training' && !recorder.isFrozen();
         const stepOpts = shouldRecord
           ? {
               onResolvedInputs: (p1: InputState, p2: InputState) => {
@@ -1993,6 +2159,8 @@ export function MatchArena({
             }
           } else if (mode !== 'training' && state.phase === 'ROUND_END') {
             if (skipVictoryPose(state)) {
+              recorder.markVictoryPoseSkipped();
+              freezeReplaySnapshotRef.current(state);
               skipInputLockUntilRef.current = now + 260;
               clearPendingInputs();
             }
@@ -2003,6 +2171,9 @@ export function MatchArena({
         let firstSubstep = true;
         while (simAccumRef.current >= FIXED_SIM_DT) {
           simAccumRef.current -= FIXED_SIM_DT;
+          const prevRound = state.roundNumber;
+          const activeStepOpts =
+            shouldRecord && !recorder.isFrozen() ? stepOpts : undefined;
           if (isLocalPvP) {
             const p1Left =
               isActionHeld(held, 'left', kb.p1, DEFAULT_KEYBINDS.p1) ||
@@ -2173,7 +2344,7 @@ export function MatchArena({
             const p1Use = firstSubstep ? p1Raw : stripEdges(p1Raw);
             const p2Use = firstSubstep ? p2Raw : stripEdges(p2Raw);
             withSeededRandom(rng, () => {
-              stepGame(state, p1Use, FIXED_SIM_DT, p2Use, stepOpts);
+              stepGame(state, p1Use, FIXED_SIM_DT, p2Use, activeStepOpts);
             });
           } else if (isAiVsAi) {
             withSeededRandom(rng, () => {
@@ -2182,7 +2353,7 @@ export function MatchArena({
                 spectatorEmptyInput,
                 FIXED_SIM_DT,
                 undefined,
-                stepOpts,
+                activeStepOpts,
               );
             });
           } else {
@@ -2343,12 +2514,32 @@ export function MatchArena({
               }
             }
             withSeededRandom(rng, () => {
-              stepGame(state, p1SimInput, FIXED_SIM_DT, p2SimOverride, stepOpts);
+              stepGame(
+                state,
+                p1SimInput,
+                FIXED_SIM_DT,
+                p2SimOverride,
+                activeStepOpts,
+              );
             });
           }
 
-          if (shouldRecord) {
+          if (shouldRecord && !recorder.isFrozen()) {
             recorder.advanceFrame();
+            if (state.roundNumber !== prevRound && state.phase === 'ROUND_INTRO') {
+              recorder.addCheckpoint({
+                tick: recorder.frame,
+                roundNumber: state.roundNumber,
+                p1RoundsWon: state.p1.roundsWon,
+                p2RoundsWon: state.p2.roundsWon,
+                p1X: state.p1.x,
+                p2X: state.p2.x,
+                rngState: rng.getState(),
+              });
+            }
+            if (state.phase === 'MATCH_END') {
+              freezeReplaySnapshotRef.current(state);
+            }
           }
           firstSubstep = false;
           if (isAiVsAi && isCinematicMoment(state)) {
@@ -2878,6 +3069,8 @@ export function MatchArena({
     if (mode !== 'training' && state.phase === 'ROUND_END') {
       sound.unlock();
       if (skipVictoryPose(state)) {
+        recorderRef.current?.markVictoryPoseSkipped();
+        freezeReplaySnapshot(state);
         skipInputLockUntilRef.current = performance.now() + 260;
         clearPendingInputs();
         setHud(extractHUDSnapshot(state));
@@ -3090,7 +3283,7 @@ export function MatchArena({
         p1MasteryXp={p1MasteryXp}
         p1NameplateStyle={
           (
-            p1CosmeticsMap as
+            (replayData?.p1CosmeticsMap ?? p1CosmeticsMap) as
               | Partial<Record<ElementStyle, FighterCosmetics>>
               | undefined
           )?.[hud.p1.style]?.nameplateStyle
@@ -3404,6 +3597,106 @@ export function MatchArena({
                     </span>
                   </button>
                 </div>
+              </div>
+
+              {/* Live Enchantment & Perks Loadout */}
+              <div className="pt-2.5 border-t border-amber-100/12 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65">
+                    Live Loadout
+                  </span>
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-black/55 border border-amber-100/15">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        setLabLoadoutSide('p1');
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider cursor-pointer ${
+                        labLoadoutSide === 'p1'
+                          ? 'bg-amber-500/28 text-amber-100 border border-amber-400/55'
+                          : 'text-amber-100/60 hover:text-amber-50 border border-transparent'
+                      }`}
+                    >
+                      P1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        setLabLoadoutSide('p2');
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider cursor-pointer ${
+                        labLoadoutSide === 'p2'
+                          ? 'bg-cyan-500/28 text-cyan-100 border border-cyan-400/55'
+                          : 'text-amber-100/60 hover:text-amber-50 border border-transparent'
+                      }`}
+                    >
+                      Dummy
+                    </button>
+                  </div>
+                </div>
+                {(() => {
+                  const targetHud = labLoadoutSide === 'p1' ? hud.p1 : hud.p2;
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1">
+                        {WEAPON_ENCHANTMENT_LIST.map((enchId) => {
+                          const spec = ENCHANTMENT_SPECS[enchId];
+                          const active = targetHud.enchantment === enchId;
+                          return (
+                            <button
+                              key={enchId}
+                              type="button"
+                              title={spec.summary}
+                              onClick={(e) =>
+                                setLabFighterEnchantment(labLoadoutSide, enchId, e)
+                              }
+                              className={`min-h-[28px] px-2 py-0.5 rounded-md border text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-amber-500/24 border-amber-300/75 text-amber-100'
+                                  : 'bg-black/45 border-amber-100/14 text-amber-100/70 hover:text-amber-50 hover:border-amber-200/35'
+                              }`}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rotate-45 shrink-0"
+                                style={{backgroundColor: spec.color}}
+                              />
+                              <span>{spec.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {MARTIAL_PERK_LIST.map((perkId) => {
+                          const perk = MARTIAL_PERK_SPECS[perkId];
+                          const active = targetHud.perks.includes(perkId);
+                          return (
+                            <button
+                              key={perkId}
+                              type="button"
+                              title={perk.summary}
+                              onClick={(e) =>
+                                toggleLabFighterPerk(labLoadoutSide, perkId, e)
+                              }
+                              className={`min-h-[28px] px-2 py-0.5 rounded-md border text-[10px] font-semibold inline-flex items-center gap-1.5 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-cyan-500/22 border-cyan-300/65 text-cyan-100'
+                                  : 'bg-black/45 border-amber-100/12 text-amber-100/68 hover:text-amber-50 hover:border-amber-200/30'
+                              }`}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{backgroundColor: perk.accent}}
+                              />
+                              <span className="truncate">{perk.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Training Dummy Behavior */}
@@ -4814,6 +5107,19 @@ export function MatchArena({
                 {formatReplayDuration(replayData.totalFrames)}
               </span>
             </span>
+            {replayFinished && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-300/45 text-[10px] font-extrabold tracking-wider uppercase text-emerald-100 whitespace-nowrap shrink-0">
+                <Trophy className="w-3 h-3 text-amber-300" />
+                <span>
+                  {replayData.winnerId === 'p1'
+                    ? hud.p1.name
+                    : replayData.winnerId === 'p2'
+                      ? hud.p2.name
+                      : 'Draw'}{' '}
+                  {replayData.p1RoundsWon}–{replayData.p2RoundsWon}
+                </span>
+              </span>
+            )}
 
             <button
               type="button" onClick={(e) => {
