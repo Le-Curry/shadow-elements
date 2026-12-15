@@ -14,6 +14,7 @@ export interface BgmSyncOptions {
   paused?: boolean;
   lowHpTension?: boolean;
   bossIntensified?: boolean;
+  climaxLayer?: boolean;
   enabled?: boolean;
 }
 
@@ -655,16 +656,25 @@ export function scheduleBgmStep(
 
   if (trackId === 'battle') {
     if (localStep === 0 || localStep === 8) {
-      scheduleTaiko(host, time, 'deep', 0.24);
-    } else if (localStep === 6 || localStep === 14) {
-      scheduleTaiko(host, time, 'rim', 0.15);
+      scheduleTaiko(host, time, intensified ? 'war' : 'deep', intensified ? 0.28 : 0.24);
+    } else if (intensified && (localStep === 4 || localStep === 12)) {
+      scheduleTaiko(host, time, 'war', 0.21);
+    } else if (
+      localStep === 6 ||
+      localStep === 14 ||
+      (intensified && (localStep === 2 || localStep === 10))
+    ) {
+      scheduleTaiko(host, time, 'rim', intensified ? 0.165 : 0.15);
     } else if (localStep === 3 || localStep === 11) {
       scheduleWoodblock(host, time, 1.04, 0.065);
     }
 
     const shamisenFreq = BATTLE_SHAMISEN_PATTERN[step];
     if (shamisenFreq) {
-      scheduleShamisen(host, time, shamisenFreq, 0.115, false);
+      scheduleShamisen(host, time, shamisenFreq, intensified ? 0.135 : 0.115, intensified);
+    } else if (intensified && (localStep === 1 || localStep === 7 || localStep === 13 || localStep === 15)) {
+      const ostinatoFreq = step >= 32 ? 440.0 : 392.0;
+      scheduleShamisen(host, time, ostinatoFreq, 0.088, true);
     }
     if (localStep === 0) {
       scheduleKoto(host, time, step >= 32 ? 196.0 : 146.83, 0.07, 0.34);

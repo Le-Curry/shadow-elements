@@ -46,6 +46,8 @@ import {
   EquippedCosmeticsMap,
   getFighterCosmetics,
   getNameplateStyleSpec,
+  getWeaponVariantsForStyle,
+  getWeaponVariantSpec,
   NAMEPLATE_STYLE_SPECS,
   TRAIL_STYLE_SPECS,
 } from '../game/cosmetics';
@@ -224,6 +226,7 @@ function SilhouettePortrait({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailStyle = cosmetics?.trailStyle ?? 'default';
+  const weaponStyle = cosmetics?.weaponStyle ?? 'default';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -239,12 +242,13 @@ function SilhouettePortrait({
       const elapsed = Math.max(0, (now - start) / 1000);
       renderFighterPreview(ctx, style, elapsed, 180, 144, 'idle', {
         trailStyle,
+        weaponStyle,
       });
       rafId = requestAnimationFrame(frame);
     };
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [style, trailStyle]);
+  }, [style, trailStyle, weaponStyle]);
 
   return (
     <canvas
@@ -757,6 +761,7 @@ export function FighterSelect({
       cosmetics: {
         trailStyle: cos.trailStyle,
         nameplateStyle: cos.nameplateStyle ?? 'default',
+        weaponStyle: cos.weaponStyle ?? 'default',
       },
     };
     setPresetStore((prev) => {
@@ -779,7 +784,9 @@ export function FighterSelect({
         existing.perks[1] === nextPreset.perks[1] &&
         existing.cosmetics.trailStyle === nextPreset.cosmetics.trailStyle &&
         (existing.cosmetics.nameplateStyle ?? 'default') ===
-          (nextPreset.cosmetics.nameplateStyle ?? 'default')
+          (nextPreset.cosmetics.nameplateStyle ?? 'default') &&
+        (existing.cosmetics.weaponStyle ?? 'default') ===
+          (nextPreset.cosmetics.weaponStyle ?? 'default')
       ) {
         return prev;
       }
@@ -1149,7 +1156,13 @@ export function FighterSelect({
 
               <div className="phone-fighter-sub flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-amber-100/72">
                 <span className="truncate">
-                  {spec.title.replace(' Style', '')} · {spec.weaponName}
+                  {spec.title.replace(' Style', '')} ·{' '}
+                  {
+                    getWeaponVariantSpec(
+                      style,
+                      getFighterCosmetics(equippedCosmetics, style).weaponStyle,
+                    ).shortName
+                  }
                 </span>
                 <span className="font-mono-tabular whitespace-nowrap shrink-0">
                   {spec.maxHp} HP
@@ -1321,26 +1334,52 @@ export function FighterSelect({
                             const focused =
                               crewDraftTarget.side === grp.side &&
                               crewDraftTarget.slot === slotIdx;
+                            const slotCos = getFighterCosmetics(equippedCosmetics, fStyle);
+                            const variants = getWeaponVariantsForStyle(fStyle);
+                            const activeWeapon = getWeaponVariantSpec(
+                              fStyle,
+                              slotCos.weaponStyle,
+                            );
                             return (
-                              <button
-                                key={slotIdx}
-                                type="button"
-                                onClick={() =>
-                                  setCrewDraftTarget({side: grp.side, slot: slotIdx})
-                                }
-                                className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
-                                  focused
-                                    ? grp.accent
-                                    : 'border-amber-100/14 bg-black/45 text-amber-100/75 hover:border-amber-200/35'
-                                }`}
-                              >
-                                <div className="text-[9px] font-mono-tabular uppercase opacity-75">
-                                  Slot {slotIdx + 1}
-                                </div>
-                                <div className="font-display text-xs font-bold uppercase truncate">
-                                  {FIGHTER_SPECS[fStyle].name}
-                                </div>
-                              </button>
+                              <div key={slotIdx} className="flex flex-col gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCrewDraftTarget({side: grp.side, slot: slotIdx})
+                                  }
+                                  className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                    focused
+                                      ? grp.accent
+                                      : 'border-amber-100/14 bg-black/45 text-amber-100/75 hover:border-amber-200/35'
+                                  }`}
+                                >
+                                  <div className="text-[9px] font-mono-tabular uppercase opacity-75">
+                                    Slot {slotIdx + 1}
+                                  </div>
+                                  <div className="font-display text-xs font-bold uppercase truncate">
+                                    {FIGHTER_SPECS[fStyle].name}
+                                  </div>
+                                </button>
+                                {onChangeFighterCosmetics && variants.length > 1 && (
+                                  <button
+                                    type="button"
+                                    title={`Toggle weapon silhouette (${activeWeapon.name})`}
+                                    onClick={() => {
+                                      const curIdx = variants.findIndex(
+                                        (v) => v.id === (slotCos.weaponStyle ?? 'default'),
+                                      );
+                                      const nextVar = variants[(curIdx + 1) % variants.length];
+                                      onChangeFighterCosmetics(fStyle, {
+                                        ...slotCos,
+                                        weaponStyle: nextVar.id,
+                                      });
+                                    }}
+                                    className="px-1.5 py-0.5 rounded border border-amber-100/16 bg-black/50 hover:border-amber-300/45 text-[9.5px] font-semibold text-amber-100/80 hover:text-amber-50 truncate text-center cursor-pointer"
+                                  >
+                                    {activeWeapon.shortName}
+                                  </button>
+                                )}
+                              </div>
                             );
                           })}
                         </div>
@@ -1927,6 +1966,37 @@ export function FighterSelect({
                                     style={{backgroundColor: np.swatch}}
                                   />
                                   <span>{np.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/65 mr-1">
+                              Weapon Silhouette:
+                            </span>
+                            {getWeaponVariantsForStyle(activeOwnerStyle).map((wv) => {
+                              const active =
+                                (currentCos.weaponStyle ?? 'default') === wv.id;
+                              return (
+                                <button
+                                  key={wv.id}
+                                  type="button"
+                                  title={`${wv.name} — ${wv.silhouetteNote}`}
+                                  onClick={() =>
+                                    onChangeFighterCosmetics(activeOwnerStyle, {
+                                      ...currentCos,
+                                      weaponStyle: wv.id,
+                                    })
+                                  }
+                                  className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-amber-500/24 border-amber-400/75 text-amber-100'
+                                      : 'bg-black/45 border-amber-100/14 text-amber-100/72 hover:border-amber-200/40'
+                                  }`}
+                                >
+                                  <Swords className="w-3 h-3 text-amber-300 shrink-0" />
+                                  <span>{wv.name}</span>
                                 </button>
                               );
                             })}

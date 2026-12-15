@@ -21,6 +21,14 @@ import {
   exportSaveBackupCode,
   importSaveBackupCode,
 } from '../game/saveBackup';
+import {loadRaidClears, RaidClearsMap} from '../game/raid';
+import {
+  ALL_TITLES,
+  getUnlockedTitleIds,
+  loadEquippedTitleId,
+  saveEquippedTitleId,
+  TitleBadgeId,
+} from '../game/titles';
 import {
   countFighterTrialStars,
   countTotalTrialStars,
@@ -33,6 +41,7 @@ export interface BattleRecordsContentProps {
   stats: PlayerStats;
   trialProgress?: TrialProgressMap;
   masteryState?: MasteryAndBountiesState;
+  raidClears?: RaidClearsMap;
   onClaimBounty?: (bountyId: string) => void;
   onRefreshBounties?: () => void;
   onResetStats: () => void;
@@ -44,12 +53,24 @@ export function BattleRecordsContent({
   stats,
   trialProgress = {},
   masteryState,
+  raidClears,
   onClaimBounty,
   onRefreshBounties,
   onResetStats,
   showResetFooter = true,
   onDone,
 }: BattleRecordsContentProps) {
+  const resolvedRaidClears = raidClears ?? loadRaidClears();
+  const titleUnlockCtx = {
+    stats,
+    masteryState,
+    trialProgress,
+    raidClears: resolvedRaidClears,
+  };
+  const unlockedTitleSet = new Set(getUnlockedTitleIds(titleUnlockCtx));
+  const [equippedTitleId, setEquippedTitleId] = useState<TitleBadgeId>(() =>
+    loadEquippedTitleId(titleUnlockCtx),
+  );
   const [backupOpen, setBackupOpen] = useState(false);
   const [backupInput, setBackupInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
@@ -611,6 +632,82 @@ export function BattleRecordsContent({
                     />
                   ))}
                 </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Martial-Arts Titles & Calligraphy Seals */}
+      <div className="pt-4 border-t border-amber-100/12 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-amber-200/85">
+            <Award className="w-3.5 h-3.5 text-amber-300" />
+            <span>Martial-Arts Titles &amp; Calligraphy Seals</span>
+          </div>
+          <span className="text-[11px] font-mono-tabular text-amber-100/60">
+            {unlockedTitleSet.size} / {ALL_TITLES.length} Unlocked · Shown on Victory Cards
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {ALL_TITLES.map((t) => {
+            const unlocked = unlockedTitleSet.has(t.id);
+            const equipped = equippedTitleId === t.id;
+            return (
+              <div
+                key={t.id}
+                className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2.5 transition-colors ${
+                  equipped
+                    ? t.borderClass
+                    : unlocked
+                      ? 'bg-black/45 border-amber-100/18 text-amber-50'
+                      : 'bg-black/30 border-white/10 text-amber-100/45 opacity-70'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-8 h-8 rounded border flex flex-col items-center justify-center shrink-0 leading-none"
+                    style={{
+                      backgroundColor: unlocked ? t.bgHex : '#111116',
+                      borderColor: unlocked ? t.colorPrimary : 'rgba(255,255,255,0.18)',
+                      color: unlocked ? t.colorSecondary : 'rgba(255,255,255,0.4)',
+                    }}
+                  >
+                    <span className="text-[13px] font-black">{t.sealChar}</span>
+                    <span className="text-[7px] font-bold opacity-85">{t.kanjiSub}</span>
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-extrabold uppercase tracking-wider truncate">
+                      {t.title}
+                    </div>
+                    <div className="text-[10.5px] leading-snug opacity-80 truncate">
+                      {t.unlockHint}
+                    </div>
+                  </div>
+                </div>
+
+                {unlocked ? (
+                  <button
+                    type="button"
+                    disabled={equipped}
+                    onClick={() => {
+                      setEquippedTitleId(t.id);
+                      saveEquippedTitleId(t.id);
+                    }}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider shrink-0 transition-colors ${
+                      equipped
+                        ? 'bg-emerald-500/22 border border-emerald-300/60 text-emerald-100 cursor-default'
+                        : 'bg-amber-400/18 border border-amber-300/45 text-amber-100 hover:bg-amber-400/30 cursor-pointer'
+                    }`}
+                  >
+                    {equipped ? 'Equipped' : 'Equip'}
+                  </button>
+                ) : (
+                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded bg-black/45 border border-white/10 shrink-0">
+                    Locked
+                  </span>
+                )}
               </div>
             );
           })}

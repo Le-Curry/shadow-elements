@@ -8,7 +8,9 @@ import {
   ENCHANTMENT_SPECS,
   FIGHTER_SPECS,
 } from '../game/constants';
+import {getFighterCosmetics, getWeaponVariantSpec, loadEquippedCosmetics} from '../game/cosmetics';
 import {drawBackdrop, renderFighterPreview} from '../game/renderer';
+import {getTitleBadgeSpec, loadEquippedTitleId} from '../game/titles';
 import {ArcadeRunState} from '../game/types';
 
 interface ArcadeChampionProps {
@@ -31,6 +33,9 @@ export function ArcadeChampion({
 
   const spec = FIGHTER_SPECS[run.playerStyle];
   const enchSpec = ENCHANTMENT_SPECS[run.playerEnchantment];
+  const playerCos = getFighterCosmetics(loadEquippedCosmetics(), run.playerStyle);
+  const weaponVariant = getWeaponVariantSpec(run.playerStyle, playerCos.weaponStyle);
+  const titleBadge = getTitleBadgeSpec(loadEquippedTitleId());
   const difficultyLabel =
     AI_DIFFICULTY_OPTIONS.find((opt) => opt.id === run.aiDifficultyLevel)
       ?.label ?? 'Master';
@@ -73,12 +78,17 @@ export function ArcadeChampion({
         (now - start) / 1000,
         canvas.width,
         canvas.height,
+        'victory',
+        {
+          trailStyle: playerCos.trailStyle,
+          weaponStyle: playerCos.weaponStyle,
+        },
       );
       rafId = requestAnimationFrame(renderPortrait);
     };
     rafId = requestAnimationFrame(renderPortrait);
     return () => cancelAnimationFrame(rafId);
-  }, [run.playerStyle]);
+  }, [run.playerStyle, playerCos.trailStyle, playerCos.weaponStyle]);
 
   return (
     <div className="relative w-full screen-dvh flex flex-col justify-between dojo-scroll-y bg-[#09070a]">
@@ -154,6 +164,31 @@ export function ArcadeChampion({
           >
             {spec.characterTitle}
           </div>
+          <div className="mt-2.5 flex justify-center">
+            <div
+              className={`inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border ${titleBadge.borderClass}`}
+            >
+              <span
+                className="w-7 h-7 rounded border flex flex-col items-center justify-center shrink-0 leading-none"
+                style={{
+                  backgroundColor: titleBadge.bgHex,
+                  borderColor: titleBadge.colorPrimary,
+                  color: titleBadge.colorSecondary,
+                }}
+              >
+                <span className="text-[12px] font-black">{titleBadge.sealChar}</span>
+                <span className="text-[7px] font-bold opacity-85">{titleBadge.kanjiSub}</span>
+              </span>
+              <div className="text-left leading-tight">
+                <div className="text-[9px] font-bold uppercase tracking-[0.18em] opacity-75">
+                  Calligraphy Seal
+                </div>
+                <div className="font-display text-xs font-extrabold uppercase tracking-wider">
+                  {titleBadge.title}
+                </div>
+              </div>
+            </div>
+          </div>
 
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left bg-black/45 border border-amber-100/12 rounded-xl p-4">
             <div>
@@ -161,7 +196,7 @@ export function ArcadeChampion({
                 Martial Style
               </div>
               <div className="mt-0.5 text-xs font-semibold text-amber-50">
-                {spec.title} · {spec.weaponName}
+                {spec.title} · {weaponVariant.name}
               </div>
             </div>
             <div>

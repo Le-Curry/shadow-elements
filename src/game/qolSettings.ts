@@ -1,6 +1,10 @@
 import {useCallback, useSyncExternalStore} from 'react';
 import {MARTIAL_PERK_LIST, PLAYABLE_STYLES, WEAPON_ENCHANTMENT_LIST} from './constants';
-import {sanitizeNameplateStyle, sanitizeTrailStyle} from './cosmetics';
+import {
+  sanitizeNameplateStyle,
+  sanitizeTrailStyle,
+  sanitizeWeaponVariant,
+} from './cosmetics';
 import {
   ArenaStageId,
   FighterCosmetics,
@@ -155,7 +159,10 @@ const EMPTY_PRESET_STORE: FighterPresetStore = {
 const VALID_ENCHANTS = new Set<string>(WEAPON_ENCHANTMENT_LIST);
 const VALID_PERKS = new Set<string>(MARTIAL_PERK_LIST);
 
-function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {
+function sanitizePreset(
+  raw: unknown,
+  style: PlayableElementStyle,
+): FighterLoadoutPreset | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const enchantment =
@@ -184,6 +191,7 @@ function sanitizePreset(raw: unknown): FighterLoadoutPreset | null {
   const cosmetics: FighterCosmetics = {
     trailStyle: sanitizeTrailStyle(rawCos.trailStyle),
     nameplateStyle: sanitizeNameplateStyle(rawCos.nameplateStyle),
+    weaponStyle: sanitizeWeaponVariant(style, rawCos.weaponStyle),
   };
   return {
     enchantment,
@@ -224,9 +232,9 @@ export function loadFighterPresetStore(): FighterPresetStore {
       const arr = rawSlots[s];
       if (Array.isArray(arr)) {
         slotsByFighter[s] = [
-          sanitizePreset(arr[0]),
-          sanitizePreset(arr[1]),
-          sanitizePreset(arr[2]),
+          sanitizePreset(arr[0], s),
+          sanitizePreset(arr[1], s),
+          sanitizePreset(arr[2], s),
         ];
       }
     }

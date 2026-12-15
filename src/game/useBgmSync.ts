@@ -41,6 +41,7 @@ export function useBgmSync(opts: BgmSyncOptions) {
   const paused = Boolean(opts.paused);
   const lowHpTension = Boolean(opts.lowHpTension);
   const bossIntensified = Boolean(opts.bossIntensified);
+  const climaxLayer = Boolean(opts.climaxLayer);
 
   useEffect(() => {
     if (!enabled) return;
@@ -51,6 +52,7 @@ export function useBgmSync(opts: BgmSyncOptions) {
       paused: Boolean(latestRef.current.paused),
       lowHpTension: Boolean(latestRef.current.lowHpTension),
       bossIntensified: Boolean(latestRef.current.bossIntensified),
+      climaxLayer: Boolean(latestRef.current.climaxLayer),
     });
-  }, [enabled, track, ducked, pauseDucked, paused, lowHpTension, bossIntensified]);
+  }, [enabled, track, ducked, pauseDucked, paused, lowHpTension, bossIntensified, climaxLayer]);
 }

@@ -34,7 +34,193 @@ export function drawPainterlyArenaBackdrop(
       drawDesertShipwreckArena(ctx, w, h, floorY);
       break;
   }
+  drawWeatherStageArchitecture(ctx, w, h, floorY, activeWeather);
   applyWeatherLightingVariant(ctx, theme, w, h, floorY, activeWeather);
+  ctx.restore();
+}
+
+function drawWeatherStageArchitecture(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  _h: number,
+  floorY: number,
+  weather: StageWeatherPreset,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, floorY + 2);
+  ctx.clip();
+
+  if (weather === 'dawn') {
+    // Misty distant mountain peaks + layered Pagoda Rooftop silhouettes
+    ctx.fillStyle = 'rgba(72, 46, 78, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(0, floorY * 0.64);
+    ctx.lineTo(w * 0.14, floorY * 0.42);
+    ctx.lineTo(w * 0.29, floorY * 0.56);
+    ctx.lineTo(w * 0.48, floorY * 0.39);
+    ctx.lineTo(w * 0.67, floorY * 0.55);
+    ctx.lineTo(w * 0.85, floorY * 0.41);
+    ctx.lineTo(w, floorY * 0.54);
+    ctx.lineTo(w, floorY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft rose-gold horizon mist between mountain ridge & pagoda eaves
+    const dawnMist = ctx.createLinearGradient(0, floorY * 0.52, 0, floorY);
+    dawnMist.addColorStop(0, 'rgba(254, 215, 170, 0)');
+    dawnMist.addColorStop(0.65, 'rgba(253, 186, 116, 0.20)');
+    dawnMist.addColorStop(1, 'rgba(254, 240, 199, 0.32)');
+    ctx.fillStyle = dawnMist;
+    ctx.fillRect(0, floorY * 0.52, w, floorY * 0.48);
+
+    const drawPagodaSilhouette = (px: number, baseY: number, sc: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(px - 2.2 * sc, baseY - 196 * sc, 4.4 * sc, 30 * sc);
+      const tiers = [
+        {y: -168, rw: 58, rh: 20, bw: 34, bh: 28},
+        {y: -120, rw: 82, rh: 24, bw: 48, bh: 34},
+        {y: -66, rw: 108, rh: 26, bw: 66, bh: 66},
+      ];
+      for (const t of tiers) {
+        ctx.beginPath();
+        ctx.moveTo(px - t.rw * sc, baseY + (t.y + t.rh * 0.52) * sc);
+        ctx.quadraticCurveTo(px - t.rw * 0.4 * sc, baseY + (t.y + t.rh * 0.86) * sc, px, baseY + t.y * sc);
+        ctx.quadraticCurveTo(px + t.rw * 0.4 * sc, baseY + (t.y + t.rh * 0.86) * sc, px + t.rw * sc, baseY + (t.y + t.rh * 0.52) * sc);
+        ctx.quadraticCurveTo(px + t.rw * 0.48 * sc, baseY + (t.y + t.rh * 1.15) * sc, px + t.bw * sc, baseY + (t.y + t.rh) * sc);
+        ctx.lineTo(px - t.bw * sc, baseY + (t.y + t.rh) * sc);
+        ctx.quadraticCurveTo(px - t.rw * 0.48 * sc, baseY + (t.y + t.rh * 1.15) * sc, px - t.rw * sc, baseY + (t.y + t.rh * 0.52) * sc);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(px - t.bw * sc, baseY + (t.y + t.rh - 2) * sc, t.bw * 2 * sc, t.bh * sc);
+      }
+    };
+    drawPagodaSilhouette(w * 0.14, floorY * 0.96, 0.72, 'rgba(42, 24, 48, 0.52)');
+    drawPagodaSilhouette(w * 0.84, floorY * 0.98, 0.88, 'rgba(34, 18, 42, 0.62)');
+  } else if (weather === 'sunset') {
+    // Mist-Shrouded Bamboo Bridge spanning the midground ravine
+    const bridgeLeft = w * 0.18;
+    const bridgeRight = w * 0.82;
+    const deckY = (t: number) => floorY * 0.78 - Math.sin(t * Math.PI) * (floorY * 0.08);
+    ctx.strokeStyle = 'rgba(44, 22, 16, 0.58)';
+    ctx.lineCap = 'round';
+    // Curved upper handrail & deck arch
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const bx = bridgeLeft + (bridgeRight - bridgeLeft) * t;
+      const by = deckY(t);
+      if (i === 0) ctx.moveTo(bx, by);
+      else ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const bx = bridgeLeft + (bridgeRight - bridgeLeft) * t;
+      const by = deckY(t) - 24;
+      if (i === 0) ctx.moveTo(bx, by);
+      else ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+
+    // Vertical bamboo bridge posts & diagonal cross lashings
+    ctx.lineWidth = 3.0;
+    for (let p = 0; p <= 8; p++) {
+      const t = p / 8;
+      const bx = bridgeLeft + (bridgeRight - bridgeLeft) * t;
+      const by = deckY(t);
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 26);
+      ctx.lineTo(bx, floorY + 2);
+      ctx.stroke();
+    }
+
+    // Golden sunset valley mist veiling the bridge base
+    const bridgeMist = ctx.createLinearGradient(0, floorY * 0.74, 0, floorY);
+    bridgeMist.addColorStop(0, 'rgba(254, 215, 170, 0)');
+    bridgeMist.addColorStop(1, 'rgba(251, 146, 60, 0.24)');
+    ctx.fillStyle = bridgeMist;
+    ctx.fillRect(0, floorY * 0.74, w, floorY * 0.26);
+  } else if (weather === 'night') {
+    // Moonlit Waterfall Cliffside silhouette on upper-left/mid-right crags + mist gorge
+    ctx.fillStyle = 'rgba(10, 22, 46, 0.62)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.68, floorY);
+    ctx.lineTo(w * 0.72, floorY * 0.42);
+    ctx.lineTo(w * 0.79, floorY * 0.30);
+    ctx.lineTo(w * 0.88, floorY * 0.34);
+    ctx.lineTo(w * 0.96, floorY * 0.24);
+    ctx.lineTo(w, floorY * 0.28);
+    ctx.lineTo(w, floorY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary left-ridge crag silhouette
+    ctx.fillStyle = 'rgba(12, 26, 52, 0.46)';
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(0, floorY * 0.46);
+    ctx.lineTo(w * 0.09, floorY * 0.40);
+    ctx.lineTo(w * 0.16, floorY * 0.62);
+    ctx.lineTo(w * 0.22, floorY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Base waterfall channel backing (animated sheen overlaid dynamically in renderer)
+    const wfGrad = ctx.createLinearGradient(w * 0.81, floorY * 0.34, w * 0.84, floorY);
+    wfGrad.addColorStop(0, 'rgba(186, 230, 253, 0.34)');
+    wfGrad.addColorStop(0.65, 'rgba(125, 211, 252, 0.26)');
+    wfGrad.addColorStop(1, 'rgba(224, 242, 254, 0.44)');
+    ctx.fillStyle = wfGrad;
+    ctx.fillRect(w * 0.805, floorY * 0.34, w * 0.036, floorY * 0.66);
+  } else {
+    // Blood Eclipse: Shattered Eclipse Shrine (broken tilted torii gate & fractured pillars)
+    ctx.fillStyle = 'rgba(20, 6, 24, 0.68)';
+    // Left standing cracked torii pillar
+    const lx = w * 0.32;
+    const rx = w * 0.68;
+    ctx.beginPath();
+    ctx.moveTo(lx - 11, floorY);
+    ctx.lineTo(lx - 8, floorY * 0.38);
+    ctx.lineTo(lx + 9, floorY * 0.38);
+    ctx.lineTo(lx + 11, floorY);
+    ctx.closePath();
+    ctx.fill();
+    // Right snapped pillar (broken mid-height)
+    ctx.beginPath();
+    ctx.moveTo(rx - 11, floorY);
+    ctx.lineTo(rx - 8, floorY * 0.56);
+    ctx.lineTo(rx + 6, floorY * 0.49);
+    ctx.lineTo(rx + 12, floorY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tilted broken upper kasagi beam resting diagonally on left pillar
+    ctx.save();
+    ctx.translate(lx + 2, floorY * 0.40);
+    ctx.rotate(0.24);
+    ctx.beginPath();
+    ctx.moveTo(-88, -14);
+    ctx.quadraticCurveTo(80, -4, 245, -18);
+    ctx.lineTo(232, 6);
+    ctx.lineTo(-76, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Crimson shrine mist along floor horizon
+    const shrineMist = ctx.createLinearGradient(0, floorY * 0.72, 0, floorY);
+    shrineMist.addColorStop(0, 'rgba(225, 29, 72, 0)');
+    shrineMist.addColorStop(1, 'rgba(190, 18, 60, 0.24)');
+    ctx.fillStyle = shrineMist;
+    ctx.fillRect(0, floorY * 0.72, w, floorY * 0.28);
+  }
+
   ctx.restore();
 }
 

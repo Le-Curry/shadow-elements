@@ -1,4 +1,13 @@
-import {MARTIAL_PERK_LIST, WEAPON_ENCHANTMENT_LIST} from './constants';
+import {
+  sanitizeNameplateStyle,
+  sanitizeTrailStyle,
+  sanitizeWeaponVariant,
+} from './cosmetics';
+import {
+  MARTIAL_PERK_LIST,
+  PLAYABLE_STYLES,
+  WEAPON_ENCHANTMENT_LIST,
+} from './constants';
 import {sanitizeMatchMutator, STAGE_WEATHER_LIST} from './mutators';
 import {
   AIDifficultyLevel,
@@ -544,6 +553,8 @@ export function encodeReplayCode(replay: SavedReplay): string {
     ...(replay.weatherPreset ? {wp: replay.weatherPreset} : {}),
     ...(replay.raidBossId ? {rb: replay.raidBossId} : {}),
     ...(replay.raidDifficulty ? {rd: replay.raidDifficulty} : {}),
+    ...(replay.p1CosmeticsMap ? {cm1: replay.p1CosmeticsMap} : {}),
+    ...(replay.p2CosmeticsMap ? {cm2: replay.p2CosmeticsMap} : {}),
   };
   return `${REPLAY_CODE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
 }
@@ -675,6 +686,29 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
         ? Math.min(200_000, Math.floor(obj.tf))
         : Math.max(60, accFrame + 60);
 
+    const sanitizeCosmeticsMap = (
+      raw: unknown,
+    ): Partial<Record<PlayableElementStyle, FighterCosmetics>> | undefined => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return undefined;
+      }
+      const src = raw as Record<string, unknown>;
+      const out: Partial<Record<PlayableElementStyle, FighterCosmetics>> = {};
+      let hasAny = false;
+      for (const s of PLAYABLE_STYLES) {
+        const entry = src[s];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const eObj = entry as Record<string, unknown>;
+        out[s] = {
+          trailStyle: sanitizeTrailStyle(eObj.trailStyle),
+          nameplateStyle: sanitizeNameplateStyle(eObj.nameplateStyle),
+          weaponStyle: sanitizeWeaponVariant(s, eObj.weaponStyle),
+        };
+        hasAny = true;
+      }
+      return hasAny ? out : undefined;
+    };
+
     const replay: SavedReplay = {
       id: `imp_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
       createdAt: Date.now(),
@@ -683,6 +717,8 @@ export function decodeReplayCode(rawCode: string): DecodeReplayResult {
       arena: obj.a as ArenaStageId,
       p1Style: obj.p1 as ElementStyle,
       p2Style: obj.p2 as ElementStyle,
+      p1CosmeticsMap: sanitizeCosmeticsMap(obj.cm1),
+      p2CosmeticsMap: sanitizeCosmeticsMap(obj.cm2),
       p1Enchantment: obj.e1 as WeaponEnchantment,
       p2Enchantment: obj.e2 as WeaponEnchantment,
       p1Perks: sanitizePerks(obj.k1),

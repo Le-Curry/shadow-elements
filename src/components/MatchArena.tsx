@@ -102,7 +102,9 @@ import {
   useMatchupTipsEnabled,
 } from '../game/qolSettings';
 import {BgmTrackId} from '../game/bgm';
+import {loadRaidClears, RAID_BOSS_SPECS, RAID_DIFFICULTY_META} from '../game/raid';
 import {sound} from '../game/sound';
+import {getTitleBadgeSpec, loadEquippedTitleId} from '../game/titles';
 import {useBgmSync} from '../game/useBgmSync';
 import {STAGE_WEATHER_LIST, STAGE_WEATHER_SPECS} from '../game/mutators';
 import {
@@ -264,6 +266,27 @@ const ANNOUNCER_STYLES: Record<
     accentStroke: '#e879f9',
     titleClass: 'text-yellow-200',
     subClass: 'text-fuchsia-200/95',
+    glow: '',
+  },
+  reaction: {
+    brushFill: '#0e1326',
+    accentStroke: '#38bdf8',
+    titleClass: 'text-sky-200',
+    subClass: 'text-amber-100/95',
+    glow: '',
+  },
+  throw_break: {
+    brushFill: '#0f1726',
+    accentStroke: '#facc15',
+    titleClass: 'text-yellow-200',
+    subClass: 'text-sky-100/90',
+    glow: '',
+  },
+  wall_bounce: {
+    brushFill: '#210e0a',
+    accentStroke: '#fb923c',
+    titleClass: 'text-orange-200',
+    subClass: 'text-amber-100/90',
     glow: '',
   },
 };
@@ -2923,14 +2946,21 @@ export function MatchArena({
     };
   }, [mode]);
 
-  // Unified multi-track procedural BGM & dynamic low-HP final-round tension
+  // Unified multi-track procedural BGM & dynamic low-HP / final-round climax
   const isMatchDecidingRound =
     hud.p1.roundsWon + 1 >= hud.roundsToWin ||
     hud.p2.roundsWon + 1 >= hud.roundsToWin;
+  const isFinalDecidingRound =
+    hud.roundsToWin > 1 &&
+    hud.p1.roundsWon === hud.roundsToWin - 1 &&
+    hud.p2.roundsWon === hud.roundsToWin - 1;
+  const isLowHpClimax =
+    (hud.p1.maxHp > 0 && hud.p1.hp / hud.p1.maxHp < 0.25) ||
+    (hud.p2.maxHp > 0 && hud.p2.hp / hud.p2.maxHp < 0.25);
   const lowHpTension =
-    hud.phase === 'FIGHTING' &&
-    isMatchDecidingRound &&
-    (hud.p1.hp / hud.p1.maxHp < 0.25 || hud.p2.hp / hud.p2.maxHp < 0.25);
+    hud.phase === 'FIGHTING' && isMatchDecidingRound && isLowHpClimax;
+  const bgmClimaxActive =
+    hud.phase === 'FIGHTING' && (isFinalDecidingRound || isLowHpClimax);
 
   const isSoloPlayerMode = mode !== 'local_pvp' && mode !== 'ai_vs_ai';
   const isFinalsMatch = Boolean(
@@ -2973,6 +3003,8 @@ export function MatchArena({
     paused: false,
     lowHpTension:
       (matchBgmTrack === 'battle' || matchBgmTrack === 'boss') && lowHpTension,
+    climaxLayer:
+      (matchBgmTrack === 'battle' || matchBgmTrack === 'boss') && bgmClimaxActive,
     bossIntensified: hud.bossPhase2Awakened,
   });
 
@@ -4357,12 +4389,13 @@ export function MatchArena({
         </div>
       )}
 
-      {/* Versus AI, Local 2-Player, AI vs. AI Spectator & Endless Survival Victory / Defeat Screen */}
+      {/* Versus AI, Local 2-Player, AI vs. AI Spectator, Eclipse Raid & Endless Survival Victory / Defeat Screen */}
       {!isReplayMode &&
         (mode === 'versus' ||
           mode === 'local_pvp' ||
           mode === 'ai_vs_ai' ||
-          mode === 'survival') &&
+          mode === 'survival' ||
+          mode === 'eclipse_raid') &&
         hud.phase === 'MATCH_END' && (
           <div
             className={`absolute inset-0 z-30 bg-black/22 flex items-center p-4 ${
@@ -4383,9 +4416,13 @@ export function MatchArena({
                     ? 'text-rose-300/90'
                     : mode === 'ai_vs_ai'
                       ? 'text-violet-300/90'
-                      : mode === 'local_pvp' || hud.winnerId === 'p1'
-                        ? 'text-amber-200/80'
-                        : 'text-orange-300/80'
+                      : mode === 'eclipse_raid'
+                        ? hud.winnerId === 'p1'
+                          ? 'text-emerald-300/90'
+                          : 'text-rose-300/90'
+                        : mode === 'local_pvp' || hud.winnerId === 'p1'
+                          ? 'text-amber-200/80'
+                          : 'text-orange-300/80'
                 }`}
               >
                 {tournamentMatchLabel
@@ -4394,17 +4431,21 @@ export function MatchArena({
                     : `TOURNAMENT · ${tournamentMatchLabel}`
                   : mode === 'survival'
                     ? 'ENDLESS SURVIVAL ENDED'
-                    : mode === 'local_pvp'
+                    : mode === 'eclipse_raid'
                       ? hud.winnerId === 'p1'
-                        ? 'PLAYER 1 VICTORY'
-                        : 'PLAYER 2 VICTORY'
-                      : mode === 'ai_vs_ai'
+                        ? 'ECLIPSE RAID CLEARED'
+                        : 'ECLIPSE RAID FAILED'
+                      : mode === 'local_pvp'
                         ? hud.winnerId === 'p1'
-                          ? 'AI 1 VICTORY · SPECTATOR'
-                          : 'AI 2 VICTORY · SPECTATOR'
-                        : hud.winnerId === 'p1'
-                          ? 'VICTORY'
-                          : 'DEFEAT'}
+                          ? 'PLAYER 1 VICTORY'
+                          : 'PLAYER 2 VICTORY'
+                        : mode === 'ai_vs_ai'
+                          ? hud.winnerId === 'p1'
+                            ? 'AI 1 VICTORY · SPECTATOR'
+                            : 'AI 2 VICTORY · SPECTATOR'
+                          : hud.winnerId === 'p1'
+                            ? 'VICTORY'
+                            : 'DEFEAT'}
               </div>
               <div
                 className={`mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-wider uppercase text-balance ${
@@ -4426,13 +4467,53 @@ export function MatchArena({
               <p className="mt-1.5 text-sm text-amber-100/80">
                 {mode === 'survival'
                   ? `Defeated by ${hud.p2.name} on Bout ${hud.roundNumber}`
-                  : hud.bannerSubtext}
+                  : mode === 'eclipse_raid' && hud.raid
+                    ? `${RAID_BOSS_SPECS[hud.raid.bossId].title} · ${RAID_DIFFICULTY_META[hud.raid.difficulty].label}`
+                    : hud.bannerSubtext}
               </p>
               {hud.victoryQuote && (
                 <p className="mt-2 px-3 py-1.5 rounded-lg bg-black/45 border border-amber-200/14 text-xs italic text-amber-200/90 leading-snug">
                   “{hud.victoryQuote}”
                 </p>
               )}
+              {(mode === 'versus' || mode === 'eclipse_raid' || mode === 'local_pvp') &&
+                (mode === 'local_pvp'
+                  ? hud.winnerId === 'p1' || hud.winnerId === 'p2'
+                  : hud.winnerId === 'p1') &&
+                (() => {
+                  const titleId = loadEquippedTitleId({
+                    stats,
+                    masteryState,
+                    trialProgress,
+                    raidClears: loadRaidClears(),
+                  });
+                  const badge = getTitleBadgeSpec(titleId);
+                  return (
+                    <div
+                      className={`mt-2.5 inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border ${badge.borderClass}`}
+                    >
+                      <span
+                        className="w-7 h-7 rounded border flex flex-col items-center justify-center shrink-0 leading-none"
+                        style={{
+                          backgroundColor: badge.bgHex,
+                          borderColor: badge.colorPrimary,
+                          color: badge.colorSecondary,
+                        }}
+                      >
+                        <span className="text-[12px] font-black">{badge.sealChar}</span>
+                        <span className="text-[7px] font-bold opacity-85">{badge.kanjiSub}</span>
+                      </span>
+                      <div className="text-left leading-tight">
+                        <div className="text-[9px] font-bold uppercase tracking-[0.18em] opacity-75">
+                          Calligraphy Seal
+                        </div>
+                        <div className="font-display text-xs font-extrabold uppercase tracking-wider">
+                          {badge.title}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Score / Streak Summary */}
               {mode === 'survival' ? (
@@ -4703,6 +4784,40 @@ export function MatchArena({
                       “{hud.victoryQuote}”
                     </p>
                   )}
+                  {(() => {
+                    const titleId = loadEquippedTitleId({
+                      stats,
+                      masteryState,
+                      trialProgress,
+                      raidClears: loadRaidClears(),
+                    });
+                    const badge = getTitleBadgeSpec(titleId);
+                    return (
+                      <div
+                        className={`mt-2.5 inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border ${badge.borderClass}`}
+                      >
+                        <span
+                          className="w-7 h-7 rounded border flex flex-col items-center justify-center shrink-0 leading-none"
+                          style={{
+                            backgroundColor: badge.bgHex,
+                            borderColor: badge.colorPrimary,
+                            color: badge.colorSecondary,
+                          }}
+                        >
+                          <span className="text-[12px] font-black">{badge.sealChar}</span>
+                          <span className="text-[7px] font-bold opacity-85">{badge.kanjiSub}</span>
+                        </span>
+                        <div className="text-left leading-tight">
+                          <div className="text-[9px] font-bold uppercase tracking-[0.18em] opacity-75">
+                            Calligraphy Seal
+                          </div>
+                          <div className="font-display text-xs font-extrabold uppercase tracking-wider">
+                            {badge.title}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="mt-5 py-3 px-4 bg-black/45 border border-amber-100/10 rounded-lg flex items-center justify-center gap-6">
                     <div className="text-center">

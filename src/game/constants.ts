@@ -1018,7 +1018,7 @@ export type DirAttackVariant = Exclude<AttackVariant, 'neutral'>;
 
 export const GRAPPLE_SPECS = {
   range: 96,
-  techWindow: 0.2,
+  techWindow: 0.1,
   tossDuration: 0.34,
   holdDuration: 0.54,
   totalDuration: 0.72,

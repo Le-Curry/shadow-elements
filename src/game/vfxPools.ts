@@ -5,6 +5,8 @@ import type {
   ElementStyle,
   FighterAction,
   FloatingText,
+  FloorMark,
+  FloorMarkKind,
   GrappleDir,
   GrapplePhase,
   MistZone,
@@ -13,7 +15,10 @@ import type {
   ShockwaveKind,
   TelegraphedHazard,
   TrailPoint,
+  WeaponVariantId,
 } from './types';
+
+export const MAX_FLOOR_MARKS = 12;
 
 export interface VfxObjectPools {
   particles: Particle[];
@@ -21,6 +26,7 @@ export interface VfxObjectPools {
   afterimages: Afterimage[];
   shockwaves: Shockwave[];
   mistZones: MistZone[];
+  floorMarks: FloorMark[];
   droppedWeapons: DroppedWeapon[];
   hazards: TelegraphedHazard[];
   trails: TrailPoint[];
@@ -126,6 +132,7 @@ function createDroppedWeaponSlot(): DroppedWeapon {
   return {
     id: 0,
     style: 'fire',
+    weaponStyle: undefined,
     x: 0,
     y: 0,
     prevX: 0,
@@ -159,6 +166,22 @@ function createHazardSlot(): TelegraphedHazard {
   };
 }
 
+function createFloorMarkSlot(): FloorMark {
+  return {
+    id: 0,
+    kind: 'scorch',
+    x: 0,
+    y: 0,
+    radius: 36,
+    angle: 0,
+    alpha: 0,
+    life: 0,
+    maxLife: 5,
+    color: '#070505',
+    accent: '#fb923c',
+  };
+}
+
 function createTrailPointSlot(): TrailPoint {
   return {
     x1: 0,
@@ -185,6 +208,9 @@ export function createVfxObjectPools(): VfxObjectPools {
   const mistZones: MistZone[] = new Array(12);
   for (let i = 0; i < mistZones.length; i++) mistZones[i] = createMistZoneSlot();
 
+  const floorMarks: FloorMark[] = new Array(MAX_FLOOR_MARKS);
+  for (let i = 0; i < floorMarks.length; i++) floorMarks[i] = createFloorMarkSlot();
+
   const droppedWeapons: DroppedWeapon[] = new Array(12);
   for (let i = 0; i < droppedWeapons.length; i++) droppedWeapons[i] = createDroppedWeaponSlot();
 
@@ -200,6 +226,7 @@ export function createVfxObjectPools(): VfxObjectPools {
     afterimages,
     shockwaves,
     mistZones,
+    floorMarks,
     droppedWeapons,
     hazards,
     trails,
@@ -439,10 +466,12 @@ export function acquireDroppedWeapon(
   life: number,
   maxLife: number,
   bounces: number,
+  weaponStyle?: WeaponVariantId,
 ): DroppedWeapon {
   const dw = pools.droppedWeapons.pop() ?? createDroppedWeaponSlot();
   dw.id = id;
   dw.style = style;
+  dw.weaponStyle = weaponStyle;
   dw.x = x;
   dw.y = y;
   dw.prevX = x;
@@ -522,5 +551,38 @@ export function acquireTrailPoint(
 export function releaseTrailPoint(pools: VfxObjectPools, pt: TrailPoint) {
   if (pools.trails.length < 128) {
     pools.trails.push(pt);
+  }
+}
+
+export function acquireFloorMark(
+  pools: VfxObjectPools,
+  id: number,
+  kind: FloorMarkKind,
+  x: number,
+  y: number,
+  radius: number,
+  angle: number,
+  life: number,
+  color: string,
+  accent: string,
+): FloorMark {
+  const fm = pools.floorMarks.pop() ?? createFloorMarkSlot();
+  fm.id = id;
+  fm.kind = kind;
+  fm.x = x;
+  fm.y = y;
+  fm.radius = radius;
+  fm.angle = angle;
+  fm.alpha = 1;
+  fm.life = life;
+  fm.maxLife = life;
+  fm.color = color;
+  fm.accent = accent;
+  return fm;
+}
+
+export function releaseFloorMark(pools: VfxObjectPools, fm: FloorMark) {
+  if (pools.floorMarks.length < MAX_FLOOR_MARKS + 4) {
+    pools.floorMarks.push(fm);
   }
 }

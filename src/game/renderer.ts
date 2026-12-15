@@ -78,6 +78,7 @@ import {
   Fighter,
   FighterAction,
   FighterCosmetics,
+  FloorMark,
   GameState,
   GrappleDir,
   GrapplePhase,
@@ -94,6 +95,7 @@ import {
   TrailStyleId,
   VoidStance,
   WeaponEnchantment,
+  WeaponVariantId,
 } from './types';
 
 let activeFrameWindX = 0;
@@ -1200,6 +1202,7 @@ function drawWeapon(
   isActiveGlow: boolean,
   inkOverride?: string,
   action?: FighterAction,
+  weaponStyle?: WeaponVariantId,
 ) {
   const spec = FIGHTER_SPECS[style];
   const base = pose.weaponBase;
@@ -1217,19 +1220,24 @@ function drawWeapon(
   ctx.save();
 
   if (style === 'fire') {
-    // Kazan's Katana: red cord-wrapped hilt, crimson-gold tsuba, forged dark-steel core & ember-orange -> gold cutting edge
-    const gripLen = Math.min(34, Math.max(22, len * 0.27));
+    const isNodachi = weaponStyle === 'nodachi';
+    const extTip = isNodachi
+      ? {x: tip.x + ux * (len * 0.22), y: tip.y + uy * (len * 0.22)}
+      : tip;
+    // Kazan's Katana or Nodachi
+    const gripLen = Math.min(isNodachi ? 42 : 34, Math.max(22, len * (isNodachi ? 0.31 : 0.27)));
     const guardPos = {x: base.x + ux * gripLen, y: base.y + uy * gripLen};
+    const curveLift = isNodachi ? 5.6 : 3.2;
     const midPos = {
-      x: (guardPos.x + tip.x) * 0.5 + nx * 3.2,
-      y: (guardPos.y + tip.y) * 0.5 + ny * 3.2,
+      x: (guardPos.x + extTip.x) * 0.5 + nx * curveLift,
+      y: (guardPos.y + extTip.y) * 0.5 + ny * curveLift,
     };
 
     const cbFire = colored && getColorblindAssist();
     // Kashira pommel cap
     ctx.fillStyle = colored ? (cbFire ? '#d97706' : '#b91c1c') : ink;
     ctx.beginPath();
-    ctx.arc(base.x - ux * 1.5, base.y - uy * 1.5, 3.6, 0, Math.PI * 2);
+    ctx.arc(base.x - ux * 1.5, base.y - uy * 1.5, isNodachi ? 4.2 : 3.6, 0, Math.PI * 2);
     ctx.fill();
     if (colored) {
       ctx.strokeStyle = cbFire ? '#fde047' : '#f59e0b';
@@ -1239,7 +1247,7 @@ function drawWeapon(
 
     // Long two-handed wrapped tsuka grip
     ctx.strokeStyle = colored ? '#1c0f10' : ink;
-    ctx.lineWidth = 5.4;
+    ctx.lineWidth = isNodachi ? 5.8 : 5.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(base.x, base.y);
@@ -1247,7 +1255,6 @@ function drawWeapon(
     ctx.stroke();
 
     if (colored) {
-      // Crimson (or Colorblind vivid amber) cord-wrapped tsuka-ito weave ticks
       ctx.strokeStyle = cbFire ? '#f59e0b' : '#dc2626';
       ctx.lineWidth = 3.2;
       ctx.setLineDash([2.8, 2.2]);
@@ -1259,12 +1266,13 @@ function drawWeapon(
     }
 
     // Ornate crimson-gold tsuba handguard
+    const tsubaW = isNodachi ? 11.8 : 9.8;
     ctx.fillStyle = colored ? (cbFire ? '#b45309' : '#b91c1c') : ink;
     ctx.beginPath();
-    ctx.moveTo(guardPos.x - nx * 9.8 - ux * 1.8, guardPos.y - ny * 9.8 - uy * 1.8);
-    ctx.lineTo(guardPos.x - nx * 9.2 + ux * 2.4, guardPos.y - ny * 9.2 + uy * 2.4);
-    ctx.lineTo(guardPos.x + nx * 9.2 + ux * 2.4, guardPos.y + ny * 9.2 + uy * 2.4);
-    ctx.lineTo(guardPos.x + nx * 9.8 - ux * 1.8, guardPos.y + ny * 9.8 - uy * 1.8);
+    ctx.moveTo(guardPos.x - nx * tsubaW - ux * 1.8, guardPos.y - ny * tsubaW - uy * 1.8);
+    ctx.lineTo(guardPos.x - nx * (tsubaW - 0.6) + ux * 2.6, guardPos.y - ny * (tsubaW - 0.6) + uy * 2.6);
+    ctx.lineTo(guardPos.x + nx * (tsubaW - 0.6) + ux * 2.6, guardPos.y + ny * (tsubaW - 0.6) + uy * 2.6);
+    ctx.lineTo(guardPos.x + nx * tsubaW - ux * 1.8, guardPos.y + ny * tsubaW - uy * 1.8);
     ctx.closePath();
     ctx.fill();
     if (colored) {
@@ -1273,46 +1281,103 @@ function drawWeapon(
       ctx.stroke();
     }
 
-    // Slender curved katana blade: forged dark-steel core
+    // Blade body
     const kissakiBase = {
-      x: tip.x - ux * 11 + nx * 0.6,
-      y: tip.y - uy * 11 + ny * 0.6,
+      x: extTip.x - ux * (isNodachi ? 14 : 11) + nx * 0.6,
+      y: extTip.y - uy * (isNodachi ? 14 : 11) + ny * 0.6,
     };
+    const bw = isNodachi ? 3.8 : 3.2;
     ctx.fillStyle = colored ? '#261e21' : ink;
     ctx.beginPath();
-    ctx.moveTo(guardPos.x - nx * 3.2, guardPos.y - ny * 3.2);
-    ctx.quadraticCurveTo(midPos.x - nx * 2.5, midPos.y - ny * 2.5, kissakiBase.x - nx * 1.9, kissakiBase.y - ny * 1.9);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.quadraticCurveTo(kissakiBase.x + nx * 2.1, kissakiBase.y + ny * 2.1, midPos.x + nx * 2.9, midPos.y + ny * 2.9);
+    ctx.moveTo(guardPos.x - nx * bw, guardPos.y - ny * bw);
+    ctx.quadraticCurveTo(midPos.x - nx * (bw - 0.7), midPos.y - ny * (bw - 0.7), kissakiBase.x - nx * 1.9, kissakiBase.y - ny * 1.9);
+    ctx.lineTo(extTip.x, extTip.y);
+    ctx.quadraticCurveTo(kissakiBase.x + nx * 2.2, kissakiBase.y + ny * 2.2, midPos.x + nx * bw, midPos.y + ny * bw);
     ctx.quadraticCurveTo(
-      (guardPos.x + midPos.x) * 0.5 + nx * 3.0,
-      (guardPos.y + midPos.y) * 0.5 + ny * 3.0,
-      guardPos.x + nx * 2.8,
-      guardPos.y + ny * 2.8,
+      (guardPos.x + midPos.x) * 0.5 + nx * bw,
+      (guardPos.y + midPos.y) * 0.5 + ny * bw,
+      guardPos.x + nx * (bw - 0.4),
+      guardPos.y + ny * (bw - 0.4),
     );
     ctx.closePath();
     ctx.fill();
 
     if (colored) {
-      // Glowing ember-orange -> gold cutting edge
-      const edgeGrad = ctx.createLinearGradient(guardPos.x, guardPos.y, tip.x, tip.y);
+      const edgeGrad = ctx.createLinearGradient(guardPos.x, guardPos.y, extTip.x, extTip.y);
       edgeGrad.addColorStop(0, cbFire ? '#d97706' : '#ea580c');
       edgeGrad.addColorStop(0.5, cbFire ? '#f59e0b' : '#f97316');
       edgeGrad.addColorStop(1, '#fde047');
       ctx.strokeStyle = isActiveGlow ? '#fff7d6' : edgeGrad;
       ctx.lineWidth = isActiveGlow ? 2.6 : 1.9;
       ctx.beginPath();
-      ctx.moveTo(guardPos.x + nx * 2.5, guardPos.y + ny * 2.5);
+      ctx.moveTo(guardPos.x + nx * (bw - 0.6), guardPos.y + ny * (bw - 0.6));
       ctx.quadraticCurveTo(
-        (guardPos.x + midPos.x) * 0.5 + nx * 2.9,
-        (guardPos.y + midPos.y) * 0.5 + ny * 2.9,
-        midPos.x + nx * 2.8,
-        midPos.y + ny * 2.8,
+        (guardPos.x + midPos.x) * 0.5 + nx * bw,
+        (guardPos.y + midPos.y) * 0.5 + ny * bw,
+        midPos.x + nx * bw,
+        midPos.y + ny * bw,
       );
-      ctx.quadraticCurveTo(kissakiBase.x + nx * 2.0, kissakiBase.y + ny * 2.0, tip.x, tip.y);
+      ctx.quadraticCurveTo(kissakiBase.x + nx * 2.1, kissakiBase.y + ny * 2.1, extTip.x, extTip.y);
       ctx.stroke();
     }
   } else if (style === 'earth') {
+    if (weaponStyle === 'kanabo') {
+      // Studded iron-spiked Kanabo war club
+      const gripEnd = {x: base.x + ux * (len * 0.24), y: base.y + uy * (len * 0.24)};
+      ctx.strokeStyle = colored ? '#1b1410' : ink;
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(gripEnd.x, gripEnd.y);
+      ctx.stroke();
+
+      // Pommel ring
+      ctx.strokeStyle = colored ? '#d97706' : ink;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(base.x - ux * 4, base.y - uy * 4, 4.6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Flared octagonal club barrel
+      const clubTip = {x: tip.x + ux * 6, y: tip.y + uy * 6};
+      ctx.fillStyle = colored ? '#17120f' : ink;
+      ctx.beginPath();
+      ctx.moveTo(gripEnd.x - nx * 4.5, gripEnd.y - ny * 4.5);
+      ctx.lineTo(clubTip.x - nx * 11.5, clubTip.y - ny * 11.5);
+      ctx.quadraticCurveTo(clubTip.x + ux * 5, clubTip.y + uy * 5, clubTip.x + nx * 11.5, clubTip.y + ny * 11.5);
+      ctx.lineTo(gripEnd.x + nx * 4.5, gripEnd.y + ny * 4.5);
+      ctx.closePath();
+      ctx.fill();
+
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#fef08a' : '#d97706';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      // Iron-spiked rows along both sides + center ridge
+      ctx.fillStyle = colored ? (isActiveGlow ? '#fef08a' : '#f59e0b') : ink;
+      for (let s = 0; s < 6; s++) {
+        const t = 0.30 + s * 0.125;
+        const sx = base.x + ux * (len * t);
+        const sy = base.y + uy * (len * t);
+        const halfW = 4.5 + ((t - 0.24) / 0.76) * 7.2;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(sx - ux * 2.2 + nx * side * halfW, sy - uy * 2.2 + ny * side * halfW);
+          ctx.lineTo(sx + nx * side * (halfW + 5.6), sy + ny * side * (halfW + 5.6));
+          ctx.lineTo(sx + ux * 2.2 + nx * side * halfW, sy + uy * 2.2 + ny * side * halfW);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (colored) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
     // Tetsu's Warhammer: bronze-banded shaft, obsidian hammerhead inlaid with glowing amber-ochre runes
     const headCenter = {
       x: base.x + ux * (len - 12),
@@ -1420,8 +1485,9 @@ function drawWeapon(
       );
       ctx.stroke();
     }
+    }
   } else if (style === 'water') {
-    // Kaito's Chained Spear: turquoise-cyan metallic chain, cyan collar, aqua-cyan crescent spearhead
+    // Kaito's Chained Spear or Trident Spear
     const bladeStart = {x: tip.x - ux * 32, y: tip.y - uy * 32};
 
     const ctrlX = (base.x + pose.backHand.x) * 0.5 - 16 * facing;
@@ -1455,38 +1521,70 @@ function drawWeapon(
     ctx.strokeStyle = colored ? '#22d3ee' : ink;
     ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(bladeStart.x - nx * 6.8, bladeStart.y - ny * 6.8);
-    ctx.lineTo(bladeStart.x + nx * 6.8, bladeStart.y + ny * 6.8);
+    ctx.moveTo(bladeStart.x - nx * 8.2, bladeStart.y - ny * 8.2);
+    ctx.lineTo(bladeStart.x + nx * 8.2, bladeStart.y + ny * 8.2);
     ctx.stroke();
 
-    // Crescent-tipped spearhead gleaming in aqua-cyan
-    if (colored) {
-      const spearGrad = ctx.createLinearGradient(bladeStart.x, bladeStart.y, tip.x, tip.y);
-      spearGrad.addColorStop(0, '#0e7490');
-      spearGrad.addColorStop(0.55, '#06b6d4');
-      spearGrad.addColorStop(1, '#67e8f9');
-      ctx.fillStyle = spearGrad;
+    if (weaponStyle === 'trident') {
+      // Three-pronged sea-king trident silhouette
+      ctx.fillStyle = colored ? '#0e7490' : ink;
+      ctx.strokeStyle = colored ? (isActiveGlow ? '#ecfeff' : '#22d3ee') : ink;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      // Outer left & right curved prongs
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(bladeStart.x + nx * side * 3.5, bladeStart.y + ny * side * 3.5);
+        ctx.quadraticCurveTo(
+          bladeStart.x + ux * 10 + nx * side * 14,
+          bladeStart.y + uy * 10 + ny * side * 14,
+          tip.x - ux * 5 + nx * side * 11,
+          tip.y - uy * 5 + ny * side * 11,
+        );
+        ctx.stroke();
+      }
+      // Central broad spear prong
+      ctx.beginPath();
+      ctx.moveTo(bladeStart.x - nx * 3.6, bladeStart.y - ny * 3.6);
+      ctx.lineTo(tip.x + ux * 3, tip.y + uy * 3);
+      ctx.lineTo(bladeStart.x + nx * 3.6, bladeStart.y + ny * 3.6);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ffffff' : '#67e8f9';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
     } else {
-      ctx.fillStyle = ink;
-    }
-    ctx.beginPath();
-    ctx.moveTo(bladeStart.x - nx * 6.0, bladeStart.y - ny * 6.0);
-    ctx.quadraticCurveTo(
-      bladeStart.x + ux * 10 - nx * 13.5,
-      bladeStart.y + uy * 10 - ny * 13.5,
-      bladeStart.x + ux * 18 - nx * 4.5,
-      bladeStart.y + uy * 18 - ny * 4.5,
-    );
-    ctx.lineTo(tip.x, tip.y);
-    ctx.lineTo(bladeStart.x + ux * 14 + nx * 5.2, bladeStart.y + uy * 14 + ny * 5.2);
-    ctx.lineTo(bladeStart.x + nx * 5.5, bladeStart.y + ny * 5.5);
-    ctx.closePath();
-    ctx.fill();
+      // Crescent-tipped spearhead gleaming in aqua-cyan
+      if (colored) {
+        const spearGrad = ctx.createLinearGradient(bladeStart.x, bladeStart.y, tip.x, tip.y);
+        spearGrad.addColorStop(0, '#0e7490');
+        spearGrad.addColorStop(0.55, '#06b6d4');
+        spearGrad.addColorStop(1, '#67e8f9');
+        ctx.fillStyle = spearGrad;
+      } else {
+        ctx.fillStyle = ink;
+      }
+      ctx.beginPath();
+      ctx.moveTo(bladeStart.x - nx * 6.0, bladeStart.y - ny * 6.0);
+      ctx.quadraticCurveTo(
+        bladeStart.x + ux * 10 - nx * 13.5,
+        bladeStart.y + uy * 10 - ny * 13.5,
+        bladeStart.x + ux * 18 - nx * 4.5,
+        bladeStart.y + uy * 18 - ny * 4.5,
+      );
+      ctx.lineTo(tip.x, tip.y);
+      ctx.lineTo(bladeStart.x + ux * 14 + nx * 5.2, bladeStart.y + uy * 14 + ny * 5.2);
+      ctx.lineTo(bladeStart.x + nx * 5.5, bladeStart.y + ny * 5.5);
+      ctx.closePath();
+      ctx.fill();
 
-    if (colored) {
-      ctx.strokeStyle = isActiveGlow ? '#ecfeff' : '#67e8f9';
-      ctx.lineWidth = isActiveGlow ? 2.2 : 1.5;
-      ctx.stroke();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ecfeff' : '#67e8f9';
+        ctx.lineWidth = isActiveGlow ? 2.2 : 1.5;
+        ctx.stroke();
+      }
     }
   } else if (style === 'void') {
     // Sovereign Kurai's Twin Astral-Eclipse Odachi (front blade; offhand blade drawn on back arm)
@@ -1500,6 +1598,59 @@ function drawWeapon(
       inkOverride,
     );
   } else if (style === 'lightning') {
+    if (weaponStyle === 'naginata') {
+      // Storm Naginata: polearm shaft + gold collar + sweeping curved storm blade
+      const collarPos = {x: tip.x - ux * 38, y: tip.y - uy * 38};
+      ctx.strokeStyle = colored ? '#171310' : ink;
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(collarPos.x, collarPos.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = colored ? '#eab308' : ink;
+      ctx.lineWidth = 6.8;
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(base.x + ux * 11, base.y + uy * 11);
+      ctx.moveTo(collarPos.x - ux * 4, collarPos.y - uy * 4);
+      ctx.lineTo(collarPos.x + ux * 4, collarPos.y + uy * 4);
+      ctx.stroke();
+
+      const bladeTip = {x: tip.x + ux * 8 + nx * 4, y: tip.y + uy * 8 + ny * 4};
+      ctx.fillStyle = colored ? '#1e1b2e' : ink;
+      ctx.beginPath();
+      ctx.moveTo(collarPos.x - nx * 3.0, collarPos.y - ny * 3.0);
+      ctx.quadraticCurveTo(
+        (collarPos.x + bladeTip.x) * 0.5 - nx * 2.5,
+        (collarPos.y + bladeTip.y) * 0.5 - ny * 2.5,
+        bladeTip.x,
+        bladeTip.y,
+      );
+      ctx.quadraticCurveTo(
+        (collarPos.x + bladeTip.x) * 0.5 + nx * 7.8,
+        (collarPos.y + bladeTip.y) * 0.5 + ny * 7.8,
+        collarPos.x + nx * 3.5,
+        collarPos.y + ny * 3.5,
+      );
+      ctx.closePath();
+      ctx.fill();
+
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ffffff' : '#fef08a';
+        ctx.lineWidth = isActiveGlow ? 2.4 : 1.7;
+        ctx.beginPath();
+        ctx.moveTo(collarPos.x + nx * 3.2, collarPos.y + ny * 3.2);
+        ctx.quadraticCurveTo(
+          (collarPos.x + bladeTip.x) * 0.5 + nx * 7.8,
+          (collarPos.y + bladeTip.y) * 0.5 + ny * 7.8,
+          bladeTip.x,
+          bladeTip.y,
+        );
+        ctx.stroke();
+      }
+    } else {
     // Raiden's Bo Staff: dark lacquered shaft with electric-gold ferrules & yellow-white conductor bands
     ctx.strokeStyle = colored ? '#171310' : ink;
     ctx.lineWidth = 5.4;
@@ -1553,20 +1704,78 @@ function drawWeapon(
         ctx.stroke();
       }
     }
+    }
   } else if (style === 'ice') {
-    // Twin Sai: front sai (off-hand sai drawn on back arm)
-    drawSai(
-      ctx,
-      base,
-      tip,
-      facing,
-      isEnergized,
-      isActiveGlow,
-      spec.accentPrimary,
-      spec.accentSecondary,
-      inkOverride,
-    );
+    if (weaponStyle === 'kama') {
+      // Twin Glacial Kama: icy shaft + crescent-hooked crystalline sickle blade
+      ctx.strokeStyle = colored ? '#0f1c26' : ink;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(tip.x - ux * 6, tip.y - uy * 6);
+      ctx.stroke();
+
+      const head = {x: tip.x - ux * 7, y: tip.y - uy * 7};
+      const hookEnd = {x: tip.x + nx * 24 - ux * 8, y: tip.y + ny * 24 - uy * 8};
+      ctx.fillStyle = colored ? '#38bdf8' : ink;
+      ctx.beginPath();
+      ctx.moveTo(head.x - ux * 3, head.y - uy * 3);
+      ctx.quadraticCurveTo(head.x + ux * 9 + nx * 12, head.y + uy * 9 + ny * 12, hookEnd.x, hookEnd.y);
+      ctx.quadraticCurveTo(head.x + nx * 8 - ux * 3, head.y + ny * 8 - uy * 3, head.x + ux * 2, head.y + uy * 2);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ffffff' : '#e0f2fe';
+        ctx.lineWidth = isActiveGlow ? 2.1 : 1.4;
+        ctx.stroke();
+      }
+    } else {
+      // Twin Sai: front sai (off-hand sai drawn on back arm)
+      drawSai(
+        ctx,
+        base,
+        tip,
+        facing,
+        isEnergized,
+        isActiveGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+        inkOverride,
+      );
+    }
   } else if (style === 'light') {
+    if (weaponStyle === 'tonfa') {
+      // Solar Gold Tonfa: forearm baton + perpendicular side handle + gold end ferrules
+      const grip = {x: base.x + ux * (len * 0.28), y: base.y + uy * (len * 0.28)};
+      ctx.strokeStyle = colored ? '#1e160d' : ink;
+      ctx.lineWidth = 5.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x - ux * 10, base.y - uy * 10);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+
+      // Side handle extending toward hand
+      ctx.strokeStyle = colored ? '#f59e0b' : ink;
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      ctx.moveTo(grip.x, grip.y);
+      ctx.lineTo(grip.x - nx * 12, grip.y - ny * 12);
+      ctx.stroke();
+
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ffffff' : '#fde047';
+        ctx.lineWidth = 6.2;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(base.x - ux * 10, base.y - uy * 10);
+        ctx.lineTo(base.x - ux * 4, base.y - uy * 4);
+        ctx.moveTo(tip.x - ux * 8, tip.y - uy * 8);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.stroke();
+      }
+    } else {
     // Sora's Nunchaku: twin rods banded in gleaming solar gold connected by bright golden chain
     const gripEnd = {x: base.x + ux * 22, y: base.y + uy * 22};
     const swing =
@@ -1645,7 +1854,38 @@ function drawWeapon(
       ctx.lineTo(outerTip.x, outerTip.y);
       ctx.stroke();
     }
+    }
   } else if (style === 'wood') {
+    if (weaponStyle === 'glaive') {
+      // Broad emerald willow Leaf Glaive (Guandao)
+      const headStart = {x: tip.x - ux * 32, y: tip.y - uy * 32};
+      ctx.strokeStyle = colored ? '#141c13' : ink;
+      ctx.lineWidth = 5.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(headStart.x, headStart.y);
+      ctx.stroke();
+
+      const gTip = {x: tip.x + ux * 10, y: tip.y + uy * 10};
+      ctx.fillStyle = colored ? '#14532d' : ink;
+      ctx.beginPath();
+      ctx.moveTo(headStart.x - nx * 2.5, headStart.y - ny * 2.5);
+      ctx.lineTo(gTip.x, gTip.y);
+      ctx.quadraticCurveTo(
+        headStart.x + ux * 18 + nx * 13,
+        headStart.y + uy * 18 + ny * 13,
+        headStart.x + nx * 4.5,
+        headStart.y + ny * 4.5,
+      );
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ecfccb' : '#4ade80';
+        ctx.lineWidth = isActiveGlow ? 2.2 : 1.6;
+        ctx.stroke();
+      }
+    } else {
     // Ren's Sansetsukon (Three-Section Staff): 3 solid-ink bamboo-wood batons joined by emerald-lime chains
     const flex =
       (isActiveGlow || isEnergized ? 11 : 4.5) * Math.sin(elapsed * (isActiveGlow ? 20 : 5.5));
@@ -1704,31 +1944,139 @@ function drawWeapon(
     ctx.moveTo(j2.x - ux * 3.5, j2.y - uy * 3.5);
     ctx.lineTo(j2.x + ux * 3.5, j2.y + uy * 3.5);
     ctx.stroke();
+    }
   } else if (style === 'metal') {
-    drawHookSword(
-      ctx,
-      base,
-      tip,
-      facing,
-      isEnergized,
-      isActiveGlow,
-      spec.accentPrimary,
-      spec.accentSecondary,
-      inkOverride,
-    );
+    if (weaponStyle === 'dual_sabers') {
+      // Heavy-curved steel twin dao saber
+      const guardPos = {x: base.x + ux * 13, y: base.y + uy * 13};
+      ctx.strokeStyle = colored ? '#1e293b' : ink;
+      ctx.lineWidth = 4.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(guardPos.x, guardPos.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = colored ? '#f43f5e' : ink;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(guardPos.x - nx * 7, guardPos.y - ny * 7);
+      ctx.lineTo(guardPos.x + nx * 7, guardPos.y + ny * 7);
+      ctx.stroke();
+
+      ctx.fillStyle = colored ? '#334155' : ink;
+      ctx.beginPath();
+      ctx.moveTo(guardPos.x - nx * 2.5, guardPos.y - ny * 2.5);
+      ctx.quadraticCurveTo(
+        (guardPos.x + tip.x) * 0.5 - nx * 3.5,
+        (guardPos.y + tip.y) * 0.5 - ny * 3.5,
+        tip.x + ux * 4,
+        tip.y + uy * 4,
+      );
+      ctx.quadraticCurveTo(
+        (guardPos.x + tip.x) * 0.5 + nx * 8.5,
+        (guardPos.y + tip.y) * 0.5 + ny * 8.5,
+        guardPos.x + nx * 3.6,
+        guardPos.y + ny * 3.6,
+      );
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ffffff' : '#e2e8f0';
+        ctx.lineWidth = isActiveGlow ? 2.2 : 1.5;
+        ctx.stroke();
+      }
+    } else {
+      drawHookSword(
+        ctx,
+        base,
+        tip,
+        facing,
+        isEnergized,
+        isActiveGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+        inkOverride,
+      );
+    }
   } else if (style === 'magma') {
-    drawMagmaAxe(
-      ctx,
-      base,
-      tip,
-      facing,
-      isEnergized,
-      isActiveGlow,
-      spec.accentPrimary,
-      spec.accentSecondary,
-      inkOverride,
-    );
+    if (weaponStyle === 'tetsubo') {
+      // Obsidian Tetsubo: spiked molten war-club
+      const clubBase = {x: base.x + ux * 11, y: base.y + uy * 11};
+      ctx.strokeStyle = colored ? '#1c100d' : ink;
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(clubBase.x, clubBase.y);
+      ctx.stroke();
+
+      ctx.fillStyle = colored ? '#2b110d' : ink;
+      ctx.beginPath();
+      ctx.moveTo(clubBase.x - nx * 3.8, clubBase.y - ny * 3.8);
+      ctx.lineTo(tip.x - nx * 8.2, tip.y - ny * 8.2);
+      ctx.lineTo(tip.x + ux * 3, tip.y + uy * 3);
+      ctx.lineTo(tip.x + nx * 8.2, tip.y + ny * 8.2);
+      ctx.lineTo(clubBase.x + nx * 3.8, clubBase.y + ny * 3.8);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#fef08a' : '#fb923c';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#fb923c';
+        for (let s = 0; s < 3; s++) {
+          const sx = clubBase.x + ux * (len * (0.28 + s * 0.22));
+          const sy = clubBase.y + uy * (len * (0.28 + s * 0.22));
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      drawMagmaAxe(
+        ctx,
+        base,
+        tip,
+        facing,
+        isEnergized,
+        isActiveGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+        inkOverride,
+      );
+    }
   } else if (style === 'venom') {
+    if (weaponStyle === 'kunai') {
+      // Twin Kunai: ring pommel + leaf-diamond toxin dagger
+      ctx.strokeStyle = colored ? '#a855f7' : ink;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(base.x - ux * 3, base.y - uy * 3, 4.0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const gripEnd = {x: base.x + ux * 12, y: base.y + uy * 12};
+      ctx.strokeStyle = colored ? '#1e0b2b' : ink;
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(gripEnd.x, gripEnd.y);
+      ctx.stroke();
+
+      ctx.fillStyle = colored ? '#3b0764' : ink;
+      ctx.beginPath();
+      ctx.moveTo(gripEnd.x, gripEnd.y);
+      ctx.lineTo(gripEnd.x + ux * 7 - nx * 5.8, gripEnd.y + uy * 7 - ny * 5.8);
+      ctx.lineTo(tip.x + ux * 3, tip.y + uy * 3);
+      ctx.lineTo(gripEnd.x + ux * 7 + nx * 5.8, gripEnd.y + uy * 7 + ny * 5.8);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ecfccb' : '#bef264';
+        ctx.lineWidth = isActiveGlow ? 2.0 : 1.4;
+        ctx.stroke();
+      }
+    } else {
     const isOpenFan =
       !action ||
       action === 'attack_light' ||
@@ -1750,19 +2098,45 @@ function drawWeapon(
       spec.accentSecondary,
       inkOverride,
     );
+    }
   } else {
-    // Wind Style: front dagger (back dagger drawn on back arm)
-    drawDagger(
-      ctx,
-      base,
-      tip,
-      facing,
-      isEnergized,
-      isActiveGlow,
-      spec.accentPrimary,
-      spec.accentSecondary,
-      inkOverride,
-    );
+    // Wind Style: front dagger or Twin Tanto (back blade drawn on back arm)
+    if (weaponStyle === 'tanto') {
+      const hiltEnd = {x: base.x + ux * 12, y: base.y + uy * 12};
+      ctx.strokeStyle = colored ? '#111916' : ink;
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(hiltEnd.x, hiltEnd.y);
+      ctx.stroke();
+
+      ctx.fillStyle = colored ? '#064e3b' : ink;
+      ctx.beginPath();
+      ctx.moveTo(hiltEnd.x - nx * 2.8, hiltEnd.y - ny * 2.8);
+      ctx.lineTo(tip.x - ux * 7 - nx * 2.6, tip.y - uy * 7 - ny * 2.6);
+      ctx.lineTo(tip.x + ux * 3, tip.y + uy * 3);
+      ctx.lineTo(hiltEnd.x + nx * 3.0, hiltEnd.y + ny * 3.0);
+      ctx.closePath();
+      ctx.fill();
+      if (colored) {
+        ctx.strokeStyle = isActiveGlow ? '#ecfdf5' : '#6ee7b7';
+        ctx.lineWidth = isActiveGlow ? 2.1 : 1.4;
+        ctx.stroke();
+      }
+    } else {
+      drawDagger(
+        ctx,
+        base,
+        tip,
+        facing,
+        isEnergized,
+        isActiveGlow,
+        spec.accentPrimary,
+        spec.accentSecondary,
+        inkOverride,
+      );
+    }
   }
 
   ctx.restore();
@@ -2300,6 +2674,7 @@ export function drawFighterSilhouette(
     isEnvenomed?: boolean;
     isSuperFreeze?: boolean;
     trailStyle?: TrailStyleId;
+    weaponStyle?: WeaponVariantId;
     clothKey?: string;
     includeWeaponInTint?: boolean;
     isCritFlash?: boolean;
@@ -2766,88 +3141,22 @@ export function drawFighterSilhouette(
         ? options.tint
         : undefined;
     if (!options?.tint || options?.includeWeaponInTint) {
-      if (style === 'void') {
-        drawEclipseOdachi(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isEnergized,
-          isAttackGlow,
-          offhandTint,
-        );
-      } else if (style === 'ice') {
-        drawSai(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isEnergized,
-          isAttackGlow,
-          spec.accentPrimary,
-          spec.accentSecondary,
-          offhandTint,
-        );
-      } else if (style === 'metal') {
-        drawHookSword(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isEnergized,
-          isAttackGlow,
-          spec.accentPrimary,
-          spec.accentSecondary,
-          offhandTint,
-        );
-      } else if (style === 'magma') {
-        drawMagmaAxe(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isEnergized,
-          isAttackGlow,
-          spec.accentPrimary,
-          spec.accentSecondary,
-          offhandTint,
-        );
-      } else if (style === 'venom') {
-        const act = options?.action;
-        const isOpenFan =
-          !act ||
-          act === 'attack_light' ||
-          act === 'attack_heavy' ||
-          act === 'skill' ||
-          act === 'surge' ||
-          act === 'surge_freeze' ||
-          act === 'intro' ||
-          act === 'victory';
-        drawWarFan(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isOpenFan,
-          isEnergized,
-          isAttackGlow,
-          spec.accentPrimary,
-          spec.accentSecondary,
-          offhandTint,
-        );
-      } else {
-        drawDagger(
-          ctx,
-          pose.backWeaponBase,
-          pose.backWeaponTip,
-          facing,
-          isEnergized,
-          isAttackGlow,
-          spec.accentPrimary,
-          spec.accentSecondary,
-          offhandTint,
-        );
-      }
+      drawWeapon(
+        ctx,
+        style,
+        {
+          ...pose,
+          weaponBase: pose.backWeaponBase,
+          weaponTip: pose.backWeaponTip,
+        },
+        facing,
+        elapsed,
+        isEnergized,
+        isAttackGlow,
+        offhandTint,
+        options?.action,
+        options?.weaponStyle,
+      );
     }
   }
 
@@ -3861,7 +4170,7 @@ export function drawFighterSilhouette(
   }
 
   if (options?.tint && options?.includeWeaponInTint && !options?.isDisarmed) {
-    drawWeapon(ctx, style, pose, facing, elapsed, false, false, options.tint, options?.action);
+    drawWeapon(ctx, style, pose, facing, elapsed, false, false, options.tint, options?.action, options?.weaponStyle);
   } else if (!options?.tint && !options?.isDisarmed) {
     drawWeapon(
       ctx,
@@ -3873,6 +4182,7 @@ export function drawFighterSilhouette(
       isAttackGlow,
       undefined,
       options?.action,
+      options?.weaponStyle,
     );
     // Subtle secondary enchantment hilt gem glint (preserves weapon's elemental blade colors)
     if (options?.enchantment) {
@@ -4182,6 +4492,7 @@ function drawTrailList(
   pts: TrailPoint[],
   trailStyle?: TrailStyleId,
   elapsed = 0,
+  boostRibbon = false,
 ) {
   const n = pts.length;
   if (n < 2) return;
@@ -4204,14 +4515,14 @@ function drawTrailList(
 
   for (let i = n - 1; i >= 0; i--) {
     const t = i / denom;
-    const taper = Math.pow(t, 0.72) * Math.min(1, pts[i].alpha * 1.15);
+    const taper = Math.pow(t, 0.72) * Math.min(1, pts[i].alpha * (boostRibbon ? 1.32 : 1.15));
     const ix = pts[i].x2 + (pts[i].x1 - pts[i].x2) * taper;
     const iy = pts[i].y2 + (pts[i].y1 - pts[i].y2) * taper;
     if (i === n - 1) {
       ctx.lineTo(ix, iy);
     } else if (i > 0) {
       const prevT = (i - 1) / denom;
-      const prevTaper = Math.pow(prevT, 0.72) * Math.min(1, pts[i - 1].alpha * 1.15);
+      const prevTaper = Math.pow(prevT, 0.72) * Math.min(1, pts[i - 1].alpha * (boostRibbon ? 1.32 : 1.15));
       const pix = pts[i - 1].x2 + (pts[i - 1].x1 - pts[i - 1].x2) * prevTaper;
       const piy = pts[i - 1].y2 + (pts[i - 1].y1 - pts[i - 1].y2) * prevTaper;
       ctx.quadraticCurveTo(ix, iy, (ix + pix) * 0.5, (iy + piy) * 0.5);
@@ -4223,7 +4534,7 @@ function drawTrailList(
 
   const peakAlpha = Math.max(pts[n - 1].alpha, pts[Math.max(0, n - 2)].alpha);
   ctx.fillStyle = pal.primary;
-  ctx.globalAlpha = Math.min(0.68, peakAlpha * (pal.isInk ? 0.72 : 0.46));
+  ctx.globalAlpha = Math.min(boostRibbon ? 0.8 : 0.68, peakAlpha * (pal.isInk ? 0.72 : boostRibbon ? 0.58 : 0.46));
   ctx.fill();
 
   // Inner hot ribbon strip along outer 35% of blade arc for crisp katana/spear smear depth
@@ -4234,7 +4545,7 @@ function drawTrailList(
   }
   for (let i = n - 1; i >= 0; i--) {
     const t = i / denom;
-    const innerTaper = 0.34 * t * Math.min(1, pts[i].alpha * 1.2);
+    const innerTaper = (boostRibbon ? 0.42 : 0.34) * t * Math.min(1, pts[i].alpha * 1.2);
     ctx.lineTo(
       pts[i].x2 + (pts[i].x1 - pts[i].x2) * innerTaper,
       pts[i].y2 + (pts[i].y1 - pts[i].y2) * innerTaper,
@@ -4242,12 +4553,13 @@ function drawTrailList(
   }
   ctx.closePath();
   ctx.fillStyle = pal.secondary;
-  ctx.globalAlpha = Math.min(0.92, peakAlpha * 0.72);
+  ctx.globalAlpha = Math.min(0.95, peakAlpha * (boostRibbon ? 0.84 : 0.72));
   ctx.fill();
 
   // Razor-crisp tapered white-hot leading-edge core streak (Shadow Fight style)
   const baseW =
-    style === 'earth' ? 4.8 : style === 'void' ? 4.4 : style === 'wind' || style === 'ice' ? 3.2 : 3.8;
+    (style === 'earth' ? 4.8 : style === 'void' ? 4.4 : style === 'wind' || style === 'ice' ? 3.2 : 3.8) *
+    (boostRibbon ? 1.32 : 1);
   ctx.strokeStyle = '#ffffff';
   for (let i = 1; i < n; i++) {
     const prev = pts[i - 1];
@@ -4445,8 +4757,10 @@ function drawWeaponTrails(
   alpha = 1,
 ) {
   if (!getActiveGraphicsSettings().smearsFlashes) return;
+  const boostRibbon =
+    fighter.action === 'skill' || fighter.action === 'attack_heavy';
   if (!forceUnarmed && fighter.disarmTimer <= 0) {
-    drawTrailList(ctx, fighter.style, fighter.weaponTrail, fighter.trailStyle, elapsed);
+    drawTrailList(ctx, fighter.style, fighter.weaponTrail, fighter.trailStyle, elapsed, boostRibbon);
     if (
       fighter.style === 'wind' ||
       fighter.style === 'ice' ||
@@ -4455,10 +4769,10 @@ function drawWeaponTrails(
       fighter.style === 'venom' ||
       fighter.style === 'void'
     ) {
-      drawTrailList(ctx, fighter.style, fighter.offhandTrail, fighter.trailStyle, elapsed);
+      drawTrailList(ctx, fighter.style, fighter.offhandTrail, fighter.trailStyle, elapsed, boostRibbon);
     }
   }
-  drawTrailList(ctx, fighter.style, fighter.kickTrail, fighter.trailStyle, elapsed);
+  drawTrailList(ctx, fighter.style, fighter.kickTrail, fighter.trailStyle, elapsed, boostRibbon);
   drawDynamicCrescentSmear(ctx, fighter, elapsed, alpha);
 }
 
@@ -4628,6 +4942,7 @@ function renderSingleFighter(
         includeWeaponInTint: true,
         isDisarmed,
         action,
+        weaponStyle: f.weaponStyle,
       });
       maskCtx.restore();
 
@@ -4772,6 +5087,7 @@ function renderSingleFighter(
     isSuperFreeze: isSuperFreezeActor,
     isCritFlash: !isSuperFreezeActor && f.critEyeFlashTimer > 0,
     trailStyle: f.trailStyle,
+    weaponStyle: f.weaponStyle,
     clothKey: overrideAction ? undefined : f.id,
   });
 
@@ -5635,6 +5951,14 @@ export function renderGameFrame(
     state.weatherPreset,
   );
 
+  // Dynamic animated stage elements per time-of-day weather preset
+  drawAnimatedWeatherStageDetails(
+    ctx,
+    state.weatherPreset,
+    worldElapsed,
+    gfx.parallaxWeather ? (ARENA_WIDTH * 0.5 - camFocusX) * 0.14 : 0,
+  );
+
   // Interactive midground bamboo stalks & swaying edge lanterns
   drawStageProps(ctx, state.stageProps, worldElapsed);
 
@@ -5724,6 +6048,11 @@ export function renderGameFrame(
       state.windGustVx ?? 0,
       gfx.particleDensity,
     );
+  }
+
+  // Temporary arena floor marks (scorch burns, frost fractures, impact craters — pooled <= 12)
+  if (state.floorMarks.length > 0) {
+    drawFloorMarks(ctx, state.floorMarks);
   }
 
   // Contact shadows + reference-style under-foot floor glow (golden-amber for P1, cyan for P2 in Local 2P)
@@ -6063,76 +6392,33 @@ export function renderGameFrame(
       worldElapsed,
       false,
       dw.bounces === 0,
+      undefined,
+      undefined,
+      dw.weaponStyle,
     );
-    if (dw.style === 'wind') {
-      const spec = FIGHTER_SPECS.wind;
-      drawDagger(
+    if (
+      dw.style === 'wind' ||
+      dw.style === 'ice' ||
+      dw.style === 'metal' ||
+      dw.style === 'magma' ||
+      dw.style === 'venom' ||
+      dw.style === 'void'
+    ) {
+      drawWeapon(
         ctx,
-        {x: -halfLen * dw.facing - 8, y: 10},
-        {x: halfLen * dw.facing - 8, y: 10},
+        dw.style,
+        {
+          ...synthPose,
+          weaponBase: {x: -halfLen * dw.facing - 8, y: 10},
+          weaponTip: {x: halfLen * dw.facing - 8, y: 10},
+        },
         dw.facing,
+        worldElapsed,
         false,
         dw.bounces === 0,
-        spec.accentPrimary,
-        spec.accentSecondary,
-      );
-    } else if (dw.style === 'ice') {
-      const spec = FIGHTER_SPECS.ice;
-      drawSai(
-        ctx,
-        {x: -halfLen * dw.facing - 8, y: 10},
-        {x: halfLen * dw.facing - 8, y: 10},
-        dw.facing,
-        false,
-        dw.bounces === 0,
-        spec.accentPrimary,
-        spec.accentSecondary,
-      );
-    } else if (dw.style === 'metal') {
-      const spec = FIGHTER_SPECS.metal;
-      drawHookSword(
-        ctx,
-        {x: -halfLen * dw.facing - 8, y: 10},
-        {x: halfLen * dw.facing - 8, y: 10},
-        dw.facing,
-        false,
-        dw.bounces === 0,
-        spec.accentPrimary,
-        spec.accentSecondary,
-      );
-    } else if (dw.style === 'magma') {
-      const spec = FIGHTER_SPECS.magma;
-      drawMagmaAxe(
-        ctx,
-        {x: -halfLen * dw.facing - 8, y: 10},
-        {x: halfLen * dw.facing - 8, y: 10},
-        dw.facing,
-        false,
-        dw.bounces === 0,
-        spec.accentPrimary,
-        spec.accentSecondary,
-      );
-    } else if (dw.style === 'venom') {
-      const spec = FIGHTER_SPECS.venom;
-      drawWarFan(
-        ctx,
-        {x: -halfLen * dw.facing - 8, y: 10},
-        {x: halfLen * dw.facing - 8, y: 10},
-        dw.facing,
-        false,
-        false,
-        dw.bounces === 0,
-        spec.accentPrimary,
-        spec.accentSecondary,
-      );
-    } else if (dw.style === 'void') {
-      drawEclipseOdachi(
-        ctx,
-        {x: -halfLen * dw.facing - 8, y: 11},
-        {x: halfLen * dw.facing - 8, y: 11},
-        dw.facing,
-        false,
-        dw.bounces === 0,
+        undefined,
+        undefined,
+        dw.weaponStyle,
       );
     }
     ctx.restore();
@@ -7255,6 +7541,7 @@ function drawActiveAssistActors(
       alpha: a.alpha,
       isEnergized: true,
       isAttackGlow: a.phase === 'attack',
+      weaponStyle: a.weaponStyle,
       clothKey: `assist_${a.ownerId}_${i}`,
     });
   }
@@ -7381,25 +7668,179 @@ function drawWindGustStreaks(
   ctx.restore();
 }
 
+function drawAnimatedWeatherStageDetails(
+  ctx: CanvasRenderingContext2D,
+  weather: StageWeatherPreset | undefined,
+  elapsed: number,
+  parallaxX: number,
+) {
+  if (!weather) return;
+  ctx.save();
+  if (weather === 'sunset') {
+    // Gently swaying background bamboo silhouettes behind bridge
+    ctx.strokeStyle = 'rgba(26, 14, 12, 0.36)';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const bx = ((i * 192 + 70 + parallaxX * 0.45 + ARENA_WIDTH * 2) % ARENA_WIDTH);
+      const sway = Math.sin(elapsed * 1.35 + i * 1.1) * (8 + (i % 3) * 3);
+      const topY = FLOOR_Y - (180 + (i % 3) * 44);
+      ctx.lineWidth = 3.6 + (i % 2) * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(bx, FLOOR_Y);
+      ctx.quadraticCurveTo(bx + sway * 0.45, (FLOOR_Y + topY) * 0.5, bx + sway, topY);
+      ctx.stroke();
+    }
+  } else if (weather === 'night') {
+    // Animated waterfall sheen streaks & drifting valley mist bands
+    const wfLeft = ARENA_WIDTH * 0.805 + parallaxX * 0.25;
+    const wfW = ARENA_WIDTH * 0.036;
+    const wfTop = FLOOR_Y * 0.34;
+    const wfH = FLOOR_Y - wfTop;
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.48)';
+    ctx.lineWidth = 1.6;
+    for (let s = 0; s < 5; s++) {
+      const sx = wfLeft + ((s + 0.5) / 5) * wfW;
+      const sy = wfTop + ((elapsed * (150 + s * 18) + s * 42) % wfH);
+      const len = Math.min(34, FLOOR_Y - sy);
+      if (len > 4) {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy + len);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.14)';
+    for (let m = 0; m < 3; m++) {
+      const mx =
+        ((m * 420 + elapsed * (26 + m * 8) + parallaxX * 0.6 + ARENA_WIDTH * 2) %
+          (ARENA_WIDTH + 220)) -
+        110;
+      ctx.beginPath();
+      ctx.ellipse(mx, FLOOR_Y - 18 - m * 24, 130, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (weather === 'eclipse') {
+    // Slowly levitating obsidian shrine monoliths left & right
+    const monoliths = [
+      {x: ARENA_WIDTH * 0.14, baseY: FLOOR_Y - 165, w: 22, h: 64, phase: 0},
+      {x: ARENA_WIDTH * 0.24, baseY: FLOOR_Y - 210, w: 14, h: 42, phase: 1.9},
+      {x: ARENA_WIDTH * 0.78, baseY: FLOOR_Y - 175, w: 20, h: 58, phase: 3.1},
+      {x: ARENA_WIDTH * 0.87, baseY: FLOOR_Y - 140, w: 15, h: 44, phase: 4.4},
+    ];
+    for (const m of monoliths) {
+      const my = m.baseY + Math.sin(elapsed * 0.95 + m.phase) * 11;
+      const mx = m.x + parallaxX * 0.35;
+      ctx.fillStyle = 'rgba(16, 5, 22, 0.74)';
+      ctx.beginPath();
+      ctx.moveTo(mx, my - m.h * 0.55);
+      ctx.lineTo(mx + m.w * 0.5, my - m.h * 0.18);
+      ctx.lineTo(mx + m.w * 0.36, my + m.h * 0.5);
+      ctx.lineTo(mx - m.w * 0.36, my + m.h * 0.5);
+      ctx.lineTo(mx - m.w * 0.5, my - m.h * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - m.h * 0.25);
+      ctx.lineTo(mx - m.w * 0.12, my + m.h * 0.12);
+      ctx.lineTo(mx + m.w * 0.1, my + m.h * 0.32);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawFloorMarks(ctx: CanvasRenderingContext2D, marks: FloorMark[]) {
+  ctx.save();
+  for (let i = 0; i < marks.length; i++) {
+    const fm = marks[i];
+    if (fm.alpha <= 0.02) continue;
+    ctx.globalAlpha = Math.max(0, Math.min(1, fm.alpha));
+    if (fm.kind === 'frost') {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(fm.x, FLOOR_Y + 2, fm.radius, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.lineWidth = 1.4;
+      for (let r = -2; r <= 2; r++) {
+        ctx.beginPath();
+        ctx.moveTo(fm.x, FLOOR_Y + 2);
+        ctx.lineTo(fm.x + r * fm.radius * 0.42, FLOOR_Y + (r % 2 === 0 ? 5.5 : -2.5));
+        ctx.stroke();
+      }
+    } else if (fm.kind === 'crater') {
+      ctx.fillStyle = 'rgba(12, 8, 10, 0.64)';
+      ctx.beginPath();
+      ctx.ellipse(fm.x, FLOOR_Y + 2.5, fm.radius, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.46)';
+      ctx.lineWidth = 1.4;
+      for (let c = -2; c <= 2; c++) {
+        ctx.beginPath();
+        ctx.moveTo(fm.x + c * 6, FLOOR_Y + 2);
+        ctx.lineTo(fm.x + c * fm.radius * 0.44, FLOOR_Y + (c % 2 === 0 ? 7 : -3));
+        ctx.stroke();
+      }
+    } else {
+      // scorch
+      ctx.fillStyle = 'rgba(10, 5, 4, 0.62)';
+      ctx.beginPath();
+      ctx.ellipse(fm.x, FLOOR_Y + 2, fm.radius, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.44)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(fm.x, FLOOR_Y + 2, fm.radius * 0.72, 3.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawKOFinisherCamOverlay(
   ctx: CanvasRenderingContext2D,
   cam: KOFinisherCamState,
 ) {
   ctx.save();
+  const lifeRatio = Math.max(0, cam.timer / Math.max(0.01, cam.duration));
+  if (cam.isSurgeKO) {
+    // Dramatic Elemental Surge Finisher spotlight silhouette vignette + climax ring (zero shadowBlur)
+    const spec = FIGHTER_SPECS[cam.style ?? 'fire'];
+    ctx.fillStyle = `rgba(6, 3, 10, ${(0.56 * lifeRatio).toFixed(3)})`;
+    ctx.fillRect(-240, -240, ARENA_WIDTH + 480, ARENA_HEIGHT + 480);
+
+    const ringR = 54 + (1 - lifeRatio) * 260;
+    ctx.strokeStyle = spec.accentSecondary;
+    ctx.globalAlpha = Math.min(0.92, lifeRatio * 1.15);
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(cam.focusX, cam.focusY, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = spec.accentPrimary;
+    ctx.globalAlpha = Math.min(0.7, lifeRatio * 0.9);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cam.focusX, cam.focusY, ringR * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   if (cam.flashTimer > 0) {
     const f = cam.flashTimer / 0.18;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = f > 0.55 ? 'rgba(255, 255, 255, 0.48)' : 'rgba(8, 4, 14, 0.42)';
     ctx.fillRect(-240, -240, ARENA_WIDTH + 480, ARENA_HEIGHT + 480);
   }
   // Crisp radial directional impact lines centered on the KO blow
-  const lifeRatio = Math.max(0, cam.timer / Math.max(0.01, cam.duration));
-  ctx.globalAlpha = Math.min(0.65, lifeRatio * 0.85);
+  ctx.globalAlpha = Math.min(cam.isSurgeKO ? 0.88 : 0.65, lifeRatio * (cam.isSurgeKO ? 1.05 : 0.85));
   ctx.strokeStyle = cam.accent;
-  ctx.lineWidth = 2.2;
-  for (let i = 0; i < 16; i++) {
-    const ang = (i / 16) * Math.PI * 2 + 0.12;
-    const r0 = 78 + (1 - lifeRatio) * 55;
-    const r1 = r0 + 180 + (i % 3) * 65;
+  ctx.lineWidth = cam.isSurgeKO ? 3.0 : 2.2;
+  const rays = cam.isSurgeKO ? 24 : 16;
+  for (let i = 0; i < rays; i++) {
+    const ang = (i / rays) * Math.PI * 2 + 0.12;
+    const r0 = 72 + (1 - lifeRatio) * 55;
+    const r1 = r0 + (cam.isSurgeKO ? 250 : 180) + (i % 3) * 65;
     ctx.beginPath();
     ctx.moveTo(cam.focusX + Math.cos(ang) * r0, cam.focusY + Math.sin(ang) * r0);
     ctx.lineTo(cam.focusX + Math.cos(ang) * r1, cam.focusY + Math.sin(ang) * r1);
@@ -7654,6 +8095,7 @@ export function renderFighterPreview(
     action: poseAction,
     actionTime: actionTimer,
     trailStyle: cosmetics?.trailStyle,
+    weaponStyle: cosmetics?.weaponStyle,
     clothKey: blendKey,
     isBurned: showPreviewElemFx && style === 'fire',
     isCrackedGuard: showPreviewElemFx && style === 'earth',

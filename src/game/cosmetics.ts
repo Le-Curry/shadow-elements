@@ -5,6 +5,7 @@ import {
   PlayableElementStyle,
   PlayerStats,
   TrailStyleId,
+  WeaponVariantId,
 } from './types';
 import {FIGHTER_SPECS, PLAYABLE_STYLES} from './constants';
 
@@ -17,7 +18,94 @@ export type EquippedCosmeticsMap = Partial<
 export const DEFAULT_FIGHTER_COSMETICS: FighterCosmetics = {
   trailStyle: 'default',
   nameplateStyle: 'default',
+  weaponStyle: 'default',
 };
+
+export interface WeaponVariantSpec {
+  id: WeaponVariantId;
+  name: string;
+  shortName: string;
+  silhouetteNote: string;
+}
+
+export const WEAPON_VARIANTS_BY_STYLE: Record<
+  PlayableElementStyle,
+  WeaponVariantSpec[]
+> = {
+  fire: [
+    {id: 'default', name: 'Katana', shortName: 'Katana', silhouetteNote: 'Classic curved forge blade'},
+    {id: 'nodachi', name: 'Nodachi', shortName: 'Nodachi', silhouetteNote: 'Sweeping long great-katana'},
+  ],
+  earth: [
+    {id: 'default', name: 'Warhammer', shortName: 'Hammer', silhouetteNote: 'Rune-inlaid obsidian maul'},
+    {id: 'kanabo', name: 'Kanabo', shortName: 'Kanabo', silhouetteNote: 'Studded iron-spiked war club'},
+  ],
+  water: [
+    {id: 'default', name: 'Chained Spear', shortName: 'Spear', silhouetteNote: 'Crescent-head tethered spear'},
+    {id: 'trident', name: 'Trident Spear', shortName: 'Trident', silhouetteNote: 'Three-pronged sea-king polearm'},
+  ],
+  wind: [
+    {id: 'default', name: 'Twin Daggers', shortName: 'Daggers', silhouetteNote: 'Curved jade shinobi daggers'},
+    {id: 'tanto', name: 'Twin Tanto', shortName: 'Tanto', silhouetteNote: 'Straight chiselled assassin blades'},
+  ],
+  lightning: [
+    {id: 'default', name: 'Bo Staff', shortName: 'Bo Staff', silhouetteNote: 'Banded thunder-conductor staff'},
+    {id: 'naginata', name: 'Naginata', shortName: 'Naginata', silhouetteNote: 'Curved storm-polearm glaive'},
+  ],
+  ice: [
+    {id: 'default', name: 'Twin Sai', shortName: 'Twin Sai', silhouetteNote: 'Crystalline trident daggers'},
+    {id: 'kama', name: 'Twin Kama', shortName: 'Twin Kama', silhouetteNote: 'Hooked glacial war sickles'},
+  ],
+  light: [
+    {id: 'default', name: 'Nunchaku', shortName: 'Nunchaku', silhouetteNote: 'Solar-gold chained batons'},
+    {id: 'tonfa', name: 'Tonfa', shortName: 'Tonfa', silhouetteNote: 'Side-handled martial guard batons'},
+  ],
+  wood: [
+    {id: 'default', name: 'Three-Section Staff', shortName: '3-Staff', silhouetteNote: 'Linked bamboo-iron flail'},
+    {id: 'glaive', name: 'Leaf Glaive', shortName: 'Glaive', silhouetteNote: 'Broad emerald willow guandao'},
+  ],
+  metal: [
+    {id: 'default', name: 'Hook Swords', shortName: 'Hooks', silhouetteNote: 'Twin crescent-hook blades'},
+    {id: 'dual_sabers', name: 'Dual Sabers', shortName: 'Sabers', silhouetteNote: 'Heavy-curved steel twin dao'},
+  ],
+  magma: [
+    {id: 'default', name: 'Great Cleaver', shortName: 'Cleaver', silhouetteNote: 'Twin volcanic crescent axes'},
+    {id: 'tetsubo', name: 'Obsidian Tetsubo', shortName: 'Tetsubo', silhouetteNote: 'Spiked molten war-clubs'},
+  ],
+  venom: [
+    {id: 'default', name: 'War Fans', shortName: 'War Fans', silhouetteNote: 'Razor-rimmed steel tessen'},
+    {id: 'kunai', name: 'Twin Kunai', shortName: 'Kunai', silhouetteNote: 'Ring-pommel toxin throwing daggers'},
+  ],
+};
+
+export function getWeaponVariantsForStyle(
+  style: ElementStyle,
+): WeaponVariantSpec[] {
+  if (style === 'void') {
+    return [{id: 'default', name: 'Astral Odachi', shortName: 'Odachi', silhouetteNote: 'Eclipse Shogun twin blades'}];
+  }
+  return WEAPON_VARIANTS_BY_STYLE[style] ?? WEAPON_VARIANTS_BY_STYLE.fire;
+}
+
+export function sanitizeWeaponVariant(
+  style: ElementStyle,
+  raw: unknown,
+): WeaponVariantId {
+  if (style === 'void' || typeof raw !== 'string') return 'default';
+  const list = WEAPON_VARIANTS_BY_STYLE[style];
+  if (list && list.some((v) => v.id === raw)) {
+    return raw as WeaponVariantId;
+  }
+  return 'default';
+}
+
+export function getWeaponVariantSpec(
+  style: ElementStyle,
+  weaponStyle?: WeaponVariantId,
+): WeaponVariantSpec {
+  const list = getWeaponVariantsForStyle(style);
+  return list.find((v) => v.id === weaponStyle) ?? list[0];
+}
 
 export interface TrailStyleSpec {
   id: TrailStyleId;
@@ -157,12 +245,13 @@ export function loadEquippedCosmetics(): EquippedCosmeticsMap {
     const out: EquippedCosmeticsMap = {};
     for (const style of PLAYABLE_STYLES) {
       const entry = obj[style] as
-        | {trailStyle?: string; nameplateStyle?: string}
+        | {trailStyle?: string; nameplateStyle?: string; weaponStyle?: string}
         | undefined;
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
       out[style] = {
         trailStyle: sanitizeTrailStyle(entry.trailStyle),
         nameplateStyle: sanitizeNameplateStyle(entry.nameplateStyle),
+        weaponStyle: sanitizeWeaponVariant(style, entry.weaponStyle),
       };
     }
     return out;
@@ -180,6 +269,7 @@ export function saveEquippedCosmetics(map: EquippedCosmeticsMap): void {
       clean[style] = {
         trailStyle: sanitizeTrailStyle(entry.trailStyle),
         nameplateStyle: sanitizeNameplateStyle(entry.nameplateStyle),
+        weaponStyle: sanitizeWeaponVariant(style, entry.weaponStyle),
       };
     }
     window.localStorage.setItem(COSMETICS_STORAGE_KEY, JSON.stringify(clean));
@@ -199,6 +289,7 @@ export function getFighterCosmetics(
   return {
     trailStyle: sanitizeTrailStyle(raw.trailStyle),
     nameplateStyle: sanitizeNameplateStyle(raw.nameplateStyle),
+    weaponStyle: sanitizeWeaponVariant(style, raw.weaponStyle),
   };
 }
 

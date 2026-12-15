@@ -6,7 +6,7 @@ import {
   scheduleBgmStep,
   scheduleVictoryIntro,
 } from './bgm';
-import {ElementStyle} from './types';
+import {ElementStyle, WeaponVariantId} from './types';
 
 const VOLUME_STORAGE_KEY = 'shadow_elements_sfx_volume_v1';
 const MUSIC_VOLUME_STORAGE_KEY = 'shadow_elements_music_volume_v1';
@@ -503,29 +503,59 @@ class SoundEngine {
     return buffer;
   }
 
-  public playSwing(style: ElementStyle, heavy: boolean, comboStep: 1 | 2 | 3 = 1) {
+  public playSwing(
+    style: ElementStyle,
+    heavy: boolean,
+    comboStep: 1 | 2 | 3 = 1,
+    weaponStyle?: WeaponVariantId,
+  ) {
     const ctx = this.ensureCtx();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const out = this.getOutputNode(ctx);
     const isFinisher = comboStep === 3 || heavy;
-    const duration =
-      style === 'wind' || style === 'ice' || style === 'venom' || style === 'metal'
+
+    const variant = weaponStyle ?? 'signature';
+    const isBladedSwift =
+      variant === 'tanto' ||
+      variant === 'kunai' ||
+      variant === 'dual_sabers' ||
+      variant === 'kama';
+    const isHeavyBlunt = variant === 'kanabo' || variant === 'tetsubo';
+    const isPolearm =
+      variant === 'naginata' ||
+      variant === 'glaive' ||
+      variant === 'trident' ||
+      variant === 'nodachi';
+
+    const duration = isHeavyBlunt
+      ? isFinisher
+        ? 0.27
+        : 0.165
+      : isBladedSwift
         ? isFinisher
-          ? 0.16
-          : 0.085
-        : style === 'earth' || style === 'magma'
+          ? 0.15
+          : 0.08
+        : isPolearm
           ? isFinisher
-            ? 0.26
-            : 0.16
-          : style === 'light' || style === 'wood'
+            ? 0.21
+            : 0.12
+          : style === 'wind' || style === 'ice' || style === 'venom' || style === 'metal'
             ? isFinisher
-              ? 0.18
-              : 0.095
-            : isFinisher
-              ? 0.22
-              : 0.12;
+              ? 0.16
+              : 0.085
+            : style === 'earth' || style === 'magma'
+              ? isFinisher
+                ? 0.26
+                : 0.16
+              : style === 'light' || style === 'wood'
+                ? isFinisher
+                  ? 0.18
+                  : 0.095
+                : isFinisher
+                  ? 0.22
+                  : 0.12;
 
     const noise = ctx.createBufferSource();
     noise.buffer = this.getNoiseBuffer(ctx);
@@ -574,17 +604,30 @@ class SoundEngine {
                         ? 290
                         : 130;
 
-    filter.frequency.setValueAtTime(baseStart * stepShift, now);
+    const weaponFreqMult = isBladedSwift
+      ? 1.24
+      : isHeavyBlunt
+        ? 0.72
+        : isPolearm
+          ? 0.92
+          : variant === 'tonfa'
+            ? 1.12
+            : 1.0;
+
+    filter.frequency.setValueAtTime(baseStart * stepShift * weaponFreqMult, now);
     filter.frequency.exponentialRampToValueAtTime(
-      Math.max(80, baseEnd * (heavy ? 0.8 : 1)),
+      Math.max(70, baseEnd * (heavy ? 0.8 : 1) * weaponFreqMult),
       now + duration,
     );
-    filter.Q.value =
-      style === 'wind' || style === 'ice' || style === 'metal' || style === 'venom'
-        ? 3.4
-        : style === 'fire' || style === 'lightning' || style === 'light' || style === 'wood'
-          ? 2.4
-          : 1.5;
+    filter.Q.value = isBladedSwift
+      ? 3.8
+      : isHeavyBlunt
+        ? 1.35
+        : style === 'wind' || style === 'ice' || style === 'metal' || style === 'venom'
+          ? 3.4
+          : style === 'fire' || style === 'lightning' || style === 'light' || style === 'wood'
+            ? 2.4
+            : 1.5;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
@@ -597,6 +640,204 @@ class SoundEngine {
     gain.connect(out);
     noise.start(now);
     noise.stop(now + duration + 0.02);
+
+    // Subtle metallic blade ring or polearm/club air resonance per weapon family
+    if (isBladedSwift || variant === 'nodachi' || style === 'metal' || style === 'fire' || style === 'ice' || style === 'void') {
+      const shing = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      shing.type = 'triangle';
+      const shingFreq = isBladedSwift ? 2350 : 1580;
+      shing.frequency.setValueAtTime(shingFreq * stepShift, now);
+      shing.frequency.exponentialRampToValueAtTime(shingFreq * 0.72, now + 0.075);
+      sGain.gain.setValueAtTime(0.001, now);
+      sGain.gain.linearRampToValueAtTime(isFinisher ? 0.036 : 0.02, now + 0.01);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      this.bindAutoDisconnect(shing, sGain);
+      shing.connect(sGain);
+      sGain.connect(out);
+      shing.start(now);
+      shing.stop(now + 0.09);
+    } else if (isHeavyBlunt) {
+      const thump = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(160, now);
+      thump.frequency.exponentialRampToValueAtTime(54, now + 0.12);
+      tGain.gain.setValueAtTime(0.001, now);
+      tGain.gain.linearRampToValueAtTime(isFinisher ? 0.09 : 0.05, now + 0.018);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      this.bindAutoDisconnect(thump, tGain);
+      thump.connect(tGain);
+      tGain.connect(out);
+      thump.start(now);
+      thump.stop(now + 0.14);
+    }
+  }
+
+  public playKiai(
+    style: ElementStyle,
+    intensity: 'heavy' | 'skill' | 'throw' = 'heavy',
+  ) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const isLowVoice = style === 'earth' || style === 'magma' || style === 'void';
+    const isSharpVoice =
+      style === 'wind' || style === 'ice' || style === 'venom' || style === 'light';
+    const baseHz = isLowVoice ? 132 : isSharpVoice ? 245 : 184;
+    const dur = intensity === 'skill' ? 0.14 : intensity === 'throw' ? 0.16 : 0.11;
+
+    // Breath-formant martial exhale + subtle vocal cord resonance
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.getNoiseBuffer(ctx);
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(isLowVoice ? 620 : isSharpVoice ? 1280 : 940, now);
+    formant.frequency.exponentialRampToValueAtTime(isLowVoice ? 420 : 720, now + dur);
+    formant.Q.value = 3.2;
+
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.001, now);
+    bGain.gain.linearRampToValueAtTime(intensity === 'heavy' ? 0.075 : 0.095, now + 0.015);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    this.bindAutoDisconnect(breath, formant, bGain);
+    breath.connect(formant);
+    formant.connect(bGain);
+    bGain.connect(out);
+    breath.start(now);
+    breath.stop(now + dur + 0.02);
+
+    const cord = ctx.createOscillator();
+    const cFilter = ctx.createBiquadFilter();
+    const cGain = ctx.createGain();
+    cord.type = 'sawtooth';
+    cord.frequency.setValueAtTime(baseHz * (intensity === 'skill' ? 1.12 : 1), now);
+    cord.frequency.exponentialRampToValueAtTime(baseHz * 0.68, now + dur);
+    cFilter.type = 'bandpass';
+    cFilter.frequency.setValueAtTime(isLowVoice ? 520 : 980, now);
+    cFilter.Q.value = 2.6;
+    cGain.gain.setValueAtTime(0.001, now);
+    cGain.gain.linearRampToValueAtTime(0.045, now + 0.012);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    this.bindAutoDisconnect(cord, cFilter, cGain);
+    cord.connect(cFilter);
+    cFilter.connect(cGain);
+    cGain.connect(out);
+    cord.start(now);
+    cord.stop(now + dur + 0.02);
+  }
+
+  public playWallBounce() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const thud = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(148, now);
+    thud.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+    tGain.gain.setValueAtTime(0.32, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    this.bindAutoDisconnect(thud, tGain);
+    thud.connect(tGain);
+    tGain.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.21);
+
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(760, now);
+    bp.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+    bp.Q.value = 1.6;
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.22, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    this.bindAutoDisconnect(crack, bp, cGain);
+    crack.connect(bp);
+    bp.connect(cGain);
+    cGain.connect(out);
+    crack.start(now);
+    crack.stop(now + 0.16);
+  }
+
+  public playElementalReaction(
+    kind: 'electro_surge' | 'firestorm' | 'shatterstrike' | 'wildfire' | 'toxic_gale',
+  ) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const notes =
+      kind === 'electro_surge'
+        ? [523.25, 783.99, 1046.5]
+        : kind === 'firestorm'
+          ? [293.66, 440.0, 659.25]
+          : kind === 'shatterstrike'
+            ? [659.25, 987.77, 1318.5]
+            : kind === 'wildfire'
+              ? [349.23, 523.25, 698.46]
+              : [392.0, 587.33, 880.0];
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === 'shatterstrike' || kind === 'electro_surge' ? 'triangle' : 'sawtooth';
+      const t0 = now + idx * 0.032;
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t0 + 0.18);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.11, t0 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      this.bindAutoDisconnect(osc, gain);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  public playSurgeFinisher(style: ElementStyle) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const boom = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(145, now);
+    boom.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+    bGain.gain.setValueAtTime(0.45, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    this.bindAutoDisconnect(boom, bGain);
+    boom.connect(bGain);
+    bGain.connect(out);
+    boom.start(now);
+    boom.stop(now + 0.64);
+
+    const shimmer = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    shimmer.type = 'triangle';
+    const pitch = style === 'ice' || style === 'lightning' ? 740 : style === 'void' ? 370 : 520;
+    shimmer.frequency.setValueAtTime(pitch, now);
+    shimmer.frequency.exponentialRampToValueAtTime(pitch * 1.5, now + 0.42);
+    sGain.gain.setValueAtTime(0.001, now);
+    sGain.gain.linearRampToValueAtTime(0.18, now + 0.04);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    this.bindAutoDisconnect(shimmer, sGain);
+    shimmer.connect(sGain);
+    sGain.connect(out);
+    shimmer.start(now);
+    shimmer.stop(now + 0.54);
   }
 
   public playHit(style: ElementStyle, heavy: boolean) {
@@ -2003,7 +2244,14 @@ class SoundEngine {
   }
 
   public playAnnouncerCallout(
-    kind: 'first_strike' | 'counter_hit' | 'unstoppable' | 'perfect_round',
+    kind:
+      | 'first_strike'
+      | 'counter_hit'
+      | 'unstoppable'
+      | 'perfect_round'
+      | 'reaction'
+      | 'throw_break'
+      | 'wall_bounce',
   ) {
     const ctx = this.ensureCtx();
     if (!ctx) return;
@@ -2015,11 +2263,20 @@ class SoundEngine {
         ? [587.33, 880]
         : kind === 'counter_hit'
           ? [659.25, 987.77]
-          : kind === 'unstoppable'
-            ? [523.25, 659.25, 783.99, 1046.5]
-            : [523.25, 659.25, 783.99, 1046.5, 1318.5];
+          : kind === 'reaction'
+            ? [587.33, 783.99, 1174.66]
+            : kind === 'throw_break'
+              ? [783.99, 587.33, 987.77]
+              : kind === 'wall_bounce'
+                ? [392.0, 587.33, 783.99]
+                : kind === 'unstoppable'
+                  ? [523.25, 659.25, 783.99, 1046.5]
+                  : [523.25, 659.25, 783.99, 1046.5, 1318.5];
 
-    const step = kind === 'unstoppable' || kind === 'perfect_round' ? 0.055 : 0.045;
+    const step =
+      kind === 'unstoppable' || kind === 'perfect_round' || kind === 'reaction'
+        ? 0.055
+        : 0.045;
     notes.forEach((freq, idx) => {
       const t = now + idx * step;
       const osc = ctx.createOscillator();
@@ -2672,7 +2929,7 @@ class SoundEngine {
     const nextDucked = Boolean(opts.ducked);
     const nextPauseDucked = Boolean(opts.pauseDucked);
     const nextPaused = Boolean(opts.paused);
-    const nextIntensified = Boolean(opts.bossIntensified);
+    const nextIntensified = Boolean(opts.bossIntensified || opts.climaxLayer);
     const nextTempoMult =
       opts.lowHpTension && nextIntensified
         ? 1.22

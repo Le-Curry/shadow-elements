@@ -58,9 +58,24 @@ export type NameplateStyleId =
   | 'master'
   | 'grandmaster';
 
+export type WeaponVariantId =
+  | 'default'
+  | 'nodachi'
+  | 'kanabo'
+  | 'trident'
+  | 'tanto'
+  | 'naginata'
+  | 'kama'
+  | 'tonfa'
+  | 'glaive'
+  | 'dual_sabers'
+  | 'tetsubo'
+  | 'kunai';
+
 export interface FighterCosmetics {
   trailStyle: TrailStyleId;
   nameplateStyle?: NameplateStyleId;
+  weaponStyle?: WeaponVariantId;
 }
 
 export type ElementalResonanceId =
@@ -98,6 +113,7 @@ export interface ActiveAssistActor {
   visualComboStep: 1 | 2 | 3;
   visualDuration: number;
   alpha: number;
+  weaponStyle?: WeaponVariantId;
 }
 
 export interface RaidBattleState {
@@ -143,6 +159,8 @@ export interface KOFinisherCamState {
   winnerId: 'p1' | 'p2';
   accent: string;
   flashTimer: number;
+  isSurgeKO?: boolean;
+  style?: ElementStyle;
 }
 
 export interface BountyMatchTracker {
@@ -509,6 +527,9 @@ export interface Fighter {
   tailwindPotency: number;
   shadowReflexTimer: number;
   shadowReflexTriggeredThisDodge: boolean;
+  dashLockTimer: number;
+  wallBounceArmed?: boolean;
+  reactionCooldown?: number;
 
   // Input buffer
   buffer: BufferedInput | null;
@@ -518,8 +539,9 @@ export interface Fighter {
   offhandTrail: TrailPoint[];
   kickTrail: TrailPoint[];
 
-  // Unlockable motion trail & aura style
+  // Unlockable motion trail, aura & weapon silhouette style
   trailStyle: TrailStyleId;
+  weaponStyle?: WeaponVariantId;
 }
 
 export type ShockwaveKind =
@@ -597,9 +619,26 @@ export interface FloatingText {
   maxLife: number;
 }
 
+export type FloorMarkKind = 'scorch' | 'frost' | 'crater';
+
+export interface FloorMark {
+  id: number;
+  kind: FloorMarkKind;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  accent: string;
+}
+
 export interface DroppedWeapon {
   id: number;
   style: ElementStyle;
+  weaponStyle?: WeaponVariantId;
   x: number;
   y: number;
   prevX?: number;
@@ -733,12 +772,16 @@ export interface ComboTracker {
   moveCategories: ComboMoveCategory[];
   dynamicBonusTriggered: boolean;
   isNewRecord: boolean;
+  wallBounceUsed?: boolean;
 }
 
 export type AnnouncerKind =
   | 'first_strike'
   | 'counter_hit'
-  | 'unstoppable';
+  | 'unstoppable'
+  | 'reaction'
+  | 'throw_break'
+  | 'wall_bounce';
 
 export interface AnnouncerCallout {
   id: number;
@@ -1133,6 +1176,7 @@ export interface GameState {
   shockwaves: Shockwave[];
   droppedWeapons: DroppedWeapon[];
   mistZones: MistZone[];
+  floorMarks: FloorMark[];
   particles: Particle[];
   afterimages: Afterimage[];
   floatingTexts: FloatingText[];

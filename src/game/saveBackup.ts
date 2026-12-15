@@ -2,6 +2,7 @@ import {
   FAVORITE_FIGHTERS_STORAGE_KEY,
   LOADOUT_PRESETS_STORAGE_KEY,
 } from './qolSettings';
+import {TITLES_STORAGE_KEY} from './titles';
 import {TOUCH_LAYOUT_SLOTS_STORAGE_KEY} from './touchLayout';
 
 const BACKUP_PREFIX = 'SEBK1:';
@@ -13,6 +14,7 @@ const ALLOWLISTED_KEYS = {
   cosmetics: 'shadow_elements_cosmetics_v1',
   mastery: 'shadow_elements_mastery_v1',
   raid: 'shadow_elements_raid_clears_v1',
+  titles: TITLES_STORAGE_KEY,
   presets: LOADOUT_PRESETS_STORAGE_KEY,
   favorites: FAVORITE_FIGHTERS_STORAGE_KEY,
   touchLayout: 'shadow_elements_touch_layout_v1',
@@ -71,8 +73,7 @@ function stripUnsafeKeys(obj: unknown, depth = 0): unknown {
         k === '__proto__' ||
         k === 'constructor' ||
         k === 'prototype' ||
-        k === 'headgear' ||
-        k === 'weaponStyle'
+        k === 'headgear'
       ) {
         continue;
       }
@@ -134,6 +135,7 @@ function isSectionShapeValid(
     case 'trials':
     case 'cosmetics':
     case 'raid':
+    case 'titles':
       return true;
     case 'touchLayout':
       return (
@@ -183,9 +185,10 @@ export function importSaveBackupCode(
   const labelMap: Record<BackupSectionKey, string> = {
     stats: 'Battle Records',
     trials: 'Combo Trials',
-    cosmetics: 'Motion Trails & Auras',
+    cosmetics: 'Cosmetics & Weapon Styles',
     mastery: 'Mastery & Bounties',
     raid: 'Raid Clears',
+    titles: 'Titles & Seals',
     presets: 'Loadout Presets',
     favorites: 'Favorite Fighters',
     touchLayout: 'Touch Layout',
