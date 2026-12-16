@@ -178,26 +178,40 @@
   scrollbar-color: rgba(251, 191, 36, 0.36) rgba(12, 8, 12, 0.45);
 }
 
+.tournament-bracket-x {
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.34) rgba(12, 8, 12, 0.4);
+}
+
 .dojo-scroll-y::-webkit-scrollbar,
 .dojo-scroll-xy::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.dojo-scroll-x::-webkit-scrollbar {
+.dojo-scroll-x::-webkit-scrollbar,
+.tournament-bracket-x::-webkit-scrollbar {
   height: 5px;
 }
 
 .dojo-scroll-y::-webkit-scrollbar-track,
 .dojo-scroll-x::-webkit-scrollbar-track,
-.dojo-scroll-xy::-webkit-scrollbar-track {
+.dojo-scroll-xy::-webkit-scrollbar-track,
+.tournament-bracket-x::-webkit-scrollbar-track {
   background: rgba(12, 8, 12, 0.48);
   border-radius: 9999px;
 }
 
 .dojo-scroll-y::-webkit-scrollbar-thumb,
 .dojo-scroll-x::-webkit-scrollbar-thumb,
-.dojo-scroll-xy::-webkit-scrollbar-thumb {
+.dojo-scroll-xy::-webkit-scrollbar-thumb,
+.tournament-bracket-x::-webkit-scrollbar-thumb {
   background: rgba(245, 195, 110, 0.34);
   border-radius: 9999px;
   border: 1px solid rgba(9, 7, 10, 0.45);
@@ -205,7 +219,8 @@
 
 .dojo-scroll-y::-webkit-scrollbar-thumb:hover,
 .dojo-scroll-x::-webkit-scrollbar-thumb:hover,
-.dojo-scroll-xy::-webkit-scrollbar-thumb:hover {
+.dojo-scroll-xy::-webkit-scrollbar-thumb:hover,
+.tournament-bracket-x::-webkit-scrollbar-thumb:hover {
   background: rgba(251, 191, 36, 0.58);
 }
 
@@ -419,8 +434,8 @@
   }
 
   .bracket-columns-grid {
-    grid-template-columns: repeat(3, 195px);
-    min-width: 625px;
+    grid-template-columns: repeat(3, minmax(215px, 1fr));
+    min-width: 680px;
     gap: 1rem;
   }
 }
@@ -577,13 +592,15 @@
 
   .fighter-loadout-left {
     width: 45%;
+    min-width: 0;
     flex-shrink: 0;
     height: 100%;
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
     touch-action: pan-y !important;
     -webkit-overflow-scrolling: touch;
-    padding-right: 0.2rem;
+    padding-right: 0.35rem;
     padding-bottom: 0.75rem;
   }
 
@@ -764,10 +781,11 @@
   .dojo-scroll-y,
   .settings-tab-body,
   .movelist-list-pane,
-  .fighter-loadout-main {
+  .fighter-loadout-main,
+  .tournament-scroll-main {
     touch-action: pan-y !important;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
+    overscroll-behavior-y: contain;
     min-height: 0;
     min-width: 0;
   }
@@ -777,6 +795,12 @@
   .mode-select-grid button,
   .fighter-loadout-main button {
     touch-action: pan-y !important;
+  }
+
+  .tournament-scroll-main button,
+  .tournament-bracket-x,
+  .tournament-bracket-x button {
+    touch-action: pan-x pan-y !important;
   }
 
   /* Horizontal swipe strips with hidden scrollbar tracks */

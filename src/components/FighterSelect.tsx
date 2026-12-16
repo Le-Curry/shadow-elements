@@ -963,61 +963,63 @@ export function FighterSelect({
       onSelectDifficulty: (level: AIDifficultyLevel) => void;
     },
   ) => (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="w-full min-w-0 flex flex-col gap-2.5">
+      <div className="w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
-            className={`text-xs font-bold tracking-[0.14em] uppercase ${
+            className={`text-xs font-bold tracking-[0.12em] uppercase whitespace-nowrap shrink-0 ${
               tone === 'cyan' ? 'text-cyan-300' : 'text-amber-200/85'
             }`}
           >
             {title}
           </span>
-          <button
-            type="button"
-            onClick={() => handleRandomizeFighter(onPick, tone === 'amber' && !aiOptions)}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-              aiOptions
-                ? 'border-violet-300/35 text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65'
-                : 'border-amber-300/40 text-amber-200 hover:bg-amber-950/50 hover:border-amber-300/75'
-            }`}
-            title={`Pick random fighter & loadout for ${title}`}
-          >
-            <Shuffle className="w-3 h-3" />
-            <span>Random Fighter</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              handleRandomizeFavoriteFighter(onPick, tone === 'amber' && !aiOptions)
-            }
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-              favoriteFighters.length > 0
-                ? 'border-amber-300/60 text-amber-200 hover:bg-amber-950/55 hover:border-amber-200/85'
-                : 'border-amber-100/20 text-amber-100/65 hover:bg-black/80 hover:border-amber-200/45'
-            }`}
-            title={
-              favoriteFighters.length > 0
-                ? `Pick randomly from your ${favoriteFighters.length} ★ favorites`
-                : 'No favorites starred yet — rolls from full roster'
-            }
-          >
-            <Star
-              className={`w-3 h-3 ${
-                favoriteFighters.length > 0
-                  ? 'text-amber-300 fill-amber-300'
-                  : 'text-amber-200/65'
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleRandomizeFighter(onPick, tone === 'amber' && !aiOptions)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/60 border text-[10.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                aiOptions
+                  ? 'border-violet-300/35 text-violet-200 hover:bg-violet-950/60 hover:border-violet-300/65'
+                  : 'border-amber-300/40 text-amber-200 hover:bg-amber-950/50 hover:border-amber-300/75'
               }`}
-            />
-            <span>Random ★</span>
-          </button>
-          {randomFlashMsg && tone === 'amber' && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 animate-pulse">
-              {randomFlashMsg}
-            </span>
-          )}
+              title={`Pick random fighter & loadout for ${title}`}
+            >
+              <Shuffle className="w-3 h-3 shrink-0" />
+              <span>Random Fighter</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleRandomizeFavoriteFighter(onPick, tone === 'amber' && !aiOptions)
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/60 border text-[10.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                favoriteFighters.length > 0
+                  ? 'border-amber-300/60 text-amber-200 hover:bg-amber-950/55 hover:border-amber-200/85'
+                  : 'border-amber-100/20 text-amber-100/65 hover:bg-black/80 hover:border-amber-200/45'
+              }`}
+              title={
+                favoriteFighters.length > 0
+                  ? `Pick randomly from your ${favoriteFighters.length} ★ favorites`
+                  : 'No favorites starred yet — rolls from full roster'
+              }
+            >
+              <Star
+                className={`w-3 h-3 shrink-0 ${
+                  favoriteFighters.length > 0
+                    ? 'text-amber-300 fill-amber-300'
+                    : 'text-amber-200/65'
+                }`}
+              />
+              <span>Random ★</span>
+            </button>
+            {randomFlashMsg && (isDualRoster || tone === 'amber') && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 animate-pulse">
+                {randomFlashMsg}
+              </span>
+            )}
+          </div>
         </div>
-        <span className="text-xs text-amber-100/70 truncate">
+        <span className="whitespace-normal text-[11px] xl:text-xs leading-snug text-amber-100/70">
           {FIGHTER_SPECS[activeStyle].name} ·{' '}
           {FIGHTER_SPECS[activeStyle].characterTitle} ·{' '}
           {FIGHTER_SPECS[activeStyle].weaponName}
@@ -1025,14 +1027,15 @@ export function FighterSelect({
       </div>
 
       {aiOptions && (
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-black/55 border border-amber-100/12">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-black/55 border border-amber-100/12">
           {AI_DIFFICULTY_OPTIONS.map((opt) => {
             const active = aiOptions.difficulty === opt.id;
             return (
               <button
                 key={opt.id}
-                type="button" onClick={() => aiOptions.onSelectDifficulty(opt.id)}
-                className={`min-h-[30px] px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                type="button"
+                onClick={() => aiOptions.onSelectDifficulty(opt.id)}
+                className={`min-h-[32px] px-2 py-1 text-xs font-semibold text-center rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? opt.id === 'grandmaster'
                       ? 'bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50'
@@ -1049,13 +1052,7 @@ export function FighterSelect({
         </div>
       )}
 
-      <div
-        className={`fighter-roster-grid grid ${
-          isDualRoster
-            ? 'grid-cols-2 sm:grid-cols-4 gap-1.5'
-            : 'grid-cols-2 sm:grid-cols-4 gap-2'
-        }`}
-      >
+      <div className="fighter-roster-grid grid grid-cols-2 sm:grid-cols-4 gap-2">
         {PLAYABLE_STYLES.map((style) => {
           const spec = FIGHTER_SPECS[style];
           const selected = activeStyle === style;
@@ -1077,9 +1074,7 @@ export function FighterSelect({
                   onPick(style);
                 }
               }}
-              className={`phone-fighter-tile group relative rounded-xl ${
-                isDualRoster ? 'p-2' : 'p-2 sm:p-2.5'
-              } border text-left transition-all overflow-hidden flex flex-col justify-between cursor-pointer ${
+              className={`phone-fighter-tile group relative rounded-xl p-2 sm:p-2.5 border text-left transition-all overflow-hidden flex flex-col justify-between cursor-pointer ${
                 selected
                   ? accent.selectedCard
                   : 'bg-[#120b0f]/78 border-amber-100/14 hover:border-amber-100/32 hover:bg-[#170f13]/88'
@@ -1092,55 +1087,51 @@ export function FighterSelect({
                     : 'opacity-40 group-hover:opacity-75'
                 }`}
               />
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-fighter-name font-extrabold uppercase tracking-wider text-amber-50 whitespace-nowrap truncate">
-                  {spec.name}
-                </span>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  {(hasGmCrown || hasCrown) && (
-                    <Crown
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        hasGmCrown
-                          ? 'text-fuchsia-300 fill-fuchsia-400/40'
-                          : 'text-amber-300 fill-amber-300/35'
-                      }`}
-                      aria-label={
-                        hasGmCrown
-                          ? 'Grandmaster Arcade Crown'
-                          : 'Arcade Gauntlet Crown'
-                      }
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleFavorite(style);
-                    }}
-                    className={`p-1 -m-0.5 rounded transition-colors cursor-pointer ${
-                      isFav
-                        ? 'text-amber-300 hover:text-amber-200'
-                        : 'text-amber-100/30 hover:text-amber-200/80'
-                    }`}
-                    aria-label={
-                      isFav
-                        ? `Unstar ${spec.name} favorite`
-                        : `Star ${spec.name} as favorite (max ${MAX_FAVORITE_FIGHTERS})`
-                    }
-                    title={
-                      isFav
-                        ? `Starred Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
-                        : `Star Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
-                    }
-                  >
-                    <Star
-                      className={`w-3.5 h-3.5 ${
-                        isFav ? 'fill-amber-300' : ''
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
+              <span className="block w-full pr-4 font-display text-[11px] sm:text-xs xl:text-sm font-extrabold uppercase tracking-wide text-amber-50 whitespace-nowrap">
+                {spec.name}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleFavorite(style);
+                }}
+                className={`absolute top-1.5 right-1.5 z-10 p-0.5 rounded transition-colors cursor-pointer ${
+                  isFav
+                    ? 'text-amber-300 hover:text-amber-200'
+                    : 'text-amber-100/30 hover:text-amber-200/80'
+                }`}
+                aria-label={
+                  isFav
+                    ? `Unstar ${spec.name} favorite`
+                    : `Star ${spec.name} as favorite (max ${MAX_FAVORITE_FIGHTERS})`
+                }
+                title={
+                  isFav
+                    ? `Starred Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
+                    : `Star Favorite (${favoriteFighters.length}/${MAX_FAVORITE_FIGHTERS})`
+                }
+              >
+                <Star
+                  className={`w-3.5 h-3.5 ${
+                    isFav ? 'fill-amber-300' : ''
+                  }`}
+                />
+              </button>
+              {(hasGmCrown || hasCrown) && (
+                <Crown
+                  className={`absolute top-6 right-1.5 z-10 w-3.5 h-3.5 pointer-events-none ${
+                    hasGmCrown
+                      ? 'text-fuchsia-300 fill-fuchsia-400/40'
+                      : 'text-amber-300 fill-amber-300/35'
+                  }`}
+                  aria-label={
+                    hasGmCrown
+                      ? 'Grandmaster Arcade Crown'
+                      : 'Arcade Gauntlet Crown'
+                  }
+                />
+              )}
 
               <div className={`phone-fighter-sub text-fighter-title font-semibold truncate ${accent.titleGlow}`}>
                 {spec.characterTitle}
@@ -1149,7 +1140,7 @@ export function FighterSelect({
               <div className="relative my-0.5">
                 <SilhouettePortrait
                   style={style}
-                  compact={isDualRoster}
+                  compact={false}
                   cosmetics={getFighterCosmetics(equippedCosmetics, style)}
                 />
               </div>
@@ -1214,22 +1205,134 @@ export function FighterSelect({
       <main className="fighter-loadout-main relative z-10 flex-1 min-h-0 dojo-scroll-y">
         <div className="fighter-loadout-shell w-full max-w-5xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-3.5">
         {/* Top Fighter Strip (Left 45% in mobile landscape) */}
-        <div className="fighter-loadout-left flex flex-col gap-2.5">
-        {isLocalPvP ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {renderFighterStrip('PLAYER 1 (LEFT)', selectedStyle, onSelectStyle, 'amber')}
-            {renderFighterStrip('PLAYER 2 (RIGHT)', p2Style, onSelectP2Style, 'cyan')}
-          </div>
-        ) : isAiVsAi ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {renderFighterStrip('CPU 1 (LEFT)', selectedStyle, onSelectStyle, 'amber', {
-              difficulty: ai1DifficultyLevel,
-              onSelectDifficulty: onSelectAi1DifficultyLevel,
-            })}
-            {renderFighterStrip('CPU 2 (RIGHT)', p2Style, onSelectP2Style, 'cyan', {
-              difficulty: ai2DifficultyLevel,
-              onSelectDifficulty: onSelectAi2DifficultyLevel,
-            })}
+        <div className="fighter-loadout-left min-w-0 flex flex-col gap-2.5">
+        {isDualRoster ? (
+          <div className="w-full min-w-0 flex flex-col gap-2.5">
+            {/* Synced P1 / P2 Tab Switcher */}
+            <div
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/65 border border-amber-100/16"
+              role="tablist"
+              aria-label="Active player or CPU slot"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loadoutOwner === 'p1'}
+                onClick={() => setLoadoutOwner('p1')}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  loadoutOwner === 'p1'
+                    ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                    : 'text-amber-100/65 hover:text-amber-50 hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${STYLE_ACCENTS[selectedStyle].glowBar}`}
+                />
+                <span>{isAiVsAi ? 'CPU 1 (LEFT)' : 'PLAYER 1 (LEFT)'}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loadoutOwner === 'p2'}
+                onClick={() => setLoadoutOwner('p2')}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  loadoutOwner === 'p2'
+                    ? 'bg-cyan-500/22 text-cyan-100 border border-cyan-400/65 shadow-[0_0_16px_rgba(34,211,238,0.2)]'
+                    : 'text-amber-100/65 hover:text-amber-50 hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${STYLE_ACCENTS[p2Style].glowBar}`}
+                />
+                <span>{isAiVsAi ? 'CPU 2 (RIGHT)' : 'PLAYER 2 (RIGHT)'}</span>
+              </button>
+            </div>
+
+            {/* Compact Matchup Summary Bar */}
+            <div className="w-full rounded-xl bg-[#120b0f]/90 border border-amber-100/16 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setLoadoutOwner('p1')}
+                className={`inline-flex items-center gap-1.5 min-w-0 cursor-pointer transition-opacity ${
+                  loadoutOwner === 'p1' ? 'opacity-100' : 'opacity-75 hover:opacity-100'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${STYLE_ACCENTS[selectedStyle].glowBar}`}
+                />
+                <span className="font-bold uppercase tracking-wider text-amber-200/85">
+                  {isAiVsAi ? 'CPU 1:' : 'P1:'}
+                </span>
+                <span className="font-display font-extrabold uppercase tracking-wide text-amber-50">
+                  {FIGHTER_SPECS[selectedStyle].name}
+                </span>
+                {isAiVsAi && (
+                  <span className="text-[10px] font-semibold uppercase text-amber-200/70">
+                    (
+                    {AI_DIFFICULTY_OPTIONS.find((o) => o.id === ai1DifficultyLevel)?.label ??
+                      'Master'}
+                    )
+                  </span>
+                )}
+              </button>
+
+              <span className="font-display text-[11px] font-black tracking-[0.18em] text-amber-300/80 shrink-0">
+                VS
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setLoadoutOwner('p2')}
+                className={`inline-flex items-center gap-1.5 min-w-0 cursor-pointer transition-opacity ${
+                  loadoutOwner === 'p2' ? 'opacity-100' : 'opacity-75 hover:opacity-100'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${STYLE_ACCENTS[p2Style].glowBar}`}
+                />
+                <span className="font-bold uppercase tracking-wider text-cyan-300">
+                  {isAiVsAi ? 'CPU 2:' : 'P2:'}
+                </span>
+                <span className="font-display font-extrabold uppercase tracking-wide text-amber-50">
+                  {FIGHTER_SPECS[p2Style].name}
+                </span>
+                {isAiVsAi && (
+                  <span className="text-[10px] font-semibold uppercase text-cyan-200/70">
+                    (
+                    {AI_DIFFICULTY_OPTIONS.find((o) => o.id === ai2DifficultyLevel)?.label ??
+                      'Master'}
+                    )
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Active Player Full-Width Selection Panel */}
+            {loadoutOwner === 'p1'
+              ? renderFighterStrip(
+                  isAiVsAi ? 'CPU 1 (LEFT)' : 'PLAYER 1 (LEFT)',
+                  selectedStyle,
+                  onSelectStyle,
+                  'amber',
+                  isAiVsAi
+                    ? {
+                        difficulty: ai1DifficultyLevel,
+                        onSelectDifficulty: onSelectAi1DifficultyLevel,
+                      }
+                    : undefined,
+                )
+              : renderFighterStrip(
+                  isAiVsAi ? 'CPU 2 (RIGHT)' : 'PLAYER 2 (RIGHT)',
+                  p2Style,
+                  onSelectP2Style,
+                  'cyan',
+                  isAiVsAi
+                    ? {
+                        difficulty: ai2DifficultyLevel,
+                        onSelectDifficulty: onSelectAi2DifficultyLevel,
+                      }
+                    : undefined,
+                )}
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
@@ -1683,17 +1786,40 @@ export function FighterSelect({
           </div>
 
           {/* Drawer Content */}
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-4">
             {activeTab === 'loadout' && (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3">
                 {/* 3 Saved Loadout Preset Slots per Fighter (auto-saved in localStorage) */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-amber-100/10">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-200/80">
-                    {FIGHTER_SPECS[activeOwnerStyle].name} Presets
-                    <span className="ml-1.5 font-normal normal-case text-amber-100/50">
-                      (auto-saved)
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100/10">
+                  {isDualRoster ? (
+                    <span className="text-xs font-semibold text-amber-100/80">
+                      Customizing Loadout for{' '}
+                      <strong
+                        className={
+                          loadoutOwner === 'p2' ? 'text-cyan-200' : 'text-amber-200'
+                        }
+                      >
+                        {isAiVsAi
+                          ? loadoutOwner === 'p1'
+                            ? 'CPU 1'
+                            : 'CPU 2'
+                          : loadoutOwner === 'p1'
+                            ? 'P1'
+                            : 'P2'}{' '}
+                        · {FIGHTER_SPECS[activeOwnerStyle].name}
+                      </strong>
+                      <span className="ml-1.5 text-[11px] font-normal text-amber-100/50">
+                        Presets (auto-saved)
+                      </span>
                     </span>
-                  </span>
+                  ) : (
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-200/80">
+                      {FIGHTER_SPECS[activeOwnerStyle].name} Presets
+                      <span className="ml-1.5 font-normal normal-case text-amber-100/50">
+                        (auto-saved)
+                      </span>
+                    </span>
+                  )}
                   <div
                     className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-black/55 border border-amber-100/14"
                     role="tablist"
@@ -1709,7 +1835,7 @@ export function FighterSelect({
                           role="tab"
                           aria-selected={active}
                           onClick={() => handleSelectPresetSlot(slotIdx)}
-                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          className={`min-h-[28px] px-2.5 py-0.5 rounded-md text-[11px] font-bold tracking-wider uppercase transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
                             active
                               ? 'bg-amber-400/25 border border-amber-300/65 text-amber-100'
                               : 'border border-transparent text-amber-100/65 hover:text-amber-50 hover:bg-white/5'
@@ -1731,8 +1857,8 @@ export function FighterSelect({
                   </div>
                 </div>
 
-                {(isDualRoster || isTraining) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-100/10">
+                {isTraining && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100/10">
                     <span className="text-xs font-semibold text-amber-100/75">
                       Customizing Loadout for{' '}
                       <strong className="text-amber-200">
@@ -1742,23 +1868,23 @@ export function FighterSelect({
                     <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/55 border border-amber-100/15">
                       <button
                         type="button" onClick={() => setLoadoutOwner('p1')}
-                        className={`min-h-[36px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           loadoutOwner === 'p1'
                             ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50'
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isAiVsAi ? 'CPU 1 (LEFT)' : isLocalPvP ? 'PLAYER 1' : 'PLAYER 1 (YOU)'}
+                        PLAYER 1 (YOU)
                       </button>
                       <button
                         type="button" onClick={() => setLoadoutOwner('p2')}
-                        className={`min-h-[36px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           loadoutOwner === 'p2'
                             ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/50'
                             : 'text-amber-100/65 hover:text-amber-50 border border-transparent'
                         }`}
                       >
-                        {isAiVsAi ? 'CPU 2 (RIGHT)' : isLocalPvP ? 'PLAYER 2' : 'TRAINING DUMMY'}
+                        TRAINING DUMMY
                       </button>
                     </div>
                   </div>
@@ -1796,12 +1922,12 @@ export function FighterSelect({
                               active ? 'opacity-100' : 'opacity-35'
                             }`}
                           />
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`w-2 h-2 rotate-45 shrink-0 ${accent.dot}`}
                             />
                             <span
-                              className={`text-sm font-bold ${
+                              className={`text-sm font-bold break-normal whitespace-normal ${
                                 active ? accent.title : 'text-amber-50/90'
                               }`}
                             >
@@ -1830,7 +1956,7 @@ export function FighterSelect({
                       2 / 2 Equipped
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
                     {MARTIAL_PERK_LIST.map((perkId) => {
                       const perk = MARTIAL_PERK_SPECS[perkId];
                       const slotIdx = activePerks.indexOf(perkId);
@@ -1855,13 +1981,13 @@ export function FighterSelect({
                             }`}
                             style={{backgroundColor: perk.accent}}
                           />
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <div className="flex items-center gap-1.5">
                               <span
                                 className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor: perk.accent}}
                               />
                               <span
-                                className={`phone-card-title phone-wrap-text text-xs font-bold truncate ${
+                                className={`phone-card-title text-xs font-bold break-normal whitespace-normal ${
                                   active ? 'text-amber-100' : 'text-amber-50/85'
                                 }`}
                               >
@@ -1876,7 +2002,7 @@ export function FighterSelect({
                               {active ? `SLOT ${slotIdx + 1}` : perk.tag}
                             </span>
                           </div>
-                          <p className="text-[11px] leading-snug text-amber-100/68">
+                          <p className="text-[11px] leading-snug text-amber-100/68 break-normal">
                             {perk.summary}
                           </p>
                         </button>

@@ -430,7 +430,7 @@ function BracketMatchCard({
     >
       {/* Match Header */}
       <div
-        className={`px-3 py-1.5 border-b flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider ${
+        className={`px-2.5 py-1.5 border-b flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wide ${
           isPlayableHumanMatch
             ? 'bg-amber-500/22 border-amber-300/40 text-amber-100'
             : isNext
@@ -440,7 +440,7 @@ function BracketMatchCard({
                 : 'bg-black/45 border-amber-100/10 text-amber-100/55'
         }`}
       >
-        <span className="whitespace-nowrap truncate">
+        <span className="whitespace-normal break-normal leading-tight">
           {match.label} · {arenaName}
         </span>
         {isPlayableHumanMatch ? (
@@ -602,7 +602,7 @@ export function TournamentBracketScreen({
   const setupLocked = tournament.started;
 
   return (
-    <div className="relative w-full screen-dvh flex flex-col overflow-hidden bg-[#09070a]">
+    <div className="relative flex flex-col h-full w-full overflow-hidden bg-[#09070a]">
       {/* Animated Silhouette Dojo Backdrop */}
       <canvas
         ref={bgCanvasRef}
@@ -638,8 +638,8 @@ export function TournamentBracketScreen({
       </header>
 
       {/* Scrollable Middle Region */}
-      <main className="relative z-10 flex-1 min-h-0 dojo-scroll-y">
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-6 flex flex-col gap-4">
+      <main className="tournament-scroll-main relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y overscroll-y-contain dojo-scroll-y">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 pb-28 flex flex-col gap-4">
         {/* Compact Setup / Contestant Info Bar */}
         {isPlayerMode ? (
           <section className="rounded-xl border border-amber-300/24 bg-[#120d13]/93 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
@@ -998,11 +998,11 @@ export function TournamentBracketScreen({
         )}
 
         {/* 3-Column Single-Elimination Tournament Tree (Horizontally scrollable on narrow phones) */}
-        <section className="w-full dojo-scroll-xy pb-3">
+        <section className="w-full overflow-x-auto tournament-bracket-x pb-3">
           <div className="lg:hidden mb-2 text-[11px] font-medium text-amber-200/60 flex items-center justify-between gap-2">
             <span>Swipe horizontally to pan Quarterfinals → Semifinals → Grand Final</span>
           </div>
-          <div className="bracket-columns-grid min-w-[840px] lg:min-w-0 grid grid-cols-3 gap-5 lg:gap-7 items-stretch">
+          <div className="bracket-columns-grid min-w-[680px] lg:min-w-0 grid grid-cols-3 gap-4 lg:gap-7 items-stretch">
             {/* Column 1: Quarterfinals (4) */}
             <div className="flex flex-col gap-3">
               <div className="text-center font-display text-xs font-extrabold uppercase tracking-[0.2em] text-amber-200/80 pb-1 border-b border-amber-100/12">
