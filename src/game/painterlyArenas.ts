@@ -482,14 +482,14 @@ function drawJungleCanopyArena(
   ctx.fillStyle = mist;
   ctx.fillRect(0, floorY * 0.25, w, floorY * 0.75);
 
-  // Diagonal sunlit god-rays
+  // Diagonal sunlit god-rays (clamped so overlapping shafts stay translucent)
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const rays = [
-    { x: 0.18, width: 0.09, alpha: 0.14 },
-    { x: 0.34, width: 0.13, alpha: 0.18 },
-    { x: 0.52, width: 0.08, alpha: 0.12 },
-    { x: 0.68, width: 0.06, alpha: 0.08 },
+    { x: 0.18, width: 0.09, alpha: 0.07 },
+    { x: 0.34, width: 0.13, alpha: 0.09 },
+    { x: 0.52, width: 0.08, alpha: 0.06 },
+    { x: 0.68, width: 0.06, alpha: 0.04 },
   ];
   for (const ray of rays) {
     const g = ctx.createLinearGradient(w * ray.x, 0, w * (ray.x + 0.14), floorY);
@@ -505,6 +505,8 @@ function drawJungleCanopyArena(
     ctx.closePath();
     ctx.fill();
   }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 
   // Closer right & left trunks

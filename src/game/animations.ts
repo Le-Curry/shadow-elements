@@ -4969,19 +4969,19 @@ export function getJointAngles(
       const t = easeOutCubic(actionTime / 0.55);
       const fallen: JointAngles = {
         ...idle,
-        pelvisY: -15,
-        pelvisX: -28,
-        torsoAngle: -1.42,
-        headTilt: -0.18,
-        frontThigh: -1.15,
-        frontShin: 0.25,
-        backThigh: -1.38,
-        backShin: 0.35,
-        frontShoulder: -1.1,
-        frontElbow: 0.35,
-        backShoulder: -1.6,
-        backElbow: 0.25,
-        weaponAngleOffset: 0.2,
+        pelvisY: -16,
+        pelvisX: -24,
+        torsoAngle: -1.46,
+        headTilt: -0.08,
+        frontThigh: 1.48,
+        frontShin: 0.22,
+        backThigh: 1.38,
+        backShin: 0.3,
+        frontShoulder: -2.02,
+        frontElbow: 0.28,
+        backShoulder: -2.18,
+        backElbow: 0.22,
+        weaponAngleOffset: -0.18,
       };
       return lerpAngles(idle, fallen, t);
     }
@@ -5947,22 +5947,25 @@ function solveTwoBoneLegIK(
   facing: 1 | -1,
   minKneeDeg?: number,
 ): {knee: Vec2; foot: Vec2} {
-  const dx = targetFoot.x - hip.x;
-  const dy = targetFoot.y - hip.y;
-  const maxReach = (l1 + l2) * 0.9992;
+  const dx = Number.isFinite(targetFoot.x - hip.x) ? targetFoot.x - hip.x : 0;
+  const dy = Number.isFinite(targetFoot.y - hip.y) ? targetFoot.y - hip.y : Math.max(4, l1 + l2);
+  const maxReach = Math.max(8, (l1 + l2) * 0.9992);
   const minReach = Math.abs(l1 - l2) + 4;
-  const rawDist = Math.hypot(dx, dy) || 0.001;
-  const d = Math.max(minReach, Math.min(maxReach, rawDist));
+  const rawDist = Math.hypot(dx, dy);
+  const safeRawDist = Number.isFinite(rawDist) && rawDist > 0.001 ? rawDist : 0.001;
+  const d = Math.max(minReach, Math.min(maxReach, safeRawDist));
 
   const foot: Vec2 =
-    rawDist > maxReach
-      ? {x: hip.x + (dx / rawDist) * maxReach, y: hip.y + (dy / rawDist) * maxReach}
-      : {x: targetFoot.x, y: targetFoot.y};
+    safeRawDist > maxReach
+      ? {
+          x: hip.x + (dx / safeRawDist) * maxReach,
+          y: hip.y + (dy / safeRawDist) * maxReach,
+        }
+      : {x: Number.isFinite(targetFoot.x) ? targetFoot.x : hip.x, y: Number.isFinite(targetFoot.y) ? targetFoot.y : hip.y + maxReach};
 
-  const cosA = Math.max(
-    -1,
-    Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)),
-  );
+  const denom = Math.max(0.001, 2 * l1 * d);
+  const rawCos = (l1 * l1 + d * d - l2 * l2) / denom;
+  const cosA = Number.isFinite(rawCos) ? Math.max(-1, Math.min(1, rawCos)) : 1;
   let sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
   let clampedCosA = cosA;
 
@@ -5980,17 +5983,20 @@ function solveTwoBoneLegIK(
     }
   }
 
-  const ux = dx / rawDist;
-  const uy = dy / rawDist;
+  const ux = dx / safeRawDist;
+  const uy = dy / safeRawDist;
 
   // Knee bends forward in the fighter's facing direction (perpendicular to hip->foot)
   const px = uy * facing;
   const py = -ux * facing;
 
-  const kneeLen = minKneeDeg !== undefined ? d * (l1 / (l1 + l2)) : l1;
+  const kneeLen = minKneeDeg !== undefined ? d * (l1 / Math.max(0.001, l1 + l2)) : l1;
+  const rawKneeX = hip.x + (ux * clampedCosA + px * sinA) * kneeLen;
+  const rawKneeY = hip.y + (uy * clampedCosA + py * sinA) * kneeLen;
+  const floorCapY = Math.max(targetFoot.y, foot.y);
   const knee: Vec2 = {
-    x: hip.x + (ux * clampedCosA + px * sinA) * kneeLen,
-    y: hip.y + (uy * clampedCosA + py * sinA) * kneeLen,
+    x: Number.isFinite(rawKneeX) ? rawKneeX : hip.x,
+    y: Number.isFinite(rawKneeY) ? Math.min(floorCapY, rawKneeY) : hip.y + l1 * 0.5,
   };
 
   return {knee, foot};
@@ -6370,27 +6376,40 @@ export function solveWorldPose(
     facing,
   );
 
+  const clampFloorPoint = (pt: Vec2, capY: number): Vec2 => ({
+    x: Number.isFinite(pt.x) ? pt.x : x,
+    y: Number.isFinite(pt.y) ? Math.min(capY, pt.y) : capY,
+  });
+  const sanitizePoint = (pt: Vec2): Vec2 => ({
+    x: Number.isFinite(pt.x) ? pt.x : x,
+    y: Number.isFinite(pt.y) ? pt.y : y,
+  });
+  const shouldClampToFloor = action === 'ko' || action === 'knockdown';
+  const poseFloorCap = y - 2;
+  const finalizePt = (pt: Vec2): Vec2 =>
+    shouldClampToFloor ? clampFloorPoint(pt, poseFloorCap) : sanitizePoint(pt);
+
   return {
-    pelvis,
-    chest,
-    head,
-    frontShoulder,
-    frontElbow,
-    frontHand,
-    backShoulder,
-    backElbow,
-    backHand,
-    frontHip,
-    frontKnee,
-    frontFoot,
-    backHip,
-    backKnee,
-    backFoot,
-    weaponBase,
-    weaponTip,
-    backWeaponBase,
-    backWeaponTip,
-    torsoAngle: a.torsoAngle,
-    headTilt: a.headTilt,
+    pelvis: finalizePt(pelvis),
+    chest: finalizePt(chest),
+    head: finalizePt(head),
+    frontShoulder: finalizePt(frontShoulder),
+    frontElbow: finalizePt(frontElbow),
+    frontHand: finalizePt(frontHand),
+    backShoulder: finalizePt(backShoulder),
+    backElbow: finalizePt(backElbow),
+    backHand: finalizePt(backHand),
+    frontHip: finalizePt(frontHip),
+    frontKnee: finalizePt(frontKnee),
+    frontFoot: finalizePt(frontFoot),
+    backHip: finalizePt(backHip),
+    backKnee: finalizePt(backKnee),
+    backFoot: finalizePt(backFoot),
+    weaponBase: finalizePt(weaponBase),
+    weaponTip: finalizePt(weaponTip),
+    backWeaponBase: finalizePt(backWeaponBase),
+    backWeaponTip: finalizePt(backWeaponTip),
+    torsoAngle: Number.isFinite(a.torsoAngle) ? a.torsoAngle : 0,
+    headTilt: Number.isFinite(a.headTilt) ? a.headTilt : 0,
   };
 }

@@ -52,6 +52,7 @@ export function stepClothChain(
     phaseOffset?: number;
     damping?: number;
     restDirY?: number;
+    floorY?: number;
   },
 ): ClothNode[] {
   const count = opts.nodes ?? 4;
@@ -187,6 +188,18 @@ export function stepClothChain(
         b.x -= dx * diff * 0.82;
         b.y -= dy * diff * 0.82;
       }
+    }
+  }
+
+  // Clamp nodes at or above the floor plane when requested (e.g. Sora's nunchaku cord on KO)
+  const floorCap = opts.floorY;
+  for (let i = 0; i < count; i++) {
+    const n = nodes[i];
+    if (!Number.isFinite(n.x)) n.x = anchorX;
+    if (!Number.isFinite(n.y)) n.y = anchorY;
+    if (floorCap !== undefined && n.y > floorCap) {
+      n.y = floorCap;
+      if (n.py > floorCap) n.py = floorCap;
     }
   }
 

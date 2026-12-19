@@ -225,12 +225,27 @@ function pushAfterimage(
   attackVariant?: AttackVariant,
   grappleDir?: GrappleDir,
 ) {
+  if (state.hitStopTimer > 0 && state.slowMoTimer <= 0) return;
+  if (action === 'ko' || state.phase === 'ROUND_END' || state.phase === 'MATCH_END') return;
+  const arr = state.afterimages;
+  if (arr.length > 0) {
+    const prev = arr[arr.length - 1];
+    if (
+      prev.style === style &&
+      prev.action === action &&
+      Math.abs(prev.x - x) < 2 &&
+      Math.abs(prev.y - y) < 2 &&
+      Math.abs(prev.actionTime - actionTime) < 0.012
+    ) {
+      return;
+    }
+  }
   const pools = getStatePools(state);
-  if (state.afterimages.length >= 16) {
-    const recycled = state.afterimages.shift();
+  if (arr.length >= 12) {
+    const recycled = arr.shift();
     if (recycled) releaseAfterimage(pools, recycled);
   }
-  state.afterimages.push(
+  arr.push(
     acquireAfterimage(
       pools,
       x,
@@ -240,7 +255,7 @@ function pushAfterimage(
       action,
       actionTime,
       comboStep,
-      alpha,
+      Math.min(0.85, Math.max(0, alpha)),
       attackVariant,
       grappleDir,
     ),
@@ -370,12 +385,28 @@ function pushTrailPoint(
   y2: number,
   alpha: number,
 ) {
+  if (state.hitStopTimer > 0 && state.slowMoTimer <= 0) return;
+  if (state.phase === 'ROUND_END' || state.phase === 'MATCH_END') return;
+  if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+    return;
+  }
+  if (trail.length > 0) {
+    const prev = trail[trail.length - 1];
+    if (
+      Math.abs(prev.x1 - x1) < 1.5 &&
+      Math.abs(prev.y1 - y1) < 1.5 &&
+      Math.abs(prev.x2 - x2) < 1.5 &&
+      Math.abs(prev.y2 - y2) < 1.5
+    ) {
+      return;
+    }
+  }
   const pools = getStatePools(state);
-  if (trail.length >= 16) {
+  if (trail.length >= 14) {
     const recycled = trail.shift();
     if (recycled) releaseTrailPoint(pools, recycled);
   }
-  trail.push(acquireTrailPoint(pools, x1, y1, x2, y2, alpha));
+  trail.push(acquireTrailPoint(pools, x1, y1, x2, y2, Math.min(1, Math.max(0, alpha))));
 }
 
 function compactFighterTrail(
@@ -3827,16 +3858,18 @@ function enterSignatureSkillStep(
 
   // Built-in smooth auto-facing & teleport tracking
   if (step.teleportBehind) {
-    state.afterimages.push({
-      x: f.x,
-      y: f.y,
-      facing: f.facing,
-      style: f.style,
-      action: f.activeSkillVisualAction,
-      actionTime: 0.08,
-      comboStep: step.comboStep,
-      alpha: 0.85,
-    });
+    pushAfterimage(
+      state,
+      f.x,
+      f.y,
+      f.facing,
+      f.style,
+      f.activeSkillVisualAction,
+      0.08,
+      step.comboStep,
+      0.78,
+      step.attackVariant,
+    );
     spawnSparks(
       state,
       f.x,
@@ -3887,17 +3920,18 @@ function enterSignatureSkillStep(
   }
 
   if (step.spawnAfterimage) {
-    state.afterimages.push({
-      x: f.x,
-      y: f.y,
-      facing: f.facing,
-      style: f.style,
-      action: step.visualAction,
-      actionTime: 0.06,
-      comboStep: step.comboStep,
-      attackVariant: step.attackVariant,
-      alpha: 0.72,
-    });
+    pushAfterimage(
+      state,
+      f.x,
+      f.y,
+      f.facing,
+      f.style,
+      step.visualAction,
+      0.06,
+      step.comboStep,
+      0.68,
+      step.attackVariant,
+    );
   }
 
   // Step whoosh / elemental sound
@@ -4689,7 +4723,7 @@ function updateFighter(
   }
 
   f.blockFlashTimer = Math.max(0, f.blockFlashTimer - dt);
-  f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+  // hitFlashTimer decays in step() using realDt so flashes fade smoothly during hitstop and slow-motion.
   f.wakeupReversalFlashTimer = Math.max(0, f.wakeupReversalFlashTimer - dt);
   if (
     state.phase === 'FIGHTING' &&
@@ -4946,10 +4980,7 @@ function updateFighter(
     }
   }
 
-  const trailPools = getStatePools(state);
-  compactFighterTrail(trailPools, f.weaponTrail, dt * (f.style === 'wind' ? 8.5 : 6.5));
-  compactFighterTrail(trailPools, f.offhandTrail, dt * 8.5);
-  compactFighterTrail(trailPools, f.kickTrail, dt * 9.5);
+  // Weapon/afterimage trails are decayed in step() using realDt so they never freeze during hitstop or slow-motion.
 
   if (state.phase === 'FIGHTING') {
     bufferInputs(f, input);
@@ -9627,6 +9658,20 @@ function awardRound(
 ) {
   state.phase = 'ROUND_END';
   state.announcer = null;
+  // Cleanly clear lingering combat orbs, shockwaves, hazards, mist zones, afterimages & trails on K.O.
+  const endPools = getStatePools(state);
+  clearPooledList(state.shockwaves, endPools.shockwaves, 32);
+  clearPooledList(state.hazards, endPools.hazards, 24);
+  clearPooledList(state.mistZones, endPools.mistZones, 20);
+  clearPooledList(state.afterimages, endPools.afterimages, 32);
+  clearPooledList(state.p1.weaponTrail, endPools.trails, 128);
+  clearPooledList(state.p1.offhandTrail, endPools.trails, 128);
+  clearPooledList(state.p1.kickTrail, endPools.trails, 128);
+  clearPooledList(state.p2.weaponTrail, endPools.trails, 128);
+  clearPooledList(state.p2.offhandTrail, endPools.trails, 128);
+  clearPooledList(state.p2.kickTrail, endPools.trails, 128);
+  state.p1.dynamicCancelSmearTimer = 0;
+  state.p2.dynamicCancelSmearTimer = 0;
   const isMatchDecider =
     (winner === 'p1' && state.p1.roundsWon + 1 >= state.roundsToWin) ||
     (winner === 'p2' && state.p2.roundsWon + 1 >= state.roundsToWin);
@@ -10181,6 +10226,39 @@ export function stepGame(
     state.shakeTimer = Math.max(0, state.shakeTimer - realDt);
   }
 
+  // Always decay afterimages, weapon trails & hit flashes in real time so they never freeze during hitstop/slow-mo/K.O.
+  const realVfxPools = getStatePools(state);
+  const trailRateMult = state.phase === 'ROUND_END' || state.phase === 'MATCH_END' ? 2.4 : 1;
+  const p1TrailRate = (state.p1.style === 'wind' ? 8.5 : 6.5) * trailRateMult;
+  const p2TrailRate = (state.p2.style === 'wind' ? 8.5 : 6.5) * trailRateMult;
+  compactFighterTrail(realVfxPools, state.p1.weaponTrail, realDt * p1TrailRate);
+  compactFighterTrail(realVfxPools, state.p1.offhandTrail, realDt * 8.5 * trailRateMult);
+  compactFighterTrail(realVfxPools, state.p1.kickTrail, realDt * 9.5 * trailRateMult);
+  compactFighterTrail(realVfxPools, state.p2.weaponTrail, realDt * p2TrailRate);
+  compactFighterTrail(realVfxPools, state.p2.offhandTrail, realDt * 8.5 * trailRateMult);
+  compactFighterTrail(realVfxPools, state.p2.kickTrail, realDt * 9.5 * trailRateMult);
+  state.p1.hitFlashTimer = Math.max(0, state.p1.hitFlashTimer - realDt);
+  state.p2.hitFlashTimer = Math.max(0, state.p2.hitFlashTimer - realDt);
+
+  const MAX_AFTERIMAGES = 12;
+  const imgArr = state.afterimages;
+  const imgStart = imgArr.length > MAX_AFTERIMAGES ? imgArr.length - MAX_AFTERIMAGES : 0;
+  for (let i = 0; i < imgStart; i++) {
+    releaseAfterimage(realVfxPools, imgArr[i]);
+  }
+  const imgFadeRate = state.phase === 'ROUND_END' || state.phase === 'MATCH_END' ? 7.5 : 4.2;
+  let imgWrite = 0;
+  for (let i = imgStart; i < imgArr.length; i++) {
+    const img = imgArr[i];
+    img.alpha -= realDt * imgFadeRate;
+    if (img.alpha > 0.02) {
+      imgArr[imgWrite++] = img;
+    } else {
+      releaseAfterimage(realVfxPools, img);
+    }
+  }
+  imgArr.length = imgWrite;
+
   if (state.hitStopTimer > 0 && state.slowMoTimer <= 0) {
     state.hitStopTimer = Math.max(0, state.hitStopTimer - realDt);
     if (replayOptions?.isReplay !== true) {
@@ -10217,23 +10295,7 @@ export function stepGame(
   }
   pArr.length = pWrite;
 
-  const MAX_AFTERIMAGES = 16;
-  const imgArr = state.afterimages;
-  const imgStart = imgArr.length > MAX_AFTERIMAGES ? imgArr.length - MAX_AFTERIMAGES : 0;
-  for (let i = 0; i < imgStart; i++) {
-    releaseAfterimage(pools, imgArr[i]);
-  }
-  let imgWrite = 0;
-  for (let i = imgStart; i < imgArr.length; i++) {
-    const img = imgArr[i];
-    img.alpha -= dt * 3.8;
-    if (img.alpha > 0.02) {
-      imgArr[imgWrite++] = img;
-    } else {
-      releaseAfterimage(pools, img);
-    }
-  }
-  imgArr.length = imgWrite;
+  // (afterimages are already compacted & faded using realDt above so they never linger in slow-mo/hitstop)
 
   const MAX_FLOATING_TEXTS = 18;
   const ftArr = state.floatingTexts;

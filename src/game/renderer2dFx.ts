@@ -311,7 +311,7 @@ export function drawCachedParallaxBackdrop(
       const botW = topW * 2.15;
       ctx.save();
       ctx.translate(baseX, 0);
-      ctx.globalAlpha = (i === 1 ? 0.95 : 0.62) * shimmer;
+      ctx.globalAlpha = Math.min(0.48, (i === 1 ? 0.42 : 0.28) * shimmer);
       ctx.beginPath();
       ctx.moveTo(-topW * 0.5, -10);
       ctx.lineTo(topW * 0.5, -10);
@@ -321,6 +321,8 @@ export function drawCachedParallaxBackdrop(
       ctx.fill();
       ctx.restore();
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.restore();
   } else {
     // Low preset / Parallax OFF: single lightning-fast 1:1 offscreen blit
@@ -709,9 +711,10 @@ export function drawRaidTitanCrackedArmor2D(
   ctx.restore();
 
   // 2. Branching glowing armor fissure veins across chest, shoulders, forearms & thighs
-  ctx.strokeStyle = raid.staggerTimer > 0 ? '#ffffff' : rSpec.accentPrimary;
-  ctx.globalAlpha = Math.min(0.95, 0.62 * phaseBoost * pulse);
-  ctx.lineWidth = 3.4;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = raid.staggerTimer > 0 ? '#fef3c7' : rSpec.accentPrimary;
+  ctx.globalAlpha = Math.min(0.68, 0.48 * phaseBoost * pulse);
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
   ctx.moveTo(cx - 12 * scale, cy + 3 * scale);
   ctx.lineTo(mx + 6 * scale, my - 5 * scale);
@@ -728,14 +731,15 @@ export function drawRaidTitanCrackedArmor2D(
   ctx.lineTo(sx(pose.frontKnee.x), sy(pose.frontKnee.y));
   ctx.stroke();
 
-  // Inner molten / electric / void core thread
+  // Inner molten / electric / void core thread (subtle crisp highlight, never clips)
   ctx.strokeStyle = rSpec.accentSecondary;
-  ctx.globalAlpha = Math.min(1, 0.9 * pulse);
-  ctx.lineWidth = 1.4;
+  ctx.globalAlpha = Math.min(0.75, 0.62 * pulse);
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
   // Glowing Titan core rune diamond + articulated jaw glow vent
   ctx.fillStyle = rSpec.accentSecondary;
+  ctx.globalAlpha = Math.min(0.88, 0.78 * pulse);
   ctx.beginPath();
   ctx.moveTo(cx, cy - 10.5 * scale);
   ctx.lineTo(cx + 8 * scale, cy);
@@ -746,13 +750,16 @@ export function drawRaidTitanCrackedArmor2D(
 
   if (raid.bossId === 'magma_colossus' && jawDrop > 0.6) {
     ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 2.0;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(hx + 3 * scale * f.facing, hy + 4.5 * scale);
     ctx.lineTo(hx + 13 * scale * f.facing, hy + 5.5 * scale);
     ctx.stroke();
   }
 
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -864,26 +871,27 @@ export function drawCinematicKOAndSurgeFlash2D(
   state: GameState,
   alpha = 1,
 ): void {
-  // 1. Slow-Mo KO Finisher inverted ink-flash frames (first 160ms of KO blow)
+  // 1. Slow-Mo KO Finisher clamped impact flash (decays cleanly via realDt flashTimer, never clips to white)
   const kc: KOFinisherCamState | null = state.koFinisherCam;
   if (kc && kc.flashTimer > 0) {
-    const f = kc.flashTimer / 0.18;
+    const f = Math.max(0, Math.min(1, kc.flashTimer / Math.max(0.01, kc.isSurgeKO ? 0.28 : 0.18)));
     ctx.save();
-    if (f > 0.68) {
-      // Razor high-contrast inverted impact frame
-      ctx.globalCompositeOperation = 'difference';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
-    } else if (f > 0.36) {
-      // Stark crimson/elemental ink-flash frame
+    ctx.globalCompositeOperation = 'source-over';
+    if (f > 0.62) {
       ctx.fillStyle = kc.accent;
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = Math.min(0.24, (f - 0.5) * 0.45);
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    } else if (f > 0.15) {
+      ctx.fillStyle = kc.accent;
+      ctx.globalAlpha = Math.min(0.16, f * 0.22);
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
-  // 2. Super-Freeze opening ink-flash & elemental color-grade vignette
+  // 2. Super-Freeze opening ink-flash & elemental color-grade pulse (clamped, no solid white blowout)
   if (state.superFreeze) {
     const sf = state.superFreeze;
     const sfElapsed =
@@ -892,16 +900,19 @@ export function drawCinematicKOAndSurgeFlash2D(
         : sf.elapsed;
     const fSpec = FIGHTER_SPECS[sf.style];
     ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
     if (sfElapsed < 0.065) {
-      ctx.globalCompositeOperation = 'difference';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillStyle = fSpec.accentSecondary;
+      ctx.globalAlpha = Math.min(0.22, (1 - sfElapsed / 0.065) * 0.22);
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     } else if (sfElapsed < 0.16) {
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = fSpec.accentPrimary;
-      ctx.globalAlpha = (1 - (sfElapsed - 0.065) / 0.095) * 0.24;
+      ctx.globalAlpha = Math.max(0, Math.min(0.14, (1 - (sfElapsed - 0.065) / 0.095) * 0.14));
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
@@ -911,10 +922,12 @@ export function drawCinematicKOAndSurgeFlash2D(
     ctx.save();
     if (sc.pulseTimer > 0.08) {
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = Math.min(0.22, sc.pulseTimer * 1.1);
+      ctx.fillStyle = '#fef3c7';
+      ctx.globalAlpha = Math.min(0.12, sc.pulseTimer * 0.55);
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 }
@@ -935,9 +948,10 @@ export function drawMagicEnergyPillar2D(
     floorY: number,
     primary: string,
     secondary: string,
-    intensity: number,
+    rawIntensity: number,
     widthScale = 1,
   ) => {
+    const intensity = Math.max(0, Math.min(0.68, rawIntensity));
     if (intensity <= 0.02) return;
     const beamHalfW = (54 + Math.sin(elapsed * 34) * 8) * widthScale;
     const qBeamHalfW = Math.max(8, Math.round(beamHalfW / 4) * 4);
@@ -962,13 +976,13 @@ export function drawMagicEnergyPillar2D(
         g.addColorStop(1, 'rgba(0,0,0,0)');
       },
     );
-    ctx.globalAlpha = intensity * 0.42;
+    ctx.globalAlpha = intensity * 0.34;
     ctx.fillStyle = outerGrad;
     ctx.fillRect(-beamHalfW * 2.1, -40, beamHalfW * 4.2, floorY + 52);
 
-    // White-hot inner core beam
-    const coreHalfW = beamHalfW * 0.44;
-    const qCoreHalfW = Math.max(4, Math.round(qBeamHalfW * 0.44));
+    // Soft-clamped inner core beam (never clips to solid white block)
+    const coreHalfW = beamHalfW * 0.38;
+    const qCoreHalfW = Math.max(4, Math.round(qBeamHalfW * 0.38));
     const coreGrad = getCachedLinearGradient(
       ctx,
       `pillarCore:${secondary}:${qCoreHalfW}`,
@@ -979,19 +993,19 @@ export function drawMagicEnergyPillar2D(
       (g) => {
         g.addColorStop(0, 'rgba(255,255,255,0)');
         g.addColorStop(0.35, secondary);
-        g.addColorStop(0.5, '#ffffff');
+        g.addColorStop(0.5, 'rgba(255,255,255,0.82)');
         g.addColorStop(0.65, secondary);
         g.addColorStop(1, 'rgba(255,255,255,0)');
       },
     );
-    ctx.globalAlpha = intensity * 0.85;
+    ctx.globalAlpha = intensity * 0.52;
     ctx.fillStyle = coreGrad;
     ctx.fillRect(-coreHalfW, -40, coreHalfW * 2, floorY + 46);
 
     // Jagged inner lightning filament coursing vertically through the pillar
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.4;
-    ctx.globalAlpha = intensity * 0.88;
+    ctx.lineWidth = 2.0;
+    ctx.globalAlpha = intensity * 0.58;
     ctx.beginPath();
     const segs = 9;
     for (let i = 0; i <= segs; i++) {
@@ -1018,13 +1032,13 @@ export function drawMagicEnergyPillar2D(
       floorY - 6,
       qBurstR,
       (g) => {
-        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0, 'rgba(255,255,255,0.78)');
         g.addColorStop(0.32, secondary);
         g.addColorStop(0.68, primary);
         g.addColorStop(1, 'rgba(0,0,0,0)');
       },
     );
-    ctx.globalAlpha = intensity * 0.72;
+    ctx.globalAlpha = intensity * 0.48;
     ctx.fillStyle = burstGrad;
     ctx.beginPath();
     ctx.arc(0, floorY - 6, burstR, Math.PI, Math.PI * 2);
@@ -1032,13 +1046,15 @@ export function drawMagicEnergyPillar2D(
     ctx.fill();
 
     // Crisp horizontal shockwave ellipse ring on the arena floor
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3 * intensity;
-    ctx.globalAlpha = intensity * 0.75;
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = Math.max(1, 2.8 * intensity);
+    ctx.globalAlpha = intensity * 0.6;
     ctx.beginPath();
     ctx.ellipse(0, floorY, burstR * 1.18, 16 * widthScale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.restore();
   };
 
@@ -1052,8 +1068,8 @@ export function drawMagicEnergyPillar2D(
     const caster = sf.actorId === 'p1' ? state.p1 : state.p2;
     const spec = FIGHTER_SPECS[sf.style];
     const progress = sfElapsed / Math.max(0.01, sf.duration);
-    const intensity = Math.sin(Math.min(1, progress) * Math.PI) * 0.95;
-    drawBeam(caster.x, FLOOR_Y, spec.accentPrimary, spec.accentSecondary, intensity, 1.25);
+    const intensity = Math.sin(Math.min(1, progress) * Math.PI) * 0.68;
+    drawBeam(caster.x, FLOOR_Y, spec.accentPrimary, spec.accentSecondary, intensity, 1.15);
   }
 
   // Active Elemental Surge or peak Signature Skill pillars

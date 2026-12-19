@@ -517,8 +517,8 @@ function drawSurgeClashOverlay(
   // P1 elemental beam (left -> core)
   ctx.globalCompositeOperation = 'lighter';
   ctx.strokeStyle = p1Spec.accentPrimary;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 34 * pulse;
+  ctx.globalAlpha = 0.36;
+  ctx.lineWidth = 30 * pulse;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(leftX, cy);
@@ -526,8 +526,8 @@ function drawSurgeClashOverlay(
   ctx.stroke();
 
   ctx.strokeStyle = p1Spec.accentSecondary;
-  ctx.globalAlpha = 0.92;
-  ctx.lineWidth = 14 * pulse;
+  ctx.globalAlpha = 0.68;
+  ctx.lineWidth = 12 * pulse;
   ctx.beginPath();
   ctx.moveTo(leftX, cy);
   ctx.lineTo(coreX, cy);
@@ -535,46 +535,46 @@ function drawSurgeClashOverlay(
 
   // P2 elemental beam (right -> core)
   ctx.strokeStyle = p2Spec.accentPrimary;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 34 * pulse;
+  ctx.globalAlpha = 0.36;
+  ctx.lineWidth = 30 * pulse;
   ctx.beginPath();
   ctx.moveTo(rightX, cy);
   ctx.lineTo(coreX, cy);
   ctx.stroke();
 
   ctx.strokeStyle = p2Spec.accentSecondary;
-  ctx.globalAlpha = 0.92;
-  ctx.lineWidth = 14 * pulse;
+  ctx.globalAlpha = 0.68;
+  ctx.lineWidth = 12 * pulse;
   ctx.beginPath();
   ctx.moveTo(rightX, cy);
   ctx.lineTo(coreX, cy);
   ctx.stroke();
 
-  // Central energy core (layered circles, no shadowBlur)
-  const r = 42 * pulse;
-  ctx.globalAlpha = 0.28;
+  // Central energy core (layered circles, clamped to avoid full-white clip)
+  const r = 40 * pulse;
+  ctx.globalAlpha = 0.22;
   ctx.fillStyle = clash.balance >= 0 ? p1Spec.accentPrimary : p2Spec.accentPrimary;
   ctx.beginPath();
-  ctx.arc(coreX, cy, r * 1.9, 0, Math.PI * 2);
+  ctx.arc(coreX, cy, r * 1.8, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.globalAlpha = 0.72;
+  ctx.globalAlpha = 0.52;
   ctx.fillStyle = clash.balance >= 0 ? p1Spec.accentSecondary : p2Spec.accentSecondary;
   ctx.beginPath();
-  ctx.arc(coreX, cy, r * 1.15, 0, Math.PI * 2);
+  ctx.arc(coreX, cy, r * 1.1, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.globalAlpha = 0.98;
-  ctx.fillStyle = '#ffffff';
+  ctx.globalAlpha = 0.78;
+  ctx.fillStyle = '#fefce8';
   ctx.beginPath();
-  ctx.arc(coreX, cy, r * 0.58, 0, Math.PI * 2);
+  ctx.arc(coreX, cy, r * 0.52, 0, Math.PI * 2);
   ctx.fill();
 
   // Oscillating tug-of-war energy filament spirals along both beams
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.lineWidth = 2.4;
-  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 2.2;
+  ctx.globalAlpha = 0.54;
   ctx.strokeStyle = p1Spec.accentSecondary;
   ctx.beginPath();
   for (let s = 0; s <= 12; s++) {
@@ -595,6 +595,8 @@ function drawSurgeClashOverlay(
     else ctx.lineTo(bx, by);
   }
   ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 
   // Crackling clash lightning spikes & flying spark shower around orb
@@ -1777,18 +1779,18 @@ function drawWeapon(
       }
     } else {
     // Sora's Nunchaku: twin rods banded in gleaming solar gold connected by bright golden chain
-    const gripEnd = {x: base.x + ux * 22, y: base.y + uy * 22};
+    const gripEnd = {x: base.x + ux * 22, y: Math.min(FLOOR_Y - 2, base.y + uy * 22)};
     const swing =
       isActiveGlow || isEnergized
         ? Math.sin(elapsed * 22) * 8
         : Math.sin(elapsed * 5) * 4;
     const secondStart = {
       x: base.x + ux * 31 + nx * swing * 0.4,
-      y: base.y + uy * 31 + ny * swing * 0.4,
+      y: Math.min(FLOOR_Y - 2, base.y + uy * 31 + ny * swing * 0.4),
     };
     const outerTip = {
       x: tip.x + nx * swing,
-      y: tip.y + ny * swing,
+      y: Math.min(FLOOR_Y - 2, tip.y + ny * swing),
     };
 
     ctx.strokeStyle = colored ? '#1e160d' : ink;
@@ -3378,11 +3380,12 @@ export function drawFighterSilhouette(
           {
             nodes: 4,
             segLen: 8.2,
-            gravity: 170,
+            gravity: options?.action === 'ko' ? 80 : 170,
             windX: activeFrameWindX * 1.4,
-            flutterAmp: 260,
+            flutterAmp: options?.action === 'ko' ? 20 : 260,
             flutterFreq: 15.0,
-            restDirY: 0.35,
+            restDirY: options?.action === 'ko' ? 0.05 : 0.35,
+            floorY: FLOOR_Y - 2,
           },
         );
         ctx.save();
@@ -4574,6 +4577,8 @@ function drawTrailList(
     ctx.lineTo(curr.x2, curr.y2);
     ctx.stroke();
   }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -4742,10 +4747,12 @@ function drawDynamicCrescentSmear(
     ctx.fill();
   };
 
-  drawCrescentPoly(maxThick, 2, smearPal.primary, (smearPal.isInk ? 0.56 : 0.34) * intensity);
-  drawCrescentPoly(maxThick * 0.52, 4, smearPal.secondary, 0.66 * intensity);
-  drawCrescentPoly(maxThick * 0.2, 5, '#ffffff', (smearPal.isInk ? 0.4 : 0.78) * intensity);
+  drawCrescentPoly(maxThick, 2, smearPal.primary, (smearPal.isInk ? 0.56 : 0.28) * intensity);
+  drawCrescentPoly(maxThick * 0.52, 4, smearPal.secondary, 0.54 * intensity);
+  drawCrescentPoly(maxThick * 0.2, 5, '#ffffff', (smearPal.isInk ? 0.36 : 0.58) * intensity);
 
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -6185,6 +6192,8 @@ export function renderGameFrame(
 
   // Afterimages (Flame Dash, Shadow-Step Dodge, & Eclipse Rift)
   state.afterimages.forEach((img) => {
+    const safeAlpha = Math.max(0, Math.min(1, img.alpha));
+    if (safeAlpha <= 0.02) return;
     const pose = solveWorldPose(
       img.x,
       img.y,
@@ -6201,18 +6210,22 @@ export function renderGameFrame(
       img.grapplePhase,
     );
     drawFighterSilhouette(ctx, img.style, pose, img.facing, worldElapsed, {
-      alpha: img.alpha * 0.55,
+      alpha: safeAlpha * 0.48,
       tint:
         img.action === 'dodge' || img.action === 'wakeup_roll'
           ? '#16111c'
           : FIGHTER_SPECS[img.style].accentPrimary,
     });
   });
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 
   // Weapon trails
   const isBareKnuckle = state.mutator === 'bare_knuckle';
   drawWeaponTrails(ctx, state.p1, worldElapsed, isBareKnuckle, a);
   drawWeaponTrails(ctx, state.p2, worldElapsed, isBareKnuckle, a);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 
   // Telegraphed floor warning zones (Eclipse Raid boss & stage hazards)
   if (state.hazards.length > 0) {
@@ -6657,9 +6670,9 @@ export function renderGameFrame(
         0,
         (g) => {
           g.addColorStop(0, 'rgba(168, 85, 247, 0)');
-          g.addColorStop(0.35, 'rgba(168, 85, 247, 0.55)');
-          g.addColorStop(0.5, 'rgba(255, 255, 255, 0.94)');
-          g.addColorStop(0.65, 'rgba(168, 85, 247, 0.55)');
+          g.addColorStop(0.35, 'rgba(168, 85, 247, 0.44)');
+          g.addColorStop(0.5, 'rgba(243, 232, 255, 0.72)');
+          g.addColorStop(0.65, 'rgba(168, 85, 247, 0.44)');
           g.addColorStop(1, 'rgba(168, 85, 247, 0)');
         },
       );
@@ -6669,8 +6682,8 @@ export function renderGameFrame(
       ctx.fillRect(-58, 0, 116, FLOOR_Y);
       ctx.restore();
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.6 + rimRatio * 1.2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2.2 + rimRatio * 1.0;
       for (let bolt = -1; bolt <= 1; bolt++) {
         ctx.beginPath();
         ctx.moveTo(swX + bolt * 24, 0);
@@ -6681,7 +6694,7 @@ export function renderGameFrame(
         }
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(233, 213, 255, 0.8)';
+      ctx.fillStyle = 'rgba(233, 213, 255, 0.56)';
       ctx.beginPath();
       ctx.ellipse(swX, FLOOR_Y, 64, 14, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -6740,9 +6753,9 @@ export function renderGameFrame(
         48,
         (g) => {
           g.addColorStop(0, 'rgba(250, 204, 21, 0)');
-          g.addColorStop(0.25, 'rgba(250, 204, 21, 0.65)');
-          g.addColorStop(0.5, 'rgba(255, 255, 240, 0.96)');
-          g.addColorStop(0.75, 'rgba(250, 204, 21, 0.65)');
+          g.addColorStop(0.25, 'rgba(250, 204, 21, 0.48)');
+          g.addColorStop(0.5, 'rgba(255, 251, 214, 0.72)');
+          g.addColorStop(0.75, 'rgba(250, 204, 21, 0.48)');
           g.addColorStop(1, 'rgba(250, 204, 21, 0)');
         },
       );
@@ -6752,12 +6765,13 @@ export function renderGameFrame(
       ctx.fillRect(minX, -48, beamW, 96);
       ctx.restore();
 
-      ctx.fillStyle = '#fefce8';
-      ctx.fillRect(minX, sw.y - 16, beamW, 32);
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.62)';
+      ctx.fillRect(minX, sw.y - 12, beamW, 24);
 
-      // Blinding orb at beam origin
+      // Radiant orb at beam origin (softened to avoid solid white blowout)
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
       ctx.beginPath();
-      ctx.arc(startX, sw.y, 34, 0, Math.PI * 2);
+      ctx.arc(startX, sw.y, 28, 0, Math.PI * 2);
       ctx.fill();
     } else if (sw.kind === 'thorn_leaf') {
       ctx.save();
@@ -6958,6 +6972,8 @@ export function renderGameFrame(
       ctx.fill();
     }
   }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   ctx.restore();
 
   // Floating damage & combat callout numbers (viewport-aware scale, Hit-Spark & Popup size + edge clamping)

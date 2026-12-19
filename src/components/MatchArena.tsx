@@ -3247,6 +3247,30 @@ export function MatchArena({
                   {hud.bannerSubtext}
                 </div>
               )}
+              {!isReplayMode &&
+                mode !== 'training' &&
+                hud.phase === 'ROUND_END' &&
+                (mode === 'survival'
+                  ? hud.p2.roundsWon >= hud.roundsToWin
+                  : hud.crew?.active
+                    ? !hud.crew.p1Team.some(
+                        (m, idx) =>
+                          !m.defeated &&
+                          !(idx === hud.crew!.p1Index && hud.p1.hp <= 0),
+                      ) ||
+                      !hud.crew.p2Team.some(
+                        (m, idx) =>
+                          !m.defeated &&
+                          !(idx === hud.crew!.p2Index && hud.p2.hp <= 0),
+                      )
+                    : hud.p1.roundsWon >= hud.roundsToWin ||
+                      hud.p2.roundsWon >= hud.roundsToWin) && (
+                  <div className="mt-2 inline-block px-3 py-1 rounded-full bg-black/75 border border-amber-200/35 text-announcer-sub font-semibold tracking-[0.18em] uppercase text-amber-50 shadow-md">
+                    {showTouchControls || isMobileTablet
+                      ? 'Tap Anywhere to Skip Victory Pose'
+                      : 'Tap Anywhere or Press Attack to Skip Victory Pose'}
+                  </div>
+                )}
             </div>
             {hud.isRound1Intro && !isReplayMode && (
               <>
@@ -3275,30 +3299,6 @@ export function MatchArena({
                   })()}
               </>
             )}
-            {!isReplayMode &&
-              mode !== 'training' &&
-              hud.phase === 'ROUND_END' &&
-              (mode === 'survival'
-                ? hud.p2.roundsWon >= hud.roundsToWin
-                : hud.crew?.active
-                  ? !hud.crew.p1Team.some(
-                      (m, idx) =>
-                        !m.defeated &&
-                        !(idx === hud.crew!.p1Index && hud.p1.hp <= 0),
-                    ) ||
-                    !hud.crew.p2Team.some(
-                      (m, idx) =>
-                        !m.defeated &&
-                        !(idx === hud.crew!.p2Index && hud.p2.hp <= 0),
-                    )
-                  : hud.p1.roundsWon >= hud.roundsToWin ||
-                    hud.p2.roundsWon >= hud.roundsToWin) && (
-                <div className="mt-2.5 text-announcer-sub font-medium tracking-[0.18em] uppercase text-amber-100/75">
-                  {showTouchControls || isMobileTablet
-                    ? 'Tap Anywhere to Skip Victory Pose'
-                    : 'Tap Anywhere or Press Attack to Skip Victory Pose'}
-                </div>
-              )}
           </div>
         )}
       </div>
